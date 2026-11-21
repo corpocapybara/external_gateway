@@ -93,6 +93,11 @@ func TestKibanaIndexScopeElements(t *testing.T) {
 		{" logstash-app-stg-1", false},
 		{"<logstash-app-stg-{now}>", false},
 		{"logstash-app-stg-1#x", false},
+		{"logstash-app-stg-1%2Fx", false},
+		{"logstash-app-stg-1&x", false},
+		{"logstash-app-stg-1>x", false},
+		{"logstash-app-stg-1+x", false},
+		{"logstash-app-stg-1 x", false},
 		{long, true},
 		{long + "a", false},
 	}
