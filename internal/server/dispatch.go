@@ -42,6 +42,7 @@ var connectorDispatches = map[string]connectorDispatch{
 	"mcp":          {pickEnv: true, shape: true, run: (*Server).executeMcpConnector},
 	"email":        {pickEnv: true, run: (*Server).executeEmailConnector},
 	"jira-worklog": {pickEnv: true, shape: true, run: (*Server).executeJiraWorklog},
+	"uonet":        {pickEnv: true, shape: true, run: (*Server).executeUonetConnector},
 }
 
 // dispatchConnector runs op through its connector. A name with no entry is an

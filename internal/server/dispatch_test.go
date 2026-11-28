@@ -26,7 +26,7 @@ func TestConnectorDispatchMatchesPolicy(t *testing.T) {
 	if strings.Join(dispatched, ",") != strings.Join(known, ",") {
 		t.Errorf("dispatch entries %v, policy.KnownConnectors() %v: add or remove the connector in both", dispatched, known)
 	}
-	if got, want := strings.Join(pickEnv, ","), "email,form-session,http-rest,jira-worklog,mcp"; got != want {
+	if got, want := strings.Join(pickEnv, ","), "email,form-session,http-rest,jira-worklog,mcp,uonet"; got != want {
 		t.Errorf("connectors that pick their environment = %s, want %s", got, want)
 	}
 
