@@ -1,0 +1,57 @@
+# UONET+ e-diary (edu.gdansk.pl)
+
+Read-only access to the Vulcan UONET+ parent e-diary: grades, attendance, timetable, exams, homework and messages for every child on the account. Connector `uonet` (`internal/connectors/uonet`), design `docs/design/EG0077-uonet-connector.md`.
+
+## Site config
+
+One site, one environment, in `config.<ws>.yaml` (`config.example/config.yaml` has the commented template):
+
+```yaml
+sites:
+  uonet:
+    environments:
+      prod:
+        base_url: https://uonetplus.edu.gdansk.pl/gdansk   # portal host + symbol
+        user: <vulcan-login>
+        secret_ref: secret://<ws>/uonet                    # login password
+```
+
+- `base_url` must be `https`, its host must have at least three labels and start with `uonetplus`. The first path segment is the symbol (`gdansk`).
+- Allowed domain: the base host minus its first label (`edu.gdansk.pl`). The login follows redirects and forms only to that domain and its subdomains; an `http://` URL or an IP literal is refused before any request is sent. The student module is `uonetplus-uczen.<domain>`, the messages module `uonetplus-wiadomosciplus.<domain>`.
+- Grant the agent role the ops below (`uonet.students`, `uonet.grades`, ...) and add `config.example/operations.yaml`'s `uonet.*` ops to the workspace ops file.
+
+## Password secret
+
+The password is stored as `egw/<ws>/uonet` in Windows Credential Manager. **Only the owner sets it**, through the desktop app or `POST /admin/secrets` (`{"workspace":"<ws>","name":"uonet","value":"..."}`); an agent never sets or reads it. A secret write and `/admin/reload` drop the cached session and any login backoff.
+
+A login that comes back to the login page (wrong password) is refused and not retried for 60 s per workspace, site and env, so a wrong password is not hammered. No 2FA is supported.
+
+## Operations
+
+All ops are `connector: uonet`, `site: uonet`, take `env` (required, as the email ops) and answer with `{"data": ...}` (student module) or `{"mailboxes"|"messages"|"message": ...}` (messages module). `student` is an `IdUczen` from `uonet.students`; omitted, the first child with a school diary is used. An unknown student id, or no child with a school diary, is an error naming the choices.
+
+| Op | Params | Upstream |
+|----|--------|----------|
+| `uonet.students` | | children with ids, school year, periods (`Okresy`); shaped to those fields |
+| `uonet.grades` | `student`, `period` (an `Okresy[].Id` of the child) | `Oceny.mvc/Get`; default period: the one holding today, in a gap the latest that started, before the first the first |
+| `uonet.attendance` | `student`, `date` | `Frekwencja.mvc/Get` for the week |
+| `uonet.timetable` | `student`, `date` | `PlanZajec.mvc/Get` for the week |
+| `uonet.exams` | `student`, `date` | `Sprawdziany.mvc/Get` for the week and school year |
+| `uonet.homework` | `student`, `date` | `Homework.mvc/Get` for the week and school year |
+| `uonet.mailboxes` | | `api/Skrzynki` |
+| `uonet.messages` | `last_id` (integer, default 0), `page_size` (1..100, default 50) | `api/Odebrane`, the inbox list |
+| `uonet.message` | `api_global_key` (GUID from the list) | `api/WiadomoscSzczegoly`, full text |
+
+`date` is `YYYY-MM-DD` on any weekday, default today in Europe/Warsaw; the week is sent as its Monday. The school year is the child's `DziennikRokSzkolny`. The action is the op's `path` (a fixed table in the connector); no path or host value from an agent reaches the upstream.
+
+**Side effect:** reading an unread message with `uonet.message` may mark it read on Vulcan's side (owner accepted this, 2026-11-28). Use `uonet.messages` (list) when that matters.
+
+## Errors
+
+A student-module `success: false` answer, malformed JSON, HTML from the messages module, an upstream 4xx/5xx or a response over 8 MiB is an error (`"status":"error"` with the reason, the feedback message when the upstream gave one), never data. An expired session (a redirect, a 401 or an HTML answer) is logged in again once and the call retried once; a second expiry is an error.
+
+## Checks
+
+- Unit and integration tests: `go test ./internal/connectors/uonet ./internal/connectors/sessioncache`, `go test ./internal/server -run Uonet`. They run against an httptest TLS server standing in for every `*.edu.test` host; the real upstream is not called.
+- e2e (live, one login, no retry on a refusal): the owner sets the password secret, the branch build is deployed with `deploy/update.ps1` from a checkout holding the workspace `config.*.yaml` and `operations.*.yaml`, then `uonet.students`, `uonet.grades`, `uonet.timetable`, `uonet.messages` and `uonet.message` are called on the workspace port with its agent token.
+- The `X-V-*` headers and the `VParam` token of the web app are not sent (calls succeed without them); if Vulcan starts requiring them, that is a follow-up.
