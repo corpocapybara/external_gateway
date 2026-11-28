@@ -24,7 +24,7 @@ sites:
 
 The password is stored as `egw/<ws>/uonet` in Windows Credential Manager. **Only the owner sets it**, through the desktop app or `POST /admin/secrets` (`{"workspace":"<ws>","name":"uonet","value":"..."}`); an agent never sets or reads it. A secret write and `/admin/reload` drop the cached session and any login backoff.
 
-A login that comes back to the login page (wrong password) is refused and not retried for 60 s per workspace, site and env, so a wrong password is not hammered. No 2FA is supported.
+A login that comes back to the login page (wrong password) is refused and not retried for 60 s per workspace, site and env, so a wrong password is not hammered. The same backoff applies to any login failure after the password was sent (an error page, a 4xx/5xx, a module hop failure, the 2 minute overall login deadline); a failure before that (a transport error, a 5xx on the way to the login page) is not backed off. No 2FA is supported.
 
 ## Operations
 
@@ -41,6 +41,8 @@ All ops are `connector: uonet`, `site: uonet`, take `env` (required, as the emai
 | `uonet.mailboxes` | | `api/Skrzynki` |
 | `uonet.messages` | `last_id` (integer, default 0), `page_size` (1..100, default 50) | `api/Odebrane`, the inbox list |
 | `uonet.message` | `api_global_key` (GUID from the list) | `api/WiadomoscSzczegoly`, full text |
+
+Only `uonet.students` has `response.allow_fields`; the other ops return the upstream data as is, on purpose: the e-diary payloads vary. `page_size` is limited to 1..100 by policy validation (`min`/`max` in the op), and the connector checks it again.
 
 `date` is `YYYY-MM-DD` on any weekday, default today in Europe/Warsaw; the week is sent as its Monday. The school year is the child's `DziennikRokSzkolny`. The action is the op's `path` (a fixed table in the connector); no path or host value from an agent reaches the upstream.
 
