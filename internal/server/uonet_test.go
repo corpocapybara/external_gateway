@@ -34,6 +34,7 @@ const (
 type uonetFake struct {
 	srv    *httptest.Server
 	starts atomic.Int32
+	fail   atomic.Bool // Oceny answers success:false
 }
 
 func newUonetFake(t *testing.T) *uonetFake {
@@ -53,6 +54,10 @@ func newUonetFake(t *testing.T) *uonetFake {
 		case host == "uonetplus-uczen.edu.test" && strings.HasSuffix(r.URL.Path, "/UczenDziennik.mvc/Get"):
 			fmt.Fprint(w, `{"data":[{"IdUczen":1001,"UczenImie":"Ala","UczenNazwisko":"Testowa","Id":7,"IdDziennik":501,"IdPrzedszkoleDziennik":0,"IdWychowankowieDziennik":0,"DziennikRokSzkolny":2026,"Okresy":[{"Id":11,"NumerOkresu":1,"DataOd":"2026-09-01T00:00:00","DataDo":"2027-01-31T00:00:00","Extra":"x"}]}],"success":true}`)
 		case host == "uonetplus-uczen.edu.test" && strings.HasSuffix(r.URL.Path, "/Oceny.mvc/Get"):
+			if u.fail.Load() {
+				fmt.Fprint(w, `{"data":null,"success":false,"feedback":{"Message":"Brak dostepu"}}`)
+				return
+			}
 			fmt.Fprint(w, `{"data":{"Oceny":[]},"success":true}`)
 		default:
 			http.NotFound(w, r)
@@ -200,5 +205,16 @@ func TestUonetSessionsCleared(t *testing.T) {
 				t.Fatalf("logins %d after the admin call, want 2", got)
 			}
 		})
+	}
+}
+
+// An upstream success:false reaches the agent as status:error with the reason.
+func TestUonetUpstreamError(t *testing.T) {
+	u := newUonetFake(t)
+	u.fail.Store(true)
+	s := newUonetServer(t, u)
+	_, out, raw := uoCall(t, s, "uonet.grades", map[string]interface{}{"env": "prod"})
+	if out["status"] != "error" || !strings.Contains(raw, "uonet grades: Brak dostepu") || out["data"] != nil {
+		t.Fatalf("want status:error with the feedback message: %s", raw)
 	}
 }
