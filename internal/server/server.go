@@ -1121,7 +1121,7 @@ func (s *Server) formSessionCookie(key string, env *config.Environment, envName,
 	if env.User == "" || env.SecretRef == "" {
 		return "", fmt.Errorf("form-session environment %s needs user and secret_ref", envName)
 	}
-	return s.formSessions.Cookie(key, func() (string, error) {
+	return s.formSessions.Get(key, func() (string, error) {
 		wsName, secretName := parseSecretRef(env.SecretRef)
 		password, err := secrets.ResolveWithWorkspaceCheck(wsName, secretName, workspace)
 		if err != nil {
