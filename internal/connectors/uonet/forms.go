@@ -180,9 +180,12 @@ func parseAttrs(s string, i int) (map[string]string, int) {
 // refusalHint says why a login page came back after the credential POST: a
 // proof-of-work captcha block (the gateway never solves one: that is bot
 // detection, the owner signs in by hand) and the page's first visible error
-// message (an element whose class names an error or validation summary),
-// trimmed to 160 bytes. It never returns input values.
-func refusalHint(body []byte) string {
+// message (an element whose class attribute names an error, alert or
+// validation summary), trimmed to 160 runes. It never returns attribute
+// values, text of form controls (input, textarea, select, option) or user,
+// which is masked if the site echoes it. Linear in len(body): every scan moves
+// forward and the text window is a fixed 400 bytes (EG0077 review r2).
+func refusalHint(body []byte, user string) string {
 	s := string(body)
 	low := asciiLower(s)
 	var parts []string
@@ -194,41 +197,19 @@ func refusalHint(body []byte) string {
 		if j < 0 {
 			break
 		}
-		j += i
-		end := strings.IndexByte(low[j:], '>')
+		j += i + len("class=")
+		cls, end := classValue(low, j)
 		if end < 0 {
 			break
 		}
-		end += j
-		tag := low[j:end]
 		i = end + 1
-		if !(strings.Contains(tag, "error") || strings.Contains(tag, "validation-summary") || strings.Contains(tag, "alert")) ||
-			strings.Contains(tag, "field-validation-valid") || strings.Contains(tag, "validation-summary-valid") {
+		if !hintClass(cls) {
 			continue
 		}
-		// The element's text up to the next </div (at most 400 bytes), tags
-		// dropped: attribute values never reach the hint.
-		stop := len(s) - i
-		if k := strings.Index(low[i:], "</div"); k >= 0 && k < stop {
-			stop = k
+		text := visibleText(s[i:min(len(s), i+400)])
+		if user != "" {
+			text = replaceFold(text, user, "***")
 		}
-		if stop > 400 {
-			stop = 400
-		}
-		var b strings.Builder
-		inTag := false
-		for _, c := range s[i : i+stop] {
-			switch {
-			case c == '<':
-				inTag = true
-				b.WriteByte(' ')
-			case c == '>':
-				inTag = false
-			case !inTag:
-				b.WriteRune(c)
-			}
-		}
-		text := strings.Join(strings.Fields(html.UnescapeString(b.String())), " ")
 		if text == "" {
 			continue
 		}
@@ -239,6 +220,114 @@ func refusalHint(body []byte) string {
 		break
 	}
 	return strings.Join(parts, "; ")
+}
+
+// classValue reads the class attribute value starting at low[j] (just after
+// "class=") and returns it with the index of the '>' that ends the tag; quoted
+// attribute values may hold '>'. end is -1 when the tag never ends.
+func classValue(low string, j int) (cls string, end int) {
+	if j < len(low) && (low[j] == '"' || low[j] == '\'') {
+		q := strings.IndexByte(low[j+1:], low[j])
+		if q < 0 {
+			return "", -1
+		}
+		cls, j = low[j+1:j+1+q], j+2+q
+	} else {
+		k := j
+		for k < len(low) && !strings.ContainsRune(" \t\r\n/>", rune(low[k])) {
+			k++
+		}
+		cls, j = low[j:k], k
+	}
+	var quote byte
+	for ; j < len(low); j++ {
+		switch c := low[j]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '>':
+			return cls, j
+		}
+	}
+	return "", -1
+}
+
+// hintClass: a class list naming an error message, an alert or a validation
+// summary with errors; ASP.NET's empty placeholders (*-valid) are skipped.
+func hintClass(cls string) bool {
+	for _, c := range strings.Fields(cls) {
+		switch {
+		case c == "field-validation-valid" || c == "validation-summary-valid":
+			return false
+		case strings.Contains(c, "error"), c == "alert", strings.HasPrefix(c, "alert-"),
+			strings.HasPrefix(c, "validation-summary"):
+			return true
+		}
+	}
+	return false
+}
+
+// visibleText is the text of an HTML fragment up to its first </div or form
+// control, tags dropped (quote-aware, so no attribute value leaks), entities
+// decoded and whitespace collapsed.
+func visibleText(frag string) string {
+	low := asciiLower(frag)
+	for _, stop := range []string{"</div", "<input", "<textarea", "<select", "<option", "<script", "<style"} {
+		if k := strings.Index(low, stop); k >= 0 {
+			frag, low = frag[:k], low[:k]
+		}
+	}
+	var b strings.Builder
+	inTag := false
+	var quote rune
+	for _, c := range frag {
+		switch {
+		case inTag && quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case inTag && (c == '"' || c == '\''):
+			quote = c
+		case c == '<':
+			inTag = true
+			b.WriteByte(' ')
+		case c == '>':
+			inTag = false
+		case !inTag:
+			b.WriteRune(c)
+		}
+	}
+	return strings.Join(strings.Fields(html.UnescapeString(b.String())), " ")
+}
+
+// replaceFold replaces every case-insensitive occurrence of old in s.
+func replaceFold(s, old, repl string) string {
+	if old == "" {
+		return s
+	}
+	ls, lo := strings.ToLower(s), strings.ToLower(old)
+	if len(ls) != len(s) || len(lo) != len(old) {
+		// Case folding changed byte lengths (rare non-ASCII): drop the text
+		// rather than risk an unmasked echo.
+		if strings.Contains(ls, lo) {
+			return ""
+		}
+		return s
+	}
+	var b strings.Builder
+	for {
+		k := strings.Index(ls, lo)
+		if k < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:k])
+		b.WriteString(repl)
+		s, ls = s[k+len(old):], ls[k+len(old):]
+	}
 }
 
 // asciiLower lowercases ASCII letters only, so the result has the same byte
