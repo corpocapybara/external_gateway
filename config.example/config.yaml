@@ -149,6 +149,12 @@ workspaces:
       #       base_url: https://codimd.example.com
       #       user: bot@globex.io  # login email
       #       secret_ref: secret://globex/codimd   # login password
+      # uonet:                     # uonet connector: Vulcan UONET+ e-diary (docs/UONET.md); one env, read-only
+      #   environments:
+      #     prod:
+      #       base_url: https://uonetplus.edu.gdansk.pl/gdansk   # portal host + symbol (first path segment)
+      #       user: <vulcan-login>
+      #       secret_ref: secret://<ws>/uonet                    # login password, set by the owner only
     policy:
       jira_projects:
         - PROJ1

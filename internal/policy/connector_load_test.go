@@ -47,7 +47,7 @@ func TestLoadUnknownConnector(t *testing.T) {
 // names are pinned here, not read from KnownConnectors(), so a name dropped from
 // or added to the list fails this test until it is changed on purpose.
 func TestLoadKnownConnectors(t *testing.T) {
-	want := []string{"http-rest", "form-session", "postgres", "local-service", "mcp", "email", "jira-worklog"}
+	want := []string{"http-rest", "form-session", "postgres", "local-service", "mcp", "email", "jira-worklog", "uonet"}
 	if got := KnownConnectors(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("KnownConnectors() = %v, want %v (keep it in step with the server dispatch map)", got, want)
 	}

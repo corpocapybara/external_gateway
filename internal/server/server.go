@@ -35,6 +35,8 @@ import (
 	"github.com/external_gateway/internal/connectors"
 	"github.com/external_gateway/internal/connectors/email"
 	"github.com/external_gateway/internal/connectors/formsession"
+	"github.com/external_gateway/internal/connectors/sessioncache"
+	"github.com/external_gateway/internal/connectors/uonet"
 	"github.com/external_gateway/internal/connectors/httprest"
 	"github.com/external_gateway/internal/connectors/postgres"
 	"github.com/external_gateway/internal/metrics"
@@ -85,6 +87,11 @@ type Server struct {
 	// session cookies, cleared wherever creds is.
 	formLogin      *formsession.Connector
 	formSessions   *formsession.Sessions
+	// uonet ops (EG0077): the sessions per workspace/site/env, cleared with formSessions,
+	// and the options every uonet login and data call gets (zero in production; tests
+	// set Transport so the fake *.edu.test hosts reach an httptest server).
+	uonetSessions *sessioncache.Cache[*uonet.Session]
+	uonetOpts     uonet.Options
 	// metrics counts op requests since start for GET /admin/metrics (EG0066);
 	// a Server field, not runtimeState, so a reload keeps the counters.
 	metrics *metrics.Collector
@@ -103,6 +110,7 @@ func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logg
 		oauthCooldown: newOAuthCooldown(),
 		formLogin:    formsession.NewConnector(),
 		formSessions: formsession.NewSessions(),
+		uonetSessions: uonet.NewSessions(),
 		metrics:      metrics.New(),
 	}
 	s.state.Store(&runtimeState{cfg: cfg, reg: reg})
@@ -2323,6 +2331,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			s.creds.clear()
 			s.oauthCooldown.clear()
 			s.formSessions.Clear()
+			s.uonetSessions.Clear()
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]string{"status": "deleted"})
 			return
@@ -2366,6 +2375,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		s.creds.clear()
 		s.oauthCooldown.clear()
 		s.formSessions.Clear()
+		s.uonetSessions.Clear()
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 
@@ -2534,6 +2544,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		s.creds.clear()
 		s.oauthCooldown.clear()
 		s.formSessions.Clear()
+		s.uonetSessions.Clear()
 		s.logger.Info().Str("checksum", checksum).Msg("config and ops hot-reloaded")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
