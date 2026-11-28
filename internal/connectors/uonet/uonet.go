@@ -264,6 +264,13 @@ func (l *loginer) follow(ctx context.Context, start string) (*url.URL, []byte, e
 		default:
 			next, vals, ok, err := l.nextPost(cur, parseForms(body))
 			if err != nil {
+				if errors.Is(err, ErrLoginRefused) {
+					// Say why, from the page itself: a captcha (never solved here)
+					// or the site's own message. Never form values.
+					if hint := refusalHint(body); hint != "" {
+						err = fmt.Errorf("%w (%s)", err, hint)
+					}
+				}
 				return nil, nil, err
 			}
 			if !ok {
