@@ -6,11 +6,11 @@
 - D3: env = `base_url` (portal + symbol), `user`, `secret_ref`; allowed domain = base host minus its first label; module hosts `uonetplus-uczen.<domain>`, `uonetplus-wiadomosciplus.<domain>`; student instance read from `Start.mvc` (§D3).
 - D4: login follower on one client + cookie jar: manual redirects, https, domain or subdomain only, no IP, hop cap 30; Username/Password POSTed only to a same-host form with a `Password` input; hidden wa/wresult forms auto-posted; login page again = `ErrLoginRefused` (§D4).
 - D5: `formsession.Sessions` becomes generic `sessioncache.Cache[T]` (refused sentinel per cache, `Cookie` renamed `Get`, its tests move along); uonet caches `*uonet.Session`; cleared where form-session's is (§D5).
-- D6: data calls never follow redirects; 3xx, 401 or HTML = expired, other non-JSON = error: invalidate, re-login, retry once (§D6).
+- D6: data calls never follow redirects; 3xx, 401 or HTML = expired: invalidate, re-login, retry once; other non-JSON = error (§D6).
 - D7: child cookies are added per request and dropped by the jar; `student` (IdUczen) picks the child, default first IdDziennik != 0 (§D7).
 - D8: `date` YYYY-MM-DD, default today Europe/Warsaw, sent as its Monday; default period by date, gap = latest started (§D8).
 - D9: results `{"data"}` / `{"mailboxes"|"messages"|"message"}`; success:false, bad JSON, HTML, 5xx are errors; 8 MiB cap (§D9).
-- D10: e2e deploys the branch build from the worktree with all workspace files copied in (§Test plan).
+- D10: e2e deploys the branch build from the worktree with all workspace files copied in (§D10).
 
 ## Acceptance
 Restated from the todo (frozen at `designed`):
