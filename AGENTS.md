@@ -116,7 +116,7 @@ Agent ──Bearer token──> AuthN ──> Policy (grants) ──> Operation 
               Parameter validation              Connector dispatch
               Constraint checks                 (http-rest | form-session | postgres |
                     │                            local-service | mcp | email |
-                    │                            jira-worklog)
+                    │                            jira-worklog | uonet)
                     │                                     │
                     ▼                                     ▼
               Secret Resolution ──> Cross-tenant check ──> Upstream Execution
