@@ -8,7 +8,9 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func noSecret(t *testing.T, what, s string) {
@@ -274,7 +276,8 @@ func TestLoginGuards(t *testing.T) {
 	}
 }
 
-// A module that shows the Password form is an error, not a refusal.
+// A module that shows the Password form is an error; it came after the POST, so
+// it is refused-class (backoff) like any later failure.
 func TestLoginModuleRefusesPortalSession(t *testing.T) {
 	f := newFake(t)
 	f.loginHook = func(w http.ResponseWriter, r *http.Request, host string) bool {
@@ -285,8 +288,111 @@ func TestLoginModuleRefusesPortalSession(t *testing.T) {
 		return false
 	}
 	_, err := Login(context.Background(), testBase, testUser, testPassword, f.opts())
-	if err == nil || errors.Is(err, ErrLoginRefused) || !strings.Contains(err.Error(), "portal session was not accepted") {
+	if err == nil || !errors.Is(err, ErrLoginRefused) || !strings.Contains(err.Error(), "portal session was not accepted") {
 		t.Fatalf("error %v", err)
 	}
 	noSecret(t, "error", err.Error())
+}
+
+// Once the password was POSTed, every failure is refused-class (backoff, no
+// second POST); a failure before the POST is not.
+func TestLoginFailureAfterPostIsRefused(t *testing.T) {
+	ctx := context.Background()
+	k := Key("ws", "uonet", "prod")
+	onPost := func(h func(w http.ResponseWriter)) func(w http.ResponseWriter, r *http.Request, host string) bool {
+		return func(w http.ResponseWriter, r *http.Request, host string) bool {
+			if host == "logowanie.edu.test" && r.Method == http.MethodPost {
+				h(w)
+				return true
+			}
+			return false
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		hook func(w http.ResponseWriter, r *http.Request, host string) bool
+		want string
+	}{
+		{"error page without a form", onPost(func(w http.ResponseWriter) { page(w, "<p>try later</p>") }), "chain ended on logowanie.edu.test"},
+		{"500 after the POST", onPost(func(w http.ResponseWriter) { w.WriteHeader(500) }), "status 500"},
+		{"module hop failure", func(w http.ResponseWriter, r *http.Request, host string) bool {
+			if host == "uonetplus-uczen.edu.test" && strings.HasSuffix(r.URL.Path, "LoginEndpoint.aspx") && r.Method == http.MethodGet {
+				w.WriteHeader(503)
+				return true
+			}
+			return false
+		}, "status 503"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFake(t)
+			f.loginHook = tc.hook
+			cache := NewSessions()
+			var attempts atomic.Int32
+			login := f.loginFn(&attempts, f.opts())
+			for i := 0; i < 2; i++ {
+				_, err := Run(ctx, cache, k, login, "students", nil)
+				if !errors.Is(err, ErrLoginRefused) {
+					t.Fatalf("call %d: %v, want a refusal", i, err)
+				}
+				if i == 0 && !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("error %v, want %q", err, tc.want)
+				}
+				noSecret(t, "error", err.Error())
+			}
+			if f.passwordPosts() != 1 || attempts.Load() != 1 {
+				t.Fatalf("%d password posts, %d attempts, want 1", f.passwordPosts(), attempts.Load())
+			}
+		})
+	}
+}
+
+// A slow chain stops at the overall login deadline.
+func TestLoginDeadline(t *testing.T) {
+	f := newFake(t)
+	f.loginHook = func(w http.ResponseWriter, r *http.Request, host string) bool {
+		if host == "cufs.edu.test" {
+			time.Sleep(200 * time.Millisecond)
+		}
+		return false
+	}
+	opts := f.opts()
+	opts.LoginTimeout = 100 * time.Millisecond
+	start := time.Now()
+	_, err := Login(context.Background(), testBase, testUser, testPassword, opts)
+	if err == nil || errors.Is(err, ErrLoginRefused) || time.Since(start) > 2*time.Second {
+		t.Fatalf("error %v after %v, want a quick non-refusal timeout", err, time.Since(start))
+	}
+}
+
+func TestParseFormsLinear(t *testing.T) {
+	page := "<html><form method=post action=/x><input name=a value=1></form>" + strings.Repeat("<script></script><style></style>", 60000) + "</html>"
+	start := time.Now()
+	forms := parseForms([]byte(page))
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("parsing %d bytes took %v", len(page), d)
+	}
+	if len(forms) != 1 || len(forms[0].inputs) != 1 {
+		t.Fatalf("forms %+v", forms)
+	}
+	// A script body hides its inner tags; mixed-case closing tags end it.
+	forms = parseForms([]byte(`<SCRIPT>"<form method=post>"</SCRIPT><form method=post action=y></form>`))
+	if len(forms) != 1 || forms[0].action != "y" {
+		t.Fatalf("forms %+v", forms)
+	}
+}
+
+func TestStudentInstanceLink(t *testing.T) {
+	h, _ := parseBase(testBase)
+	pageURL, _ := url.Parse("https://uonetplus.edu.test/gdansk/Start.mvc")
+	for _, tc := range []struct{ html, want string }{
+		{`<a href="https://UONETPLUS-UCZEN.EDU.TEST/gdansk/instA/LoginEndpoint.aspx">`, "instA"},
+		{`<a href="//uonetplus-uczen.edu.test/gdansk/instB/LoginEndpoint.aspx?x=1&amp;y=2">`, "instB"},
+		{`<a href="https://uonetplus-uczen.other.test/gdansk/instC/LoginEndpoint.aspx"><a href="https://uonetplus-uczen.edu.test/gdansk/instD/LoginEndpoint.aspx">`, "instD"},
+		{`<a href="/gdansk/instE/LoginEndpoint.aspx">`, ""},
+	} {
+		got, err := studentInstance([]byte(tc.html), pageURL, h)
+		if tc.want == "" && err == nil || got != tc.want {
+			t.Errorf("%s: got %q, %v, want %q", tc.html, got, err, tc.want)
+		}
+	}
 }

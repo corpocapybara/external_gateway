@@ -31,7 +31,6 @@ func TestFormSessionNeedsLogin(t *testing.T) {
 	}
 }
 
-
 func TestFormSessionNoBackoffOnOtherError(t *testing.T) {
 	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -68,7 +67,6 @@ func TestFormSessionNoBackoffOnOtherError(t *testing.T) {
 		})
 	}
 }
-
 
 // The shared cache's own tests live in sessioncache; this one pins the
 // formsession wiring: its ErrLoginRefused sentinel drives the backoff.

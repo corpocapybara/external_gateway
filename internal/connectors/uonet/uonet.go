@@ -34,9 +34,12 @@ var ErrLoginRefused = errors.New("uonet login refused")
 // no logging. Logf receives only method, host and status of each login hop.
 type Options struct {
 	Transport http.RoundTripper
-	Timeout   time.Duration
-	Now       func() time.Time
-	Logf      func(format string, args ...any)
+	Timeout   time.Duration // per request, default 30 s
+	// LoginTimeout bounds a whole Login (default 2 min), so a slow chain cannot
+	// hold the per-key cache lock for every hop's full Timeout.
+	LoginTimeout time.Duration
+	Now          func() time.Time
+	Logf         func(format string, args ...any)
 }
 
 func (o Options) now() time.Time {
@@ -131,8 +134,25 @@ func Login(ctx context.Context, baseURL, user, password string, opts Options) (*
 	if err != nil {
 		return nil, err
 	}
+	lt := opts.LoginTimeout
+	if lt <= 0 {
+		lt = 2 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, lt)
+	defer cancel()
 	l := &loginer{h: h, client: opts.newClient(), opts: opts, user: user, password: password}
+	s, err := l.run(ctx)
+	// Once the password has been POSTed, any failure counts as refused-class, so
+	// the cache's backoff keeps a possibly wrong password from being retried
+	// against an account lockout.
+	if err != nil && l.posted && !errors.Is(err, ErrLoginRefused) {
+		err = fmt.Errorf("%w: %v", ErrLoginRefused, err)
+	}
+	return s, err
+}
 
+func (l *loginer) run(ctx context.Context) (*Session, error) {
+	h, opts := l.h, l.opts
 	final, _, err := l.follow(ctx, h.base.String()+"/LoginEndpoint.aspx")
 	if err != nil {
 		return nil, err
@@ -141,11 +161,11 @@ func Login(ctx context.Context, baseURL, user, password string, opts Options) (*
 		return nil, fmt.Errorf("uonet login: chain ended on %s, not the portal", final.Hostname())
 	}
 	l.modules = true
-	_, start, err := l.follow(ctx, h.base.String()+"/Start.mvc")
+	startURL, start, err := l.follow(ctx, h.base.String()+"/Start.mvc")
 	if err != nil {
 		return nil, err
 	}
-	instance, err := studentInstance(start, h)
+	instance, err := studentInstance(start, startURL, h)
 	if err != nil {
 		return nil, err
 	}
@@ -176,12 +196,17 @@ func Login(ctx context.Context, baseURL, user, password string, opts Options) (*
 
 var hrefRe = regexp.MustCompile(`(?i)href\s*=\s*["']([^"']+)["']`)
 
-// studentInstance reads the instance segment from the first Start.mvc href
-// pointing at <student host>/<symbol>/<instance>/LoginEndpoint.aspx.
-func studentInstance(page []byte, h *hosts) (string, error) {
-	re := regexp.MustCompile(`^https://` + regexp.QuoteMeta(h.studentHost) + `/` + regexp.QuoteMeta(h.symbol) + `/([^/?#\s]+)/LoginEndpoint\.aspx`)
+// studentInstance reads the instance segment from the first href of the
+// Start.mvc page (resolved against its URL) pointing at
+// <student host>/<symbol>/<instance>/LoginEndpoint.aspx.
+func studentInstance(page []byte, pageURL *url.URL, h *hosts) (string, error) {
+	re := regexp.MustCompile(`^/` + regexp.QuoteMeta(h.symbol) + `/([^/]+)/LoginEndpoint\.aspx$`)
 	for _, m := range hrefRe.FindAllSubmatch(page, -1) {
-		if g := re.FindStringSubmatch(html.UnescapeString(string(m[1]))); g != nil {
+		u, err := pageURL.Parse(html.UnescapeString(string(m[1])))
+		if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Hostname(), h.studentHost) {
+			continue
+		}
+		if g := re.FindStringSubmatch(u.Path); g != nil {
 			return g[1], nil
 		}
 	}
