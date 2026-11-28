@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -252,7 +253,7 @@ func TestOpsFileParams(t *testing.T) {
 	if d := get("uonet.message").Params["api_global_key"]; d.Type != "string" || !d.Required || d.Pattern == "" {
 		t.Errorf("api_global_key def %+v", d)
 	}
-	if d := get("uonet.messages").Params["page_size"]; d.Type != "int" || d.Max != 100 {
+	if d := get("uonet.messages").Params["page_size"]; d.Type != "int" || d.Max != 100 || d.Min != 1 {
 		t.Errorf("page_size def %+v", d)
 	}
 	for _, id := range []string{"uonet.grades"} {
@@ -294,7 +295,10 @@ func TestOpsFileParams(t *testing.T) {
 			t.Errorf("%s %v: error %v, want ok=%v", tc.op, tc.params, err, tc.ok)
 		}
 	}
-	// page_size below 1 passes the int type; the connector refuses it.
+	if err := reg.ValidateParams(get("uonet.messages"), map[string]interface{}{"env": "p", "page_size": float64(0)}, nil); err == nil {
+		t.Error("page_size 0 must be refused by policy")
+	}
+	// The connector refuses it too.
 	if _, err := parseArgs("messages", map[string]interface{}{"page_size": float64(0)}); err == nil {
 		t.Error("page_size 0 must be refused by the connector")
 	}
@@ -302,7 +306,7 @@ func TestOpsFileParams(t *testing.T) {
 
 func TestEndpointAllowlist(t *testing.T) {
 	badValues := map[string][]interface{}{
-		"student":        {"1/../2", "%2e", "1?x=2", "1.5", float64(1.5), float64(-1), "https://evil.example/", true},
+		"student":        {"-0", "+1", " 1", math.Copysign(0, -1), "1/../2", "%2e", "1?x=2", "1.5", float64(1.5), float64(-1), "https://evil.example/", true},
 		"period":         {"1/2", "..", "0x10", "1&x=2"},
 		"last_id":        {"1&pageSize=1", "-1", "../1"},
 		"page_size":      {"5/../", float64(0), float64(101), "1000", "1e2"},

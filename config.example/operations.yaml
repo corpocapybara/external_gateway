@@ -1522,6 +1522,7 @@ operations:
         type: int
       page_size:
         type: int
+        min: 1
         max: 100
 
   # Reading an unread message's full text may mark it read on Vulcan's side.

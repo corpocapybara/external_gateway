@@ -37,6 +37,7 @@ func (f htmlForm) has(name string) bool {
 // golang.org/x/net is not a dependency, so there is no full HTML parser.
 func parseForms(body []byte) []htmlForm {
 	s := string(body)
+	low := asciiLower(s) // once: a per-tag lowercase of the rest of the page is quadratic
 	var forms []htmlForm
 	cur := -1
 	i := 0
@@ -83,8 +84,7 @@ func parseForms(body []byte) []htmlForm {
 		i = next
 		switch name {
 		case "script", "style":
-			low := strings.ToLower(s[i:])
-			end := strings.Index(low, "</"+name)
+			end := strings.Index(low[i:], "</"+name)
 			if end < 0 {
 				i = len(s)
 			} else {
@@ -175,4 +175,16 @@ func parseAttrs(s string, i int) (map[string]string, int) {
 		}
 	}
 	return attrs, len(s)
+}
+
+// asciiLower lowercases ASCII letters only, so the result has the same byte
+// offsets as s (strings.ToLower can change lengths on some non-ASCII runes).
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }

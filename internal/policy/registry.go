@@ -56,6 +56,7 @@ type ParamDef struct {
 	From     string
 	Values   []string
 	Max      int    `yaml:"max"`
+	Min      int    `yaml:"min"` // int params: lower bound, applied only when non-zero
 	MaxLen   int    `yaml:"maxlen"`
 	Pattern  string `yaml:"pattern"`
 	Keys     []string `yaml:"keys"`
@@ -539,6 +540,9 @@ func (r *OperationRegistry) ValidateParams(op *Operation, params map[string]inte
 			}
 			if def.Max > 0 && f > float64(def.Max) {
 				return fmt.Errorf("parameter %s exceeds max %d", name, def.Max)
+			}
+			if def.Min != 0 && f < float64(def.Min) {
+				return fmt.Errorf("parameter %s is below min %d", name, def.Min)
 			}
 		case "bool":
 			if _, ok := val.(bool); !ok {

@@ -75,3 +75,24 @@ func TestLoadErrorNamesFirstSortedOp(t *testing.T) {
 		wantLoadError(t, p, `operation a.a: unknown connector "nope"`)
 	}
 }
+
+// A value below min is refused; min applies only when set.
+func TestParamMin(t *testing.T) {
+	reg := &OperationRegistry{}
+	op := &Operation{Params: map[string]ParamDef{"n": {Type: "int", Min: 1, Max: 100}, "free": {Type: "int"}}}
+	for _, tc := range []struct {
+		params map[string]interface{}
+		ok     bool
+	}{
+		{map[string]interface{}{"n": float64(1)}, true},
+		{map[string]interface{}{"n": float64(100)}, true},
+		{map[string]interface{}{"n": float64(0)}, false},
+		{map[string]interface{}{"n": float64(-5)}, false},
+		{map[string]interface{}{"n": float64(101)}, false},
+		{map[string]interface{}{"free": float64(-5)}, true},
+	} {
+		if err := reg.ValidateParams(op, tc.params, nil); (err == nil) != tc.ok {
+			t.Errorf("%v: error %v, want ok=%v", tc.params, err, tc.ok)
+		}
+	}
+}

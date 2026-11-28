@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -145,6 +146,8 @@ var endpoints = map[string]endpoint{
 // resultKey is the key the messages module's JSON is wrapped under (D9).
 var resultKey = map[string]string{"mailboxes": "mailboxes", "messages": "messages", "message": "message"}
 
+var digitsRe = regexp.MustCompile(`^[0-9]{1,12}$`)
+
 var guidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // args are the validated params of one call. Values are re-checked here, so a
@@ -224,7 +227,7 @@ func parseArgs(action string, params map[string]interface{}) (*args, error) {
 func intParam(name string, v interface{}) (int, error) {
 	switch x := v.(type) {
 	case float64:
-		if x != float64(int(x)) || x < 0 || x > 1e12 {
+		if x != float64(int(x)) || x < 0 || math.Signbit(x) || x > 1e12 {
 			return 0, fmt.Errorf("uonet: %s must be a non-negative integer", name)
 		}
 		return int(x), nil
@@ -235,7 +238,7 @@ func intParam(name string, v interface{}) (int, error) {
 		return x, nil
 	case string:
 		n, err := strconv.Atoi(x)
-		if err != nil || n < 0 || strings.TrimSpace(x) != x || strings.HasPrefix(x, "+") {
+		if err != nil || !digitsRe.MatchString(x) {
 			return 0, fmt.Errorf("uonet: %s must be a non-negative integer", name)
 		}
 		return n, nil
