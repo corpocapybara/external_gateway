@@ -1399,3 +1399,143 @@ operations:
       allow_fields:
         - reachable
         - error
+
+  # UONET+ e-diary Operations (read-only; docs/UONET.md). The action is `path`, a fixed table in the
+  # connector; `method` is for /help display only. `student` is an IdUczen from uonet.students.
+  uonet.students:
+    connector: uonet
+    site: uonet
+    method: POST
+    path: students
+    params:
+      env:
+        type: string
+        required: true
+    response:
+      allow_fields:
+        - data[].IdUczen
+        - data[].UczenImie
+        - data[].UczenNazwisko
+        - data[].IdDziennik
+        - data[].IdPrzedszkoleDziennik
+        - data[].IdWychowankowieDziennik
+        - data[].DziennikRokSzkolny
+        - data[].Okresy[].Id
+        - data[].Okresy[].NumerOkresu
+        - data[].Okresy[].DataOd
+        - data[].Okresy[].DataDo
+
+  uonet.grades:
+    connector: uonet
+    site: uonet
+    method: POST
+    path: grades
+    params:
+      env:
+        type: string
+        required: true
+      student:
+        type: int
+      period:
+        type: int
+
+  uonet.attendance:
+    connector: uonet
+    site: uonet
+    method: POST
+    path: attendance
+    params:
+      env:
+        type: string
+        required: true
+      student:
+        type: int
+      date:
+        type: string
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+
+  uonet.timetable:
+    connector: uonet
+    site: uonet
+    method: POST
+    path: timetable
+    params:
+      env:
+        type: string
+        required: true
+      student:
+        type: int
+      date:
+        type: string
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+
+  uonet.exams:
+    connector: uonet
+    site: uonet
+    method: POST
+    path: exams
+    params:
+      env:
+        type: string
+        required: true
+      student:
+        type: int
+      date:
+        type: string
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+
+  uonet.homework:
+    connector: uonet
+    site: uonet
+    method: POST
+    path: homework
+    params:
+      env:
+        type: string
+        required: true
+      student:
+        type: int
+      date:
+        type: string
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+
+  uonet.mailboxes:
+    connector: uonet
+    site: uonet
+    method: GET
+    path: mailboxes
+    params:
+      env:
+        type: string
+        required: true
+
+  uonet.messages:
+    connector: uonet
+    site: uonet
+    method: GET
+    path: messages
+    params:
+      env:
+        type: string
+        required: true
+      last_id:
+        type: int
+      page_size:
+        type: int
+        min: 1
+        max: 100
+
+  # Reading an unread message's full text may mark it read on Vulcan's side.
+  uonet.message:
+    connector: uonet
+    site: uonet
+    method: GET
+    path: message
+    params:
+      env:
+        type: string
+        required: true
+      api_global_key:
+        type: string
+        required: true
+        pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'

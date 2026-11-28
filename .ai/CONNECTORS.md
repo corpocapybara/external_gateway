@@ -38,6 +38,7 @@ In `server.go`, the operation-execution path routes to the appropriate connector
 "mcp"           → executeMcpConnector         (JSON-RPC 2.0 over Streamable HTTP)
 "email"         → executeEmailConnector       → email.Connector (IMAP/SMTP)
 "jira-worklog"  → executeJiraWorklog          (Tempo API worklogs + Polish working-hours norm)
+"uonet"         → executeUonetConnector       → uonet package (Vulcan UONET+ e-diary, read-only)
 ```
 
 `"form-session"` also goes to `executeHttpConnector` (EG0042): it logs in with
@@ -70,7 +71,7 @@ sets `MaxBodyBytes`; a larger body fails with "response exceeds N bytes". Redire
 
 ### Response shaping (wired)
 
-If an operation defines `response.allow_fields`, the server shapes the success body of every connector with `shapeResponse` (`internal/server/server.go`, using `ResponseShaper` from `internal/redact/hook.go`): the JSON body is unmarshalled, filtered to only the allowed fields (dot-notation and `[]` array paths), and re-marshalled. A top-level array is shaped element by element, dropping non-object items. Error bodies (upstream status >= 400 or a connector error) and non-JSON bodies pass through unchanged. http-rest, form-session and email shape inside the connector; postgres, local-service, jira-worklog and mcp are shaped by `connectorDispatch.exec` (`shape` entries in `internal/server/dispatch.go`, EG0051). executeOp wraps only a JSON object; any other body, such as a shaped top-level array from mcp, reaches the agent as `upstream_body`.
+If an operation defines `response.allow_fields`, the server shapes the success body of every connector with `shapeResponse` (`internal/server/server.go`, using `ResponseShaper` from `internal/redact/hook.go`): the JSON body is unmarshalled, filtered to only the allowed fields (dot-notation and `[]` array paths), and re-marshalled. A top-level array is shaped element by element, dropping non-object items. Error bodies (upstream status >= 400 or a connector error) and non-JSON bodies pass through unchanged. http-rest, form-session and email shape inside the connector; postgres, local-service, jira-worklog, mcp and uonet are shaped by `connectorDispatch.exec` (`shape` entries in `internal/server/dispatch.go`, EG0051). executeOp wraps only a JSON object; any other body, such as a shaped top-level array from mcp, reaches the agent as `upstream_body`.
 
 ### Cross-tenant isolation
 
@@ -151,10 +152,21 @@ Form-based login for session-cookie sites (CodiMD), wired through `executeHttpCo
 
 - **Config** (site environment): `base_url`, `user` (login email), `secret_ref` (login password); `auth` is ignored. Missing `user` or `secret_ref` is an error before any login. `proxy_host`/`proxy_port` and `insecure_skip_verify` apply to the login as well.
 - **Login**: POST `<base>/login`, form `email` + `password`, no redirects. Success = a `connect.sid` cookie and neither 401/403/5xx nor a redirect to `/login` (a 302 to `/` with the cookie is the usual answer). The password is resolved with `secrets.ResolveWithWorkspaceCheck` on a cache miss only; the cookie is tainted.
-- **Sessions** (`formsession.Sessions`): one cookie per workspace + site + resolved env, one lock per key (concurrent first calls log in once), failed logins not cached, except a refused login (`formsession.ErrLoginRefused`: 401, 403, a redirect to the login page, any other non-5xx answer without a session cookie), which is not retried for 60 s per key (EG0043; the error gets a `login not retried for <N>s` suffix). `/admin/reload` and every `/admin/secrets` write or delete clear them.
+- **Sessions** (`formsession.Sessions`, an alias of the generic `sessioncache.Cache[string]`, EG0077): one cookie per workspace + site + resolved env, one lock per key (concurrent first calls log in once), failed logins not cached, except a refused login (`formsession.ErrLoginRefused`: 401, 403, a redirect to the login page, any other non-5xx answer without a session cookie), which is not retried for 60 s per key (EG0043; the error gets a `login not retried for <N>s` suffix). `/admin/reload` and every `/admin/secrets` write or delete clear them.
 - **Re-login**: a 401, or a 3xx whose `Location` path ends in `/login`, drops the stale cookie, logs in once more and retries once; a second signal or a failed re-login is an error. A 403 or a redirect elsewhere passes through.
 - **Errors** (login, re-login, missing fields) return `status:"error"` and are audited as allow with no upstream status.
 - CodiMD's exact login responses are unverified (tests use httptest only, `internal/server/form_session_test.go`).
+
+## UONET+ Connector (`uonet`)
+
+Read-only access to the Vulcan UONET+ e-diary (edu.gdansk.pl), EG0077 (design `docs/design/EG0077-uonet-connector.md`, user docs `docs/UONET.md`). Own executor `executeUonetConnector` (`internal/server/uonet.go`), dispatch `pickEnv: true, shape: true`; the package `internal/connectors/uonet` has no server imports.
+
+- **Config** (one env per site): `base_url` (`https://uonetplus.<domain>/<symbol>`; `Login` refuses non-https, an IP or a first label other than `uonetplus`), `user`, `secret_ref` (login password). Allowed domain = the base host minus its first label; module hosts `uonetplus-uczen.<domain>` and `uonetplus-wiadomosciplus.<domain>`.
+- **Action** = `op.Path`, looked up in a fixed endpoint table (nine read endpoints, `endpoints` in `session.go`); `method` in the YAML is display only. Param values enter only JSON bodies or `url.Values` after re-validation.
+- **Login** (`Login`, `uonet.go`): a manual redirect follower (30 hops in all, https, domain or subdomain only, no IP, checked before each send) with a small form tokenizer (`forms.go`). The `Username`/`Password` POST goes only to a same-host form with a `Password` input on the login host; hidden `wa`/`wresult` forms are auto-posted; the login page coming back is `uonet.ErrLoginRefused`. Then `Start.mvc` gives the student instance, and both module `LoginEndpoint.aspx` hops run.
+- **Sessions**: `uonet.NewSessions()` is a `sessioncache.Cache[*uonet.Session]` (one session per workspace, site, env; 60 s backoff after a refused login; cleared on `/admin/reload` and secret writes next to `formSessions`). `uonet.Run` re-logs in once on an expired session (3xx, 401 or HTML answer) and retries once.
+- **Children**: the five `idBiezacy*` cookies are dropped by the jar and added per request from the chosen child (`student` param, else the first child with a school diary).
+- **Tests**: `internal/connectors/uonet` runs one httptest TLS server routed by Host under `*.edu.test` (`Options.Transport`); `internal/server/uonet_test.go` uses `Server.uonetOpts`.
 
 ## Adding a new connector
 

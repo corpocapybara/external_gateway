@@ -13,6 +13,7 @@ var knownConnectors = []string{
 	"mcp",
 	"email",
 	"jira-worklog",
+	"uonet",
 }
 
 // KnownConnectors returns a copy of the accepted connector names.

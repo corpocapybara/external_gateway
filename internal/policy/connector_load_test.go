@@ -47,7 +47,7 @@ func TestLoadUnknownConnector(t *testing.T) {
 // names are pinned here, not read from KnownConnectors(), so a name dropped from
 // or added to the list fails this test until it is changed on purpose.
 func TestLoadKnownConnectors(t *testing.T) {
-	want := []string{"http-rest", "form-session", "postgres", "local-service", "mcp", "email", "jira-worklog"}
+	want := []string{"http-rest", "form-session", "postgres", "local-service", "mcp", "email", "jira-worklog", "uonet"}
 	if got := KnownConnectors(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("KnownConnectors() = %v, want %v (keep it in step with the server dispatch map)", got, want)
 	}
@@ -73,5 +73,26 @@ func TestLoadErrorNamesFirstSortedOp(t *testing.T) {
 	p := writeOps(t, b.String())
 	for i := 0; i < 20; i++ {
 		wantLoadError(t, p, `operation a.a: unknown connector "nope"`)
+	}
+}
+
+// A value below min is refused; min applies only when set.
+func TestParamMin(t *testing.T) {
+	reg := &OperationRegistry{}
+	op := &Operation{Params: map[string]ParamDef{"n": {Type: "int", Min: 1, Max: 100}, "free": {Type: "int"}}}
+	for _, tc := range []struct {
+		params map[string]interface{}
+		ok     bool
+	}{
+		{map[string]interface{}{"n": float64(1)}, true},
+		{map[string]interface{}{"n": float64(100)}, true},
+		{map[string]interface{}{"n": float64(0)}, false},
+		{map[string]interface{}{"n": float64(-5)}, false},
+		{map[string]interface{}{"n": float64(101)}, false},
+		{map[string]interface{}{"free": float64(-5)}, true},
+	} {
+		if err := reg.ValidateParams(op, tc.params, nil); (err == nil) != tc.ok {
+			t.Errorf("%v: error %v, want ok=%v", tc.params, err, tc.ok)
+		}
 	}
 }
