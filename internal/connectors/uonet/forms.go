@@ -177,6 +177,70 @@ func parseAttrs(s string, i int) (map[string]string, int) {
 	return attrs, len(s)
 }
 
+// refusalHint says why a login page came back after the credential POST: a
+// proof-of-work captcha block (the gateway never solves one: that is bot
+// detection, the owner signs in by hand) and the page's first visible error
+// message (an element whose class names an error or validation summary),
+// trimmed to 160 bytes. It never returns input values.
+func refusalHint(body []byte) string {
+	s := string(body)
+	low := asciiLower(s)
+	var parts []string
+	if strings.Contains(low, "captcha-wrapper") || strings.Contains(low, "data-challenge") {
+		parts = append(parts, "the site asks for a captcha")
+	}
+	for i := 0; i < len(low); {
+		j := strings.Index(low[i:], "class=")
+		if j < 0 {
+			break
+		}
+		j += i
+		end := strings.IndexByte(low[j:], '>')
+		if end < 0 {
+			break
+		}
+		end += j
+		tag := low[j:end]
+		i = end + 1
+		if !(strings.Contains(tag, "error") || strings.Contains(tag, "validation-summary") || strings.Contains(tag, "alert")) ||
+			strings.Contains(tag, "field-validation-valid") || strings.Contains(tag, "validation-summary-valid") {
+			continue
+		}
+		// The element's text up to the next </div (at most 400 bytes), tags
+		// dropped: attribute values never reach the hint.
+		stop := len(s) - i
+		if k := strings.Index(low[i:], "</div"); k >= 0 && k < stop {
+			stop = k
+		}
+		if stop > 400 {
+			stop = 400
+		}
+		var b strings.Builder
+		inTag := false
+		for _, c := range s[i : i+stop] {
+			switch {
+			case c == '<':
+				inTag = true
+				b.WriteByte(' ')
+			case c == '>':
+				inTag = false
+			case !inTag:
+				b.WriteRune(c)
+			}
+		}
+		text := strings.Join(strings.Fields(html.UnescapeString(b.String())), " ")
+		if text == "" {
+			continue
+		}
+		if r := []rune(text); len(r) > 160 {
+			text = string(r[:160])
+		}
+		parts = append(parts, "site says: "+text)
+		break
+	}
+	return strings.Join(parts, "; ")
+}
+
 // asciiLower lowercases ASCII letters only, so the result has the same byte
 // offsets as s (strings.ToLower can change lengths on some non-ASCII runes).
 func asciiLower(s string) string {
