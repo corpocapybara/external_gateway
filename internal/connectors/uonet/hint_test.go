@@ -3,11 +3,12 @@ package uonet
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // A refused login names a captcha block and the site's own error message,
-// never an input value (EG0077 e2e: the first live login came back without
-// saying why).
+// never an input value or the username (EG0077 e2e: the first live login came
+// back without saying why).
 func TestRefusalHint(t *testing.T) {
 	for _, tc := range []struct {
 		name, page, want string
@@ -18,19 +19,44 @@ func TestRefusalHint(t *testing.T) {
 		{"message text", `<span class="error-message">Zła nazwa &amp; hasło</span>`, "site says: Zła nazwa & hasło"},
 		{"valid placeholders skipped", `<span class="field-validation-valid">x</span><p class="alert">Konto zablokowane</p>`, "site says: Konto zablokowane"},
 		{"both", `<div class="captcha-wrapper"></div><div class="error">Spróbuj ponownie</div>`, "the site asks for a captcha; site says: Spróbuj ponownie"},
+		// review r2: a '>' inside a quoted attribute does not end the tag early.
+		{"gt in attribute", `<input class="x error" value="a>SECRET1"><p>after</p>`, "site says: after"},
+		{"gt in later tag", `<div class="error"><span title="a>SECRET2">Błąd</span></div>`, "site says: Błąd"},
+		// only the class value is matched, by whole token.
+		{"alertbox not matched", `<div class="alertbox">no</div>`, ""},
+		{"error elsewhere not matched", `<div class="box" data-x="error">no</div>`, ""},
+		// form control text never reaches the hint.
+		{"textarea cut", `<div class="error">Błąd <textarea>SECRET3</textarea></div>`, "site says: Błąd"},
+		{"option cut", `<span class="error">Błąd</span><select><option>SECRET4</option></select>`, "site says: Błąd"},
+		// the username is masked when the site echoes it, in any case.
+		{"username echoed", `<div class="error">Użytkownik krzkowa30 nie istnieje</div>`, "site says: Użytkownik *** nie istnieje"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := refusalHint([]byte(tc.page)); got != tc.want {
+			if got := refusalHint([]byte(tc.page), "KRZKOWA30"); got != tc.want {
 				t.Fatalf("refusalHint = %q, want %q", got, tc.want)
 			}
 		})
 	}
 	long := `<div class="error">` + strings.Repeat("ż", 300) + `</div>`
-	if got := refusalHint([]byte(long)); len([]rune(got)) != len("site says: ")+160 {
+	if got := refusalHint([]byte(long), ""); len([]rune(got)) != len("site says: ")+160 {
 		t.Fatalf("long message not cut to 160 runes: %d", len([]rune(got)))
 	}
 	pw := `<form method="post"><input name="Password" value="s3cret-pw"></form><div class="error">Błąd</div>`
-	if got := refusalHint([]byte(pw)); strings.Contains(got, "s3cret-pw") {
+	if got := refusalHint([]byte(pw), ""); strings.Contains(got, "s3cret-pw") {
 		t.Fatalf("hint leaks an input value: %q", got)
+	}
+}
+
+// review r2 blocking: empty matching elements with no </div made the scan
+// quadratic. A maxPageBytes page of them must finish fast.
+func TestRefusalHintLinear(t *testing.T) {
+	unit := `<b class="error">`
+	page := []byte(strings.Repeat(unit, maxPageBytes/len(unit)))
+	start := time.Now()
+	if got := refusalHint(page, "u"); got != "" {
+		t.Fatalf("refusalHint = %q, want empty", got)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("refusalHint on %d bytes took %v (quadratic?)", len(page), d)
 	}
 }
