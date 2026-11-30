@@ -18,7 +18,7 @@ none
 
 ## P3
 
-- EG0078 · in-testing · connectors · S — uonet connector: decide the EG0077 review notes (login host pin, public-suffix base, reload backoff, HTML relogin, test sleep, hint matching)
+none
 
 ## Externally blocked
 
