@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/external_gateway/internal/connectors/sessioncache"
 	"github.com/external_gateway/internal/policy"
 )
 
@@ -21,8 +22,13 @@ const testGUID = "0a1b2c3d-4e5f-6789-abcd-ef0123456789"
 
 // call runs one action through Run on a fresh cache over the fake.
 func (f *fake) call(action string, params map[string]interface{}) ([]byte, error) {
+	return f.callOn(NewSessions(), action, params)
+}
+
+// callOn runs action on a shared cache, so a session can outlive one call.
+func (f *fake) callOn(cache *sessioncache.Cache[*Session], action string, params map[string]interface{}) ([]byte, error) {
 	var attempts atomic.Int32
-	return Run(context.Background(), NewSessions(), Key("ws", "uonet", "prod"), f.loginFn(&attempts, f.opts()), action, params)
+	return Run(context.Background(), cache, Key("ws", "uonet", "prod"), f.loginFn(&attempts, f.opts()), action, params)
 }
 
 func jsonEq(t *testing.T, got, want string) {
@@ -392,23 +398,33 @@ func TestRelogin(t *testing.T) {
 			for _, failures := range []int{1, 2} {
 				t.Run(fmt.Sprintf("%s %s x%d", mod.name, kind, failures), func(t *testing.T) {
 					f := newFake(t)
+					var armed atomic.Bool
 					var n atomic.Int32
 					f.dataHook = func(w http.ResponseWriter, r *http.Request, host string) bool {
-						if host == mod.host && strings.Contains(r.URL.Path, mod.marker) && int(n.Add(1)) <= failures {
+						if armed.Load() && host == mod.host && strings.Contains(r.URL.Path, mod.marker) && int(n.Add(1)) <= failures {
 							answer(w, r)
 							return true
 						}
 						return false
 					}
-					out, err := f.call(mod.action, mod.params)
+					// Warm up a session, then age it past freshLogin (EG0078).
+					cache := NewSessions()
+					if _, err := f.callOn(cache, mod.action, mod.params); err != nil {
+						t.Fatalf("warm-up: %v", err)
+					}
+					f.advance(61 * time.Second)
+					base := f.loginCount()
+					armed.Store(true)
+					out, err := f.callOn(cache, mod.action, mod.params)
+					logins := f.loginCount() - base
 					if failures == 1 {
-						if err != nil || f.logins != 2 || n.Load() != 2 {
-							t.Fatalf("one expiry: %v, %d logins, %d data calls, %s", err, f.logins, n.Load(), out)
+						if err != nil || logins != 1 || n.Load() != 2 {
+							t.Fatalf("one expiry: %v, %d new logins, %d data calls, %s", err, logins, n.Load(), out)
 						}
 						return
 					}
-					if err == nil || !strings.Contains(err.Error(), "expired again after re-login") || f.logins != 2 || n.Load() != 2 {
-						t.Fatalf("two expiries: %v, %d logins, %d data calls", err, f.logins, n.Load())
+					if !errors.Is(err, errFreshExpiry) || logins != 1 || n.Load() != 2 {
+						t.Fatalf("two expiries: %v, %d new logins, %d data calls", err, logins, n.Load())
 					}
 				})
 			}
@@ -429,6 +445,110 @@ func TestRelogin(t *testing.T) {
 			})
 		}
 	}
+}
+
+// EG0078: a session answered as expired within freshLogin of its login is not
+// logged in again; it stays cached until it is old enough, then one relogin.
+func TestFreshSessionExpiry(t *testing.T) {
+	f := newFake(t)
+	var armed atomic.Bool
+	f.dataHook = func(w http.ResponseWriter, r *http.Request, host string) bool {
+		if armed.Load() && host == "uonetplus-wiadomosciplus.edu.test" && strings.Contains(r.URL.Path, "api/Skrzynki") {
+			fmt.Fprint(w, "<html>sign in</html>")
+			return true
+		}
+		return false
+	}
+	cache := NewSessions()
+	if _, err := f.callOn(cache, "mailboxes", nil); err != nil {
+		t.Fatalf("warm-up: %v", err)
+	}
+	k := Key("ws", "uonet", "prod")
+	noLogin := func() (*Session, error) { return nil, errors.New("unexpected login") }
+	first, err := cache.Get(k, noLogin)
+	if err != nil {
+		t.Fatalf("no cached session after warm-up: %v", err)
+	}
+	base := f.loginCount()
+	armed.Store(true)
+	// 0 s, 30 s and 59 s after the login: no new login.
+	for i, step := range []time.Duration{0, 30 * time.Second, 29 * time.Second} {
+		f.advance(step)
+		_, err := f.callOn(cache, "mailboxes", nil)
+		if !errors.Is(err, errFreshExpiry) || err.Error() != "uonet session expired within 60 s of its login; no new login until it is 60 s old" {
+			t.Fatalf("call %d: %v, want the fresh-session error", i+1, err)
+		}
+		if errors.Is(err, ErrSessionExpired) || errors.Is(err, ErrLoginRefused) {
+			t.Fatalf("call %d: the fresh-session error wraps %v", i+1, err)
+		}
+		if n := f.loginCount() - base; n != 0 {
+			t.Fatalf("call %d: %d new logins, want 0", i+1, n)
+		}
+		if s, err := cache.Get(k, noLogin); err != nil || s != first {
+			t.Fatalf("call %d: the session left the cache (%v)", i+1, err)
+		}
+	}
+	f.advance(2 * time.Second) // 61 s after the login
+	if _, err := f.callOn(cache, "mailboxes", nil); !errors.Is(err, errFreshExpiry) {
+		t.Fatalf("after 61 s: %v, want the fresh-session error from the new session", err)
+	}
+	if n := f.loginCount() - base; n != 1 {
+		t.Fatalf("after 61 s: %d new logins, want 1", n)
+	}
+	if s, err := cache.Get(k, noLogin); err != nil || s == first {
+		t.Fatalf("after 61 s: the old session was not replaced (%v)", err)
+	}
+
+	// Exactly 60 s old is no longer fresh: one relogin, which then succeeds.
+	t.Run("boundary 60 s", func(t *testing.T) {
+		f := newFake(t)
+		var armed atomic.Bool
+		var n atomic.Int32
+		f.dataHook = func(w http.ResponseWriter, r *http.Request, host string) bool {
+			if armed.Load() && host == "uonetplus-wiadomosciplus.edu.test" && strings.Contains(r.URL.Path, "api/Skrzynki") && n.Add(1) == 1 {
+				fmt.Fprint(w, "<html>sign in</html>")
+				return true
+			}
+			return false
+		}
+		cache := NewSessions()
+		if _, err := f.callOn(cache, "mailboxes", nil); err != nil {
+			t.Fatalf("warm-up: %v", err)
+		}
+		f.advance(freshLogin)
+		base := f.loginCount()
+		armed.Store(true)
+		if _, err := f.callOn(cache, "mailboxes", nil); err != nil || f.loginCount()-base != 1 {
+			t.Fatalf("at 60 s: %v, %d new logins, want success after 1", err, f.loginCount()-base)
+		}
+	})
+
+	// A session this call logged in is not logged in again even when the clock
+	// passes freshLogin during the call (a slow data call): without the attempt
+	// guard it would log in on every expiry.
+	t.Run("logged in by this call", func(t *testing.T) {
+		f := newFake(t)
+		var armed atomic.Bool
+		var n atomic.Int32
+		f.dataHook = func(w http.ResponseWriter, r *http.Request, host string) bool {
+			if armed.Load() && host == "uonetplus-wiadomosciplus.edu.test" && strings.Contains(r.URL.Path, "api/Skrzynki") && n.Add(1) <= 2 {
+				f.advance(61 * time.Second)
+				fmt.Fprint(w, "<html>sign in</html>")
+				return true
+			}
+			return false
+		}
+		cache := NewSessions()
+		if _, err := f.callOn(cache, "mailboxes", nil); err != nil {
+			t.Fatalf("warm-up: %v", err)
+		}
+		f.advance(61 * time.Second)
+		base := f.loginCount()
+		armed.Store(true)
+		if _, err := f.callOn(cache, "mailboxes", nil); !errors.Is(err, errFreshExpiry) || f.loginCount()-base != 1 || n.Load() != 2 {
+			t.Fatalf("%v, %d new logins, %d data calls; want the fresh-session error after 1 login and 2 calls", err, f.loginCount()-base, n.Load())
+		}
+	})
 }
 
 func TestUpstreamFailures(t *testing.T) {
@@ -456,7 +576,7 @@ func TestUpstreamFailures(t *testing.T) {
 		{"student 500", "timetable", nil, func(w http.ResponseWriter) { w.WriteHeader(500) }, "status 500", 1},
 		{"student 403", "timetable", nil, func(w http.ResponseWriter) { w.WriteHeader(403) }, "status 403", 1},
 		{"student 404", "timetable", nil, func(w http.ResponseWriter) { w.WriteHeader(404) }, "status 404", 1},
-		{"messages HTML", "mailboxes", nil, func(w http.ResponseWriter) { fmt.Fprint(w, "<html>Error</html>") }, "expired again after re-login", 2},
+		{"messages HTML", "mailboxes", nil, func(w http.ResponseWriter) { fmt.Fprint(w, "<html>Error</html>") }, "expired within 60 s of its login", 1},
 		{"messages 500", "mailboxes", nil, func(w http.ResponseWriter) { w.WriteHeader(502) }, "status 502", 1},
 		{"messages malformed", "messages", nil, func(w http.ResponseWriter) { fmt.Fprint(w, `[{"a":`) }, "not valid JSON", 1},
 		{"messages too large", "mailboxes", nil, func(w http.ResponseWriter) { fmt.Fprint(w, big) }, "larger than", 1},

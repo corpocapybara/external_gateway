@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // A refused login names a captcha block and the site's own error message,
@@ -25,6 +26,13 @@ func TestRefusalHint(t *testing.T) {
 		// only the class value is matched, by whole token.
 		{"alertbox not matched", `<div class="alertbox">no</div>`, ""},
 		{"error elsewhere not matched", `<div class="box" data-x="error">no</div>`, ""},
+		// EG0078: only a real class attribute counts.
+		{"data-class not matched", `<div data-class="error">no</div>`, ""},
+		{"class inside an attribute value not matched", `<div title="x class=error">no</div>`, ""},
+		{"class in a comment not matched", `<!-- <div class="error"> --><p>no</p>`, ""},
+		{"class in a script not matched", `<script>var s = '<b class="error">';</script><p>no</p>`, ""},
+		{"class in a style not matched", `<style>b[class="error"] { } <b class="error"></style><p>no</p>`, ""},
+		{"upper case tag and class", `<DIV CLASS="Validation-Summary-Errors">Błąd</DIV>`, "site says: Błąd"},
 		// form control text never reaches the hint.
 		{"textarea cut", `<div class="error">Błąd <textarea>SECRET3</textarea></div>`, "site says: Błąd"},
 		{"option cut", `<span class="error">Błąd</span><select><option>SECRET4</option></select>`, "site says: Błąd"},
@@ -44,6 +52,18 @@ func TestRefusalHint(t *testing.T) {
 	pw := `<form method="post"><input name="Password" value="s3cret-pw"></form><div class="error">Błąd</div>`
 	if got := refusalHint([]byte(pw), ""); strings.Contains(got, "s3cret-pw") {
 		t.Fatalf("hint leaks an input value: %q", got)
+	}
+}
+
+// EG0078: the 400-byte window cut inside a rune drops the rune, never leaving
+// U+FFFD in the hint.
+func TestRefusalHintRuneBoundary(t *testing.T) {
+	msg := "Błąd"
+	pad := strings.Repeat(" ", 399-len(msg)) // 'ż' (2 bytes) spans window bytes 399 and 400
+	page := `<div class="error">` + msg + pad + "ż</div>"
+	got := refusalHint([]byte(page), "")
+	if got != "site says: Błąd" || strings.ContainsRune(got, utf8.RuneError) {
+		t.Fatalf("refusalHint = %q, want %q", got, "site says: Błąd")
 	}
 }
 
