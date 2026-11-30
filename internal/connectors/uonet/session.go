@@ -52,6 +52,8 @@ type Session struct {
 	client       *http.Client
 	studentBase  *url.URL
 	messagesBase *url.URL
+	// loggedIn is when Login finished (opts clock); Run uses it (EG0078).
+	loggedIn time.Time
 	// Students are the children read at login.
 	Students []Student
 }
@@ -64,9 +66,19 @@ func NewSessions() *sessioncache.Cache[*Session] {
 // Key builds the cache key for a workspace, site and resolved environment.
 func Key(workspace, site, env string) string { return sessioncache.Key(workspace, site, env) }
 
+// freshLogin: a session younger than this that is answered as expired is not
+// logged in again (EG0078).
+const freshLogin = 60 * time.Second
+
+// errFreshExpiry: the site answered a session as expired right after its login.
+var errFreshExpiry = errors.New("uonet session expired within 60 s of its login; no new login until it is 60 s old")
+
 // Run executes action for params on the session cached under key (login on a
-// miss). An expired session is invalidated and logged in again once; a second
-// expiry is an error (D6). It returns the op's result JSON.
+// miss). An expired session is invalidated and logged in again once (D6),
+// unless it is under freshLogin old or was logged in by this call: then the
+// site misbehaves, the session stays cached and the call fails, so a site that
+// answers every call as expired costs one login a minute, not one per call
+// (EG0078). It returns the op's result JSON.
 func Run(ctx context.Context, cache *sessioncache.Cache[*Session], key string, login func() (*Session, error), action string, params map[string]interface{}) ([]byte, error) {
 	if _, err := parseArgs(action, params); err != nil {
 		return nil, err
@@ -80,10 +92,10 @@ func Run(ctx context.Context, cache *sessioncache.Cache[*Session], key string, l
 		if !errors.Is(err, ErrSessionExpired) {
 			return out, err
 		}
-		cache.Invalidate(key, sess)
-		if attempt >= 1 {
-			return nil, errors.New("uonet session expired again after re-login")
+		if attempt >= 1 || sess.opts.now().Sub(sess.loggedIn) < freshLogin {
+			return nil, errFreshExpiry
 		}
+		cache.Invalidate(key, sess)
 	}
 }
 

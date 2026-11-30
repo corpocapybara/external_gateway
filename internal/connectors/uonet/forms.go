@@ -3,6 +3,7 @@ package uonet
 import (
 	"html"
 	"strings"
+	"unicode/utf8"
 )
 
 // formInput is one named <input> inside a <form>.
@@ -183,30 +184,62 @@ func parseAttrs(s string, i int) (map[string]string, int) {
 // message (an element whose class attribute names an error, alert or
 // validation summary), trimmed to 160 runes. It never returns attribute
 // values, text of form controls (input, textarea, select, option) or user,
-// which is masked if the site echoes it. Linear in len(body): every scan moves
-// forward and the text window is a fixed 400 bytes (EG0077 review r2).
+// which is masked if the site echoes it. The class comes only from a real
+// tag's class attribute (parseAttrs, quote-aware), never from data-class= or
+// from text inside another attribute's value; comments and script/style
+// bodies are skipped (EG0078). Linear in len(body): every scan moves forward
+// and the text window is a fixed 400 bytes, cut back to a rune boundary.
 func refusalHint(body []byte, user string) string {
 	s := string(body)
-	low := asciiLower(s)
+	low := asciiLower(s) // same byte offsets as s
 	var parts []string
 	if strings.Contains(low, "captcha-wrapper") || strings.Contains(low, "data-challenge") {
 		parts = append(parts, "the site asks for a captcha")
 	}
-	for i := 0; i < len(low); {
-		j := strings.Index(low[i:], "class=")
-		if j < 0 {
+	for i := 0; i < len(s); {
+		lt := strings.IndexByte(s[i:], '<')
+		if lt < 0 {
 			break
 		}
-		j += i + len("class=")
-		cls, end := classValue(low, j)
-		if end < 0 {
-			break
-		}
-		i = end + 1
-		if !hintClass(cls) {
+		i += lt
+		if strings.HasPrefix(s[i:], "<!--") {
+			end := strings.Index(s[i+4:], "-->")
+			if end < 0 {
+				break
+			}
+			i += 4 + end + 3
 			continue
 		}
-		text := visibleText(s[i:min(len(s), i+400)])
+		k := i + 1
+		for k < len(s) && isNameByte(s[k]) {
+			k++
+		}
+		if k == i+1 { // a closing tag or a bare '<'
+			i++
+			continue
+		}
+		name := low[i+1 : k]
+		attrs, next := parseAttrs(s, k)
+		if next >= len(s) { // an unterminated tag, or nothing after it
+			break
+		}
+		i = next
+		if name == "script" || name == "style" {
+			end := strings.Index(low[i:], "</"+name)
+			if end < 0 {
+				break
+			}
+			i += end
+			continue
+		}
+		if !hintClass(asciiLower(attrs["class"])) {
+			continue
+		}
+		end := min(len(s), i+400)
+		for end > i && end < len(s) && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		text := visibleText(s[i:end])
 		if user != "" {
 			text = replaceFold(text, user, "***")
 		}
@@ -220,39 +253,6 @@ func refusalHint(body []byte, user string) string {
 		break
 	}
 	return strings.Join(parts, "; ")
-}
-
-// classValue reads the class attribute value starting at low[j] (just after
-// "class=") and returns it with the index of the '>' that ends the tag; quoted
-// attribute values may hold '>'. end is -1 when the tag never ends.
-func classValue(low string, j int) (cls string, end int) {
-	if j < len(low) && (low[j] == '"' || low[j] == '\'') {
-		q := strings.IndexByte(low[j+1:], low[j])
-		if q < 0 {
-			return "", -1
-		}
-		cls, j = low[j+1:j+1+q], j+2+q
-	} else {
-		k := j
-		for k < len(low) && !strings.ContainsRune(" \t\r\n/>", rune(low[k])) {
-			k++
-		}
-		cls, j = low[j:k], k
-	}
-	var quote byte
-	for ; j < len(low); j++ {
-		switch c := low[j]; {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '>':
-			return cls, j
-		}
-	}
-	return "", -1
 }
 
 // hintClass: a class list naming an error message, an alert or a validation

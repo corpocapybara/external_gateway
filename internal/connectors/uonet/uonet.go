@@ -191,6 +191,7 @@ func (l *loginer) run(ctx context.Context) (*Session, error) {
 		return nil, fmt.Errorf("uonet login: reading children: %w", err)
 	}
 	s.Students = students
+	s.loggedIn = opts.now()
 	return s, nil
 }
 
