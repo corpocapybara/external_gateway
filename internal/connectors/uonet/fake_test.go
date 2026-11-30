@@ -38,7 +38,8 @@ type fake struct {
 
 	mu     sync.Mutex
 	reqs   []rec
-	logins int // credential POSTs that carried the right user and password
+	logins int       // credential POSTs that carried the right user and password
+	now    time.Time // the clock of opts(); advance moves it (EG0078)
 
 	refuse    bool // the login page always comes back
 	students  string
@@ -47,7 +48,7 @@ type fake struct {
 }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{t: t, students: studentsJSON}
+	f := &fake{t: t, students: studentsJSON, now: time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)} // a Wednesday
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -68,9 +69,15 @@ func (f *fake) opts() Options {
 	return Options{
 		Transport: f.transport(),
 		Timeout:   5 * time.Second,
-		Now:       func() time.Time { return time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC) }, // a Wednesday
+		Now:       func() time.Time { f.mu.Lock(); defer f.mu.Unlock(); return f.now },
 	}
 }
+
+// advance moves the clock of opts().
+func (f *fake) advance(d time.Duration) { f.mu.Lock(); f.now = f.now.Add(d); f.mu.Unlock() }
+
+// loginCount reads logins under the lock.
+func (f *fake) loginCount() int { f.mu.Lock(); defer f.mu.Unlock(); return f.logins }
 
 func (f *fake) login(t *testing.T) *Session {
 	t.Helper()

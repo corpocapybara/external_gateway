@@ -89,7 +89,12 @@ func TestLoginRefusedBackoff(t *testing.T) {
 		}, nil, "status 500 from cufs.edu.test"},
 		{"timeout", func(w http.ResponseWriter, r *http.Request, host string) bool {
 			if host == "logowanie.edu.test" {
-				time.Sleep(300 * time.Millisecond)
+				// Hold the reply until the client's 50 ms timeout ends the
+				// request: a sync point, not a sleep (EG0078); 10 s is a safety bound.
+				select {
+				case <-r.Context().Done():
+				case <-time.After(10 * time.Second):
+				}
 			}
 			return false
 		}, func(o *Options) { o.Timeout = 50 * time.Millisecond }, "logowanie.edu.test"},
