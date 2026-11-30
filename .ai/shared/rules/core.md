@@ -12,8 +12,10 @@ before and after and report both. Each new test uses the fewest processes, write
 prove its point; stress runs and measurements go in an opt-in script. A needed slowdown is stated and gets a todo.
 **HARD RULE:** run only the tests the change affects; never rerun a suite without a code change in between (noise
 is not evidence). Before the merge, run once every test that could exercise a changed file (the tests of the
-changed modules and of their callers, found by grep), whatever the risk; the full suite only when the change
-touches what every test runs through (a shared core module, test helpers, the test runner) (user, 2026-11-11).
+changed modules and of their callers, found by grep), whatever the risk; the full suite only when the changed
+code runs in every test: the test runner, test helpers or base classes and fixtures, or code their setup calls (user,
+2026-11-11). A module the shared test base only imports (an exception class, a constant) does not count: run its
+callers' tests (user, 2026-11-27).
 Keep a run's full output in a file (`tee` it to a temp or scratch folder, never only through a filter such as `grep`
 or `tail`; a runner that already logs it in full needs none), read a failure from that file, and never rerun a suite
 to find a failure (user, 2026-11-23). No code touched (docs, rules, todos): no tests.
@@ -33,7 +35,7 @@ two new findings each, because capped critics reported the first few and stopped
 - **Blocking** = a missing test, an untested branch or an acceptance item with no proof; the author would build
   or ship the wrong thing; an outcome is uncheckable or unproven; or it contradicts the code or an owner decision.
   A review lane's **major** counts as blocking. Everything else is a note: recorded, never a reason for another
-  round.
+  round; one left neither fixed nor rejected with a reason goes into the follow-up todo (todo rule "Found work").
 - The fixer fixes the **class**: a finding about one item ("X has no test") is checked against every sibling item.
 - Round 2+ is a **verification round** with a **bigger word cap** (user, 2026-11-10): the round-1 model, about 40
   tool calls and 500 words. It gets the finding ledger and the diff, checks
@@ -77,3 +79,29 @@ correctness and design an explicit security-focused brief, label specialist secu
 owner risk acceptance before accepting a high-risk security change. Verify material findings yourself; prove a "test proves nothing" claim by breaking the
 production line, showing the test fails, and reverting. Do not change this lane map based on model tier until
 benchmark evidence and the tier-weighting concept have been independently reviewed.
+
+## Reuse the machine's tools
+
+**A one-off script is the last resort** (T0278, from the 2026-11-24 daily review). Text replacements: use the Edit
+tool, or for many write the old/new pairs as JSON and run `python -X utf8 C:/dev/_tools/scripts/apply-edits.py
+<edits.json>` (each old must match once); never a Python replace script. To see what a hook decides on a recorded
+call, replay it with `C:/dev/shared/claude-shared/hooks/tests/hook_impl.py` (the route in that repo's
+`hooks/native/README.md`, "Replaying a hook call"); never write a new replay script. To read a commit or range,
+run `pwsh -File C:/dev/_tools/scripts/git-review.ps1 -Repo <repo> -Ref <ref|A..B>` (log, stat and a diff capped at
+15k chars, cut files named; T0294) instead of separate git log, show and diff calls.
+
+## Payback gate for tooling fixes
+
+**A tooling fix is built only when it pays back within two weeks** (owner 2026-11-29, T0348). A tooling fix is
+work on the hooks, the ToDo tool, Watchdog, the session-review scripts, or agent config and rules. Its todo names
+the measured daily waste: weighted tokens per day and minutes per day, from the daily review checkpoint's
+`waste.txt` (its class row) or another named measurement. It also names the expected effect, the share of that
+waste the fix removes. It passes the gate in either of two ways:
+- **on tokens**: daily weighted waste x effect x 14 is at least the fix's cost, the median weighted per done for
+  its size in the checkpoint's `todo-cost.txt` section 1 (1.0M for S and 3.1M for M on 2026-11-28);
+- **on time**: it names a measured time loss above 0 (owner waits or session stalls, e.g. `waste.txt`'s minutes)
+  and how that loss hinders development. There is no minutes threshold: time counts (owner: "Yes, time counts").
+
+A fix that fails both is not filed; the daily review moves its action to Table 2 as "no action: fails payback
+gate" (the `waste` column, `/daily-review` step 4.2). This is not a feature freeze (the owner declined one on
+2026-11-16): the gate orders and filters tooling fixes, it does not stop them.
