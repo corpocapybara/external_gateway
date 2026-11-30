@@ -31,6 +31,8 @@ func TestRefusalHint(t *testing.T) {
 		{"class inside an attribute value not matched", `<div title="x class=error">no</div>`, ""},
 		{"class in a comment not matched", `<!-- <div class="error"> --><p>no</p>`, ""},
 		{"class in a script not matched", `<script>var s = '<b class="error">';</script><p>no</p>`, ""},
+		{"class in a style not matched", `<style>b[class="error"] { } <b class="error"></style><p>no</p>`, ""},
+		{"upper case tag and class", `<DIV CLASS="Validation-Summary-Errors">Błąd</DIV>`, "site says: Błąd"},
 		// form control text never reaches the hint.
 		{"textarea cut", `<div class="error">Błąd <textarea>SECRET3</textarea></div>`, "site says: Błąd"},
 		{"option cut", `<span class="error">Błąd</span><select><option>SECRET4</option></select>`, "site says: Błąd"},
