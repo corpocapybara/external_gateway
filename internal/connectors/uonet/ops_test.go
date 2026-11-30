@@ -471,10 +471,15 @@ func TestFreshSessionExpiry(t *testing.T) {
 	}
 	base := f.loginCount()
 	armed.Store(true)
-	for i, step := range []time.Duration{0, 30 * time.Second} {
+	// 0 s, 30 s and 59 s after the login: no new login.
+	for i, step := range []time.Duration{0, 30 * time.Second, 29 * time.Second} {
 		f.advance(step)
-		if _, err := f.callOn(cache, "mailboxes", nil); !errors.Is(err, errFreshExpiry) {
+		_, err := f.callOn(cache, "mailboxes", nil)
+		if !errors.Is(err, errFreshExpiry) || err.Error() != "uonet session expired within 60 s of its login; no new login until it is 60 s old" {
 			t.Fatalf("call %d: %v, want the fresh-session error", i+1, err)
+		}
+		if errors.Is(err, ErrSessionExpired) || errors.Is(err, ErrLoginRefused) {
+			t.Fatalf("call %d: the fresh-session error wraps %v", i+1, err)
 		}
 		if n := f.loginCount() - base; n != 0 {
 			t.Fatalf("call %d: %d new logins, want 0", i+1, n)
@@ -483,7 +488,7 @@ func TestFreshSessionExpiry(t *testing.T) {
 			t.Fatalf("call %d: the session left the cache (%v)", i+1, err)
 		}
 	}
-	f.advance(31 * time.Second) // 61 s after the login
+	f.advance(2 * time.Second) // 61 s after the login
 	if _, err := f.callOn(cache, "mailboxes", nil); !errors.Is(err, errFreshExpiry) {
 		t.Fatalf("after 61 s: %v, want the fresh-session error from the new session", err)
 	}
@@ -493,6 +498,57 @@ func TestFreshSessionExpiry(t *testing.T) {
 	if s, err := cache.Get(k, noLogin); err != nil || s == first {
 		t.Fatalf("after 61 s: the old session was not replaced (%v)", err)
 	}
+
+	// Exactly 60 s old is no longer fresh: one relogin, which then succeeds.
+	t.Run("boundary 60 s", func(t *testing.T) {
+		f := newFake(t)
+		var armed atomic.Bool
+		var n atomic.Int32
+		f.dataHook = func(w http.ResponseWriter, r *http.Request, host string) bool {
+			if armed.Load() && host == "uonetplus-wiadomosciplus.edu.test" && strings.Contains(r.URL.Path, "api/Skrzynki") && n.Add(1) == 1 {
+				fmt.Fprint(w, "<html>sign in</html>")
+				return true
+			}
+			return false
+		}
+		cache := NewSessions()
+		if _, err := f.callOn(cache, "mailboxes", nil); err != nil {
+			t.Fatalf("warm-up: %v", err)
+		}
+		f.advance(freshLogin)
+		base := f.loginCount()
+		armed.Store(true)
+		if _, err := f.callOn(cache, "mailboxes", nil); err != nil || f.loginCount()-base != 1 {
+			t.Fatalf("at 60 s: %v, %d new logins, want success after 1", err, f.loginCount()-base)
+		}
+	})
+
+	// A session this call logged in is not logged in again even when the clock
+	// passes freshLogin during the call (a slow data call): without the attempt
+	// guard it would log in on every expiry.
+	t.Run("logged in by this call", func(t *testing.T) {
+		f := newFake(t)
+		var armed atomic.Bool
+		var n atomic.Int32
+		f.dataHook = func(w http.ResponseWriter, r *http.Request, host string) bool {
+			if armed.Load() && host == "uonetplus-wiadomosciplus.edu.test" && strings.Contains(r.URL.Path, "api/Skrzynki") && n.Add(1) <= 2 {
+				f.advance(61 * time.Second)
+				fmt.Fprint(w, "<html>sign in</html>")
+				return true
+			}
+			return false
+		}
+		cache := NewSessions()
+		if _, err := f.callOn(cache, "mailboxes", nil); err != nil {
+			t.Fatalf("warm-up: %v", err)
+		}
+		f.advance(61 * time.Second)
+		base := f.loginCount()
+		armed.Store(true)
+		if _, err := f.callOn(cache, "mailboxes", nil); !errors.Is(err, errFreshExpiry) || f.loginCount()-base != 1 || n.Load() != 2 {
+			t.Fatalf("%v, %d new logins, %d data calls; want the fresh-session error after 1 login and 2 calls", err, f.loginCount()-base, n.Load())
+		}
+	})
 }
 
 func TestUpstreamFailures(t *testing.T) {

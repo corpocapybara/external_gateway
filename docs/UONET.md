@@ -58,7 +58,7 @@ Accepted by the owner on 2026-11-30 (EG0078), not fixed:
 
 - **Login host not pinned.** The credential POST goes to the first host that serves the login form, checked only as an `https` host in the allowed domain (the domain itself or a subdomain) that is not the portal or a module host. Any `*.<domain>` host the chain redirects to could receive it. Every hop is `https` with certificate checks, the form action must stay on the page's host, and the domain belongs to the school system. Pinning the host would need a new per-env config field.
 - **Public-suffix base not refused.** `base_url` is not checked against a public-suffix list (`golang.org/x/net` is not a dependency), so a misconfigured `https://uonetplus.com.pl/x` would allow every `*.com.pl` host. `base_url` is owner-written config.
-- **Reload clears the backoff.** `/admin/reload`, like a secret write, clears the login backoff, as it does for form-session. A reload right after a refused login lets the password be sent again within 60 s. Reload needs the admin token, so the operator who reloads is choosing to retry.
+- **Reload clears the backoff.** `/admin/reload`, like a secret write or delete, clears the login backoff, as it does for form-session. A reload right after a refused login lets the password be sent again within 60 s. Reload needs the admin token, so the operator who reloads is choosing to retry.
 
 ## Checks
 
