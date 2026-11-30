@@ -15,6 +15,7 @@ none
 ## P2
 
 - EG0079 · draft · unset · S — Apply ToDo tool changes to this repo's docs
+- EG0080 · draft · unset · M — jira: convert a sub-task to a Task under an epic
 
 ## P3
 
