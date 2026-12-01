@@ -33,7 +33,7 @@ func (s *Server) precheckGitLabOwnNote(ws *config.Workspace, op *policy.Operatio
 	// params["cluster"], so copying only params["env"] could split the requests.
 	noteGet := &policy.Operation{
 		ID: op.ID + ".precheck", Connector: "http-rest", Site: op.Site, Method: "GET",
-		Path: "/projects/{project_id|urlencode}/merge_requests/{mr_iid}/notes/{note_id}",
+		Path: policy.GitLabNotePath,
 		Params: map[string]policy.ParamDef{
 			"project_id": {Type: "string"}, "mr_iid": {Type: "int"}, "note_id": {Type: "string"},
 		},

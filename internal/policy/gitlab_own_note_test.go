@@ -20,12 +20,13 @@ func TestGitLabOwnNoteLoad(t *testing.T) {
 	params := func(ps ...string) string { return "params: {" + strings.Join(ps, ", ") + "}" }
 	valid := params(pid, iid, note, body)
 	cases := []struct{ name, connector, method, op, want string }{
+		{"other path", "", "", valid, "needs path"},
 		{"valid", "", "", valid, ""},
 		{"valid DELETE", "", "DELETE", params(pid, iid, note), ""},
-		{"wrong connector", "postgres", "", valid, "http-rest"},
-		{"multipart", "", "", params(pid, iid, note, "f: {type: string}", "c: {type: string}") + "\n    multipart: {field: file, filename_param: f, content_param: c}", "multipart"},
-		{"slack_file_content", "", "", valid + "\n    slack_file_content: true", "slack_file_content"},
-		{"jira_attachment_content", "", "", valid + "\n    jira_attachment_content: true", "jira_attachment_content"},
+		{"wrong connector", "postgres", "", valid, "needs an http-rest op"},
+		{"multipart", "", "", params(pid, iid, note, "f: {type: string}", "c: {type: string}") + "\n    multipart: {field: file, filename_param: f, content_param: c}", "without multipart"},
+		{"slack_file_content", "", "", valid + "\n    slack_file_content: true", "without slack_file_content"},
+		{"jira_attachment_content", "", "", valid + "\n    jira_attachment_content: true", "without jira_attachment_content"},
 		{"project_id missing", "", "", params(iid, note), "project_id"},
 		{"project_id not string", "", "", params("project_id: {type: int, required: true}", iid, note), "project_id"},
 		{"project_id not required", "", "", params("project_id: {type: string}", iid, note), "project_id"},
@@ -48,8 +49,12 @@ func TestGitLabOwnNoteLoad(t *testing.T) {
 			method = c.method
 		}
 		path := filepath.Join(dir, "ops.yaml")
+		opPath := GitLabNotePath
+		if c.name == "other path" {
+			opPath = GitLabNotePath + "/award_emoji"
+		}
 		yml := "operations:\n  gitlab.x:\n    connector: " + connector + "\n    site: gitlab\n    method: " + method +
-			"\n    path: /projects/{project_id|urlencode}/merge_requests/{mr_iid}/notes/{note_id}\n    precheck: gitlab_own_note\n    " + c.op + "\n"
+			"\n    path: " + opPath + "\n    precheck: gitlab_own_note\n    " + c.op + "\n"
 		if err := os.WriteFile(path, []byte(yml), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +64,7 @@ func TestGitLabOwnNoteLoad(t *testing.T) {
 		case c.want == "" && err != nil:
 			t.Errorf("%s: unexpected load error: %v", c.name, err)
 		case c.want != "" && (err == nil || !strings.Contains(err.Error(), "gitlab.x") ||
-			!strings.Contains(err.Error(), "gitlab_own_note") || !strings.Contains(err.Error(), c.want)):
+			!strings.Contains(err.Error(), "gitlab_own_note needs") || !strings.Contains(err.Error(), c.want)):
 			t.Errorf("%s: error = %v, want one naming gitlab.x, gitlab_own_note and %q", c.name, err, c.want)
 		}
 	}
