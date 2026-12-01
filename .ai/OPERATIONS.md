@@ -393,10 +393,11 @@ default env only (no Tempo site needed); design `docs/design/EG0080-jira-convert
    `constraint`, before any write: the parent is not in the key's project (a move to another project would change
    the key), the key's type is not a sub-task, the parent's type is not hierarchy level 1 (epic).
 3. Reads `GET /rest/api/3/project/{project}?expand=issueTypes` for the standard (`subtask:false`) type named `Task`.
-4. `POST /rest/api/3/bulk/issues/move` with `{"sendBulkNotification":false,"targetToSourcesMapping":{"<project>,<Task
+4. `POST /rest/api/3/bulk/issues/move` with `{"sendBulkNotification":true,"targetToSourcesMapping":{"<project>,<Task
    id>,<parent numeric id>":{"inferClassificationDefaults":true,"inferFieldDefaults":true,"inferStatusDefaults":true,
    "inferSubtaskTypeDefault":true,"issueIdsOrKeys":["<key>"]}}}`. Needs Jira's global Bulk change and the project's
    Move issues permission for the gateway's credential.
+   `sendBulkNotification` is true: turning the notification off needs Jira admin rights (403 otherwise).
 5. Polls `GET /rest/api/3/bulk/queue/{taskId}` at once, then every 1 s, for up to 60 s. Success: `COMPLETE` with no
    `failedAccessibleIssues` and `invalidOrInaccessibleIssueCount` 0. Then re-reads the issue: it must be the Task
    type under `parent`.

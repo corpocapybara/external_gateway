@@ -56,7 +56,7 @@ const (
 	moveEpic    = `{"id":"10100","key":"ACME-1","fields":{"issuetype":{"id":"10004","name":"Epic","subtask":false,"hierarchyLevel":1},"project":{"key":"ACME"}}}`
 	// A sub-task type named Task comes first, so the subtask filter is exercised.
 	moveProject = `{"issueTypes":[{"id":"10009","name":"Task","subtask":true},{"id":"10001","name":"Task","subtask":false},{"id":"10003","name":"Story","subtask":false}]}`
-	moveBody    = `{"sendBulkNotification":false,"targetToSourcesMapping":{"ACME,10001,10100":{"inferClassificationDefaults":true,"inferFieldDefaults":true,"inferStatusDefaults":true,"inferSubtaskTypeDefault":true,"issueIdsOrKeys":["ACME-5"]}}}`
+	moveBody    = `{"sendBulkNotification":true,"targetToSourcesMapping":{"ACME,10001,10100":{"inferClassificationDefaults":true,"inferFieldDefaults":true,"inferStatusDefaults":true,"inferSubtaskTypeDefault":true,"issueIdsOrKeys":["ACME-5"]}}}`
 )
 
 func queued(statuses ...string) []moveResp {
