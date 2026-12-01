@@ -82,6 +82,46 @@ func newMoveFake() *moveFake {
 // through the HTTP handler against f; the workspace has no Tempo site.
 func convertSubtask(t *testing.T, f *moveFake, body string) (int, map[string]interface{}) {
 	t.Helper()
+	srv := newMoveServer(t, f)
+	r := httptest.NewRequest(http.MethodPost, "/v1/workspaces/acme/op/jira.convert_subtask", strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer bot-tok")
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, r)
+	var out map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("response not JSON: %v (%s)", err, w.Body.String())
+	}
+	return w.Code, out
+}
+
+// TestJiraConvertSubtaskOutlastsWriteTimeout: a bulk task slower than the
+// server's WriteTimeout still answers, because the op extends its response's
+// write deadline (adversarial review, EG0080).
+func TestJiraConvertSubtaskOutlastsWriteTimeout(t *testing.T) {
+	fastMoveWait(t, 50*time.Millisecond, 5*time.Second)
+	f := newMoveFake()
+	f.replies["GET /rest/api/3/bulk/queue/777"] = queued("RUNNING", "RUNNING", "RUNNING", "RUNNING", "COMPLETE")
+	ts := httptest.NewUnstartedServer(newMoveServer(t, f))
+	ts.Config.WriteTimeout = 100 * time.Millisecond
+	ts.Start()
+	t.Cleanup(ts.Close)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/workspaces/acme/op/jira.convert_subtask", strings.NewReader(okConvert))
+	req.Header.Set("Authorization", "Bearer bot-tok")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("request failed (write deadline not extended?): %v", err)
+	}
+	defer resp.Body.Close()
+	var out map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || resp.StatusCode != 200 || out["task_id"] != "777" {
+		t.Fatalf("HTTP %d %v (decode err %v)", resp.StatusCode, out, err)
+	}
+}
+
+// newMoveServer builds the gateway with the example ops and a workspace whose
+// jira site points at f (no Tempo site).
+func newMoveServer(t *testing.T, f *moveFake) *Server {
+	t.Helper()
 	if err := audit.Init(t.TempDir(), 1, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -101,16 +141,7 @@ func convertSubtask(t *testing.T, f *moveFake, body string) (int, map[string]int
 		Roles:  map[string]config.Role{"dev": {Operations: []string{"jira.convert_subtask"}}},
 		Agents: []config.Agent{{ID: "bot", TokenSHA: tokenSHA("bot-tok"), Grants: []config.Grant{{Workspace: "acme", Role: "dev"}}}},
 	}
-	srv := New(cfg, reg, "", zerolog.Nop())
-	r := httptest.NewRequest(http.MethodPost, "/v1/workspaces/acme/op/jira.convert_subtask", strings.NewReader(body))
-	r.Header.Set("Authorization", "Bearer bot-tok")
-	w := httptest.NewRecorder()
-	srv.ServeHTTP(w, r)
-	var out map[string]interface{}
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-		t.Fatalf("response not JSON: %v (%s)", err, w.Body.String())
-	}
-	return w.Code, out
+	return New(cfg, reg, "", zerolog.Nop())
 }
 
 // fastMoveWait lowers the bulk-task wait for one test and restores it after.
@@ -191,6 +222,10 @@ func TestJiraConvertSubtask(t *testing.T) {
 			`{"id":"10005","fields":{"issuetype":{"id":"10003","name":"Story"},"project":{"key":"ACME"}}}`)},
 		"parent level 0": {body: okConvert, rule: "constraint", reads: 2, mutate: setIssue("ACME-1",
 			`{"id":"10100","fields":{"issuetype":{"name":"Story","hierarchyLevel":0},"project":{"key":"ACME"}}}`)},
+		"issue in an out-of-scope project": {body: okConvert, rule: "constraint", reads: 2, mutate: func(f *moveFake) {
+			setIssue("ACME-5", strings.Replace(moveSubtask, `"project":{"key":"ACME"}`, `"project":{"key":"OPS"}`, 1))(f)
+			setIssue("ACME-1", strings.Replace(moveEpic, `"project":{"key":"ACME"}`, `"project":{"key":"OPS"}`, 1))(f)
+		}},
 		"parent level absent": {body: okConvert, rule: "constraint", reads: 2, mutate: setIssue("ACME-1",
 			`{"id":"10100","fields":{"issuetype":{"name":"Epic"},"project":{"key":"ACME"}}}`)},
 	}
@@ -221,12 +256,13 @@ func TestJiraConvertSubtask(t *testing.T) {
 	}
 	queue := "GET /rest/api/3/bulk/queue/777"
 	failures := map[string]failure{
-		"other env":         {body: `{"key":"ACME-5","parent":"ACME-1","env":"corpo"}`, want: []string{`environment "prod" only`}},
-		"key 404":           {mutate: set("GET /rest/api/3/issue/ACME-5", moveResp{404, `{"errorMessages":["Issue does not exist"]}`}), want: []string{"returned 404", "Issue does not exist"}},
-		"parent 404":        {mutate: set("GET /rest/api/3/issue/ACME-1", moveResp{404, `{}`}), want: []string{"/rest/api/3/issue/ACME-1 returned 404"}},
-		"project 404":       {mutate: set("GET /rest/api/3/project/ACME", moveResp{404, `{}`}), want: []string{"/rest/api/3/project/ACME returned 404"}},
-		"parent without id": {mutate: setIssue("ACME-1", `{"fields":{"issuetype":{"hierarchyLevel":1},"project":{"key":"ACME"}}}`), want: []string{"parent ACME-1 came back without its numeric id"}},
-		"no issue types":    {mutate: set("GET /rest/api/3/project/ACME", moveResp{200, `{}`}), want: []string{"no standard issue type named Task"}},
+		"other env":           {body: `{"key":"ACME-5","parent":"ACME-1","env":"corpo"}`, want: []string{`environment "prod" only`}},
+		"key 404":             {mutate: set("GET /rest/api/3/issue/ACME-5", moveResp{404, `{"errorMessages":["Issue does not exist"]}`}), want: []string{"returned 404", "Issue does not exist"}},
+		"parent 404":          {mutate: set("GET /rest/api/3/issue/ACME-1", moveResp{404, `{}`}), want: []string{"/rest/api/3/issue/ACME-1 returned 404"}},
+		"project 404":         {mutate: set("GET /rest/api/3/project/ACME", moveResp{404, `{}`}), want: []string{"/rest/api/3/project/ACME returned 404"}},
+		"key without project": {mutate: setIssue("ACME-5", `{"id":"10005","fields":{"issuetype":{"subtask":true}}}`), want: []string{"ACME-5 came back without fields.project"}},
+		"parent without id":   {mutate: setIssue("ACME-1", `{"fields":{"issuetype":{"hierarchyLevel":1},"project":{"key":"ACME"}}}`), want: []string{"parent ACME-1 came back without its numeric id"}},
+		"no issue types":      {mutate: set("GET /rest/api/3/project/ACME", moveResp{200, `{}`}), want: []string{"no standard issue type named Task"}},
 		"only sub-task Task": {mutate: set("GET /rest/api/3/project/ACME", moveResp{200, `{"issueTypes":[{"id":"10009","name":"Task","subtask":true}]}`}),
 			want: []string{"no standard issue type named Task"}},
 		"Task without id": {mutate: set("GET /rest/api/3/project/ACME", moveResp{200, `{"issueTypes":[{"id":"","name":"Task","subtask":false}]}`}),
@@ -288,7 +324,7 @@ func TestJiraConvertSubtask(t *testing.T) {
 		start := time.Now()
 		_, out := convertSubtask(t, f, okConvert)
 		msg, _ := out["error"].(string)
-		if out["status"] != "error" || !strings.Contains(msg, "bulk task 777 still RUNNING after 20ms") || !strings.Contains(msg, "may still finish") {
+		if out["status"] != "error" || !strings.Contains(msg, "bulk task 777 still RUNNING after 20ms; the move may still finish") {
 			t.Errorf("answer %v", out)
 		}
 		if polls := f.calls[queue]; polls < 2 || time.Since(start) > 5*time.Second {

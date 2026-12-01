@@ -121,7 +121,7 @@ func (s *Server) executeJiraMove(ws *config.Workspace, op *policy.Operation, par
 	// Defence in depth: the op's jira_key_scope has already scoped both keys.
 	scope, err := policy.JiraKeyScopeFor(op, ws)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, &policy.ConstraintDenied{Detail: err.Error()}
 	}
 	for _, p := range []struct{ name, v string }{{"key", key}, {"parent", parent}} {
 		if err := scope.CheckIssueKey(p.name, p.v); err != nil {
@@ -132,7 +132,7 @@ func (s *Server) executeJiraMove(ws *config.Workspace, op *policy.Operation, par
 	if err != nil {
 		return 0, nil, err
 	}
-	out, err := c.convertSubtask(key, parent)
+	out, err := c.convertSubtask(scope, key, parent)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -151,7 +151,7 @@ func (c *restClient) moveIssue(key, fields string) (jiraMoveIssue, error) {
 	return iss, err
 }
 
-func (c *restClient) convertSubtask(key, parent string) (map[string]interface{}, error) {
+func (c *restClient) convertSubtask(scope *policy.JiraKeyScopeConstraint, key, parent string) (map[string]interface{}, error) {
 	src, err := c.moveIssue(key, jiraMoveIssueFields)
 	if err != nil {
 		return nil, err
@@ -164,6 +164,10 @@ func (c *restClient) convertSubtask(key, parent string) (map[string]interface{},
 	switch {
 	case project == "":
 		return nil, fmt.Errorf("issue %s came back without fields.project", key)
+	case !scope.ProjectInScope(project):
+		// The key's prefix was in scope, but Jira resolved it (an old key of a
+		// moved issue) to a project that is not.
+		return nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("issue %s is in project %s, which is not in scope", key, project)}
 	case epic.projectKey() != project:
 		return nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("parent %s is in project %q, not in %s's project %s; a move to another project would change the key", parent, epic.projectKey(), key, project)}
 	case src.Fields.IssueType == nil || !src.Fields.IssueType.Subtask:
@@ -265,7 +269,7 @@ func (c *restClient) waitBulkTask(taskID string) error {
 			return fmt.Errorf("bulk task %s ended with status %q, not COMPLETE", taskID, p.Status)
 		}
 		if time.Now().Add(jiraMovePollInterval).After(deadline) {
-			return fmt.Errorf("bulk task %s still %s after %s (last status %s); the move may still finish, check the issue in Jira", taskID, last, jiraMoveWaitLimit, last)
+			return fmt.Errorf("bulk task %s still %s after %s; the move may still finish, check the issue in Jira", taskID, last, jiraMoveWaitLimit)
 		}
 		time.Sleep(jiraMovePollInterval)
 	}
