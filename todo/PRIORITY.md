@@ -16,7 +16,6 @@ none
 
 - EG0079 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0081 · draft · unset · M — Postgres row deletion on dev/stg, user-approved exact statement
-- EG0083 · draft · server · M — gitlab.mr_note_update: edit an existing MR note
 
 ## P3
 
