@@ -250,8 +250,18 @@ func validateJiraKeyScope(id string, op *Operation) error {
 			return fmt.Errorf("operation %s: precheck jira_issue_link needs a jira_key_scope constraint", id)
 		}
 	case PrecheckGitLabOwnNote:
-		if op.Connector != "http-rest" || op.SlackFileContent || op.Multipart != nil || op.JiraAttachmentContent {
-			return fmt.Errorf("operation %s: precheck gitlab_own_note needs an http-rest op without slack_file_content, multipart or jira_attachment_content", id)
+		switch {
+		case op.Connector != "http-rest":
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs an http-rest op", id)
+		case op.SlackFileContent:
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs an op without slack_file_content", id)
+		case op.Multipart != nil:
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs an op without multipart", id)
+		case op.JiraAttachmentContent:
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs an op without jira_attachment_content", id)
+		case op.Path != GitLabNotePath:
+			// The precheck GETs this path; the op's own request must hit the same note.
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs path %s", id, GitLabNotePath)
 		}
 		if def, ok := op.Params["project_id"]; !ok || def.Type != "string" || !def.Required {
 			return fmt.Errorf("operation %s: precheck gitlab_own_note needs a project_id param that is a required string", id)

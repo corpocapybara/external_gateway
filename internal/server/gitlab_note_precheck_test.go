@@ -162,8 +162,13 @@ func TestGitLabOwnNotePrecheck(t *testing.T) {
 		{name: "user id missing", handler: denyUser(ok(`{"username":"me-bot"}`)), body: call(""), code: 403, rule: "constraint", want: []string{N, U}, audit: "deny"},
 		{name: "PUT 403 after precheck", handler: gl(ok(own), ok(me), reply{403, `{"message":"403 Forbidden","not_allowed":"kept"}`}), body: call(""), code: 200, upstr: 403, want: []string{N, U, P}, audit: "allow"},
 		{name: "PUT 200 not JSON", handler: gl(ok(own), ok(me), ok("OK")), body: call(""), code: 200, upstr: 200, want: []string{N, U, P}, audit: "allow"},
-		{name: "note_id not digits", handler: allow(own), body: `{"project_id":"group/project","mr_iid":7,"note_id":"abc","body":"x"}`, code: 403, rule: "validation"},
-		{name: "body missing", handler: allow(own), body: `{"project_id":"group/project","mr_iid":7,"note_id":"55"}`, code: 403, rule: "validation"},
+		{name: "note_id not digits", handler: allow(own), body: `{"project_id":"group/project","mr_iid":7,"note_id":"abc","body":"x"}`, code: 403, rule: "validation", audit: "deny"},
+		{name: "body missing", handler: allow(own), body: `{"project_id":"group/project","mr_iid":7,"note_id":"55"}`, code: 403, rule: "validation", audit: "deny"},
+		{name: "note id missing", handler: denyNote(`{"body":"old","system":false,"author":{"id":7}}`), body: call(""), code: 403, rule: "constraint", want: []string{N}, audit: "deny"},
+		{name: "note id a string", handler: denyNote(note(`"55"`, "false", `{"id":7}`)), body: call(""), code: 403, rule: "constraint", want: []string{N}, audit: "deny"},
+		{name: "note GET 500", handler: gl(reply{500, `{"message":"500 Internal Server Error"}`}, ok(me), ok(putOK)), body: call(""), code: 200, upstr: 500, want: []string{N}, audit: "allow"},
+		{name: "user trailing data", handler: denyUser(ok(me + `{}`)), body: call(""), code: 403, rule: "constraint", want: []string{N, U}, audit: "deny"},
+		{name: "user an array", handler: denyUser(ok("[" + me + "]")), body: call(""), code: 403, rule: "constraint", want: []string{N, U}, audit: "deny"},
 		{name: "dry run", handler: allow(own), body: call(""), dry: true, code: 200},
 	}
 	for _, c := range cases {
@@ -210,7 +215,9 @@ func TestGitLabOwnNotePrecheck(t *testing.T) {
 		}
 		// No upstream user data reaches the agent or the audit log.
 		for _, leak := range []string{"mallory", "me-bot", "me@example.test"} {
-			if c.upstr < 400 && strings.Contains(w.Body.String(), leak) && !(c.rule == "" && leak == "me-bot") {
+			// Only an allowed PUT's own 200 reply may carry author.username (allow_fields).
+			putReply := c.rule == "" && c.upstr == 200 && strings.HasSuffix(strings.Join(c.want, "|"), P)
+			if strings.Contains(w.Body.String(), leak) && !(putReply && leak == "me-bot") {
 				t.Errorf("%s: response echoes upstream %q: %s", c.name, leak, w.Body.String())
 			}
 		}
@@ -221,10 +228,12 @@ func TestGitLabOwnNotePrecheck(t *testing.T) {
 		if strings.Join(got, "|") != strings.Join(c.want, "|") {
 			t.Errorf("%s: recorded %v, want %v", c.name, got, c.want)
 		}
+		other := stg
 		if target != prod {
-			if p := prod.take(); len(p) != 0 {
-				t.Errorf("%s: prod server saw %v", c.name, p)
-			}
+			other = prod
+		}
+		if p := other.take(); len(p) != 0 {
+			t.Errorf("%s: the other env's server saw %v", c.name, p)
 		}
 		recs := auditRecords(t, w.Header().Get("X-Request-ID"))
 		if c.audit != "" {
@@ -238,8 +247,8 @@ func TestGitLabOwnNotePrecheck(t *testing.T) {
 					}
 				}
 				switch {
-				case c.audit == "deny" && recs[0].Rule != "constraint":
-					t.Errorf("%s: audit rule %q, want constraint", c.name, recs[0].Rule)
+				case c.audit == "deny" && recs[0].Rule != c.rule:
+					t.Errorf("%s: audit rule %q, want %s", c.name, recs[0].Rule, c.rule)
 				case c.rule == "error" && recs[0].UpstreamStatus != 0:
 					t.Errorf("%s: audit upstream_status %d, want 0", c.name, recs[0].UpstreamStatus)
 				case c.audit == "allow" && c.rule == "" && recs[0].UpstreamStatus != c.upstr:

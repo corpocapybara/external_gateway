@@ -324,7 +324,9 @@ Load errors (`operation <id>: ...`): an unknown `precheck` name; `id` not declar
 An op-level field for ops that act on one GitLab MR note by id and may touch only the token user's own notes
 (EG0083; GitLab itself lets a Maintainer edit anyone's note). Needs an http-rest op (no `slack_file_content`,
 `multipart` or `jira_attachment_content`) with `project_id` (required string), `mr_iid` (required int) and `note_id`
-(required string, `pattern: '^[0-9]+$'`); the method is not checked. The gateway first GETs
+(required string, `pattern: '^[0-9]+$'`), and its `path` must be exactly
+`/projects/{project_id|urlencode}/merge_requests/{mr_iid}/notes/{note_id}`, so the note checked is the note the op
+acts on; the method is not checked. The gateway first GETs
 `/projects/{project_id|urlencode}/merge_requests/{mr_iid}/notes/{note_id}`, then, only if that passes, `/user`, both
 through the same site, env, credential and proxy, then:
 
@@ -360,7 +362,7 @@ to approve the exact text is the workspace's own agent hook, not egw.
 
 Load errors (`operation <id>: precheck gitlab_own_note needs ...`): a connector other than http-rest, or
 `slack_file_content` / `multipart` / `jira_attachment_content` set; `project_id`, `mr_iid` or `note_id` missing or not
-of the type, required flag and pattern above.
+of the type, required flag and pattern above; any other `path`.
 
 ### Tunnels (not a constraint type)
 A required VPN/tunnel is checked before executing via `requires_tunnel` in the environment config, not in the
