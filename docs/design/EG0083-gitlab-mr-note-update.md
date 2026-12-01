@@ -14,8 +14,9 @@ Workspace names are placeholders (EG0038): `acme` maps to the real workspace in 
   credential and proxy; the first failure stops (D3).
 - Outcomes per GET as `jira_issue_link`: transport error and status >= 400 pass through, < 200 and 3xx and a
   non-object body are 403 `constraint` (D3).
-- Ids are compared as exact integer literals decoded with `UseNumber`; `system` must be absent or `false`; a deny
-  names the note id, never upstream data (D4).
+- Ids are compared as canonical positive integer literals (`^[1-9][0-9]*$`) decoded with `UseNumber`, other forms
+  deny; the note's `id` must equal `note_id`; `system` must be absent or `false`; a deny names the note id, never
+  upstream data (D4).
 - No cache of `/user`: two extra GETs per edit of a rarely used write op (D6).
 - The posting guard that asks the user for the exact text is the workspace's own agent hook, filed in that
   workspace's store; egw only enforces the grant and the precheck (owner 2026-12-01; D7).
