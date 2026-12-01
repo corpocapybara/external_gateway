@@ -59,19 +59,24 @@ New file `internal/server/gitlab_note_precheck.go`, `precheckGitLabOwnNote(ws, o
 same contract as `precheckJiraLink`: status 0 and nil error to go on; else a response to return or a
 `*policy.ConstraintDenied`. Called from `executeHttpConnector` next to the Jira call. Two synthetic GET ops
 (`ID: op.ID + ".precheck"`, `Precheck` empty, so no recursion): the note path with params `project_id` (string),
-`mr_iid` (int), `note_id` (string), then `/user` with no params; both get `env: envName` (the resolved name, so
+`mr_iid` (int, passed through unchanged and expanded like every op's path param), `note_id` (string), then `/user`
+with no params; both get `env: envName` (the resolved name, so
 `cluster` and `default_env` hit the same env as the op). Each GET in order: transport error -> returned as error;
 status >= 400 -> that status and body; < 200 or 300-399 -> deny (redirects are not followed by the http-rest
 client); body not a JSON object -> deny. The note GET also proves the note is on that MR (GitLab answers 404
 otherwise). `handleDryRun` returns before any dispatch, so dry-run needs no change. Audit: only a
 `*policy.ConstraintDenied` is audited as `deny` (rule `constraint`); a transport error or a passed-through status
->= 400 takes the existing upstream path and is audited as `allow` with that status, as for every op today.
+>= 400 takes the existing upstream path and is audited as `allow` with that status (0 for a transport error), as for
+every op today.
 
 ### D4. Ownership check
-Bodies are decoded with `json.Decoder.UseNumber`. The note's `system` must be absent or JSON `false`. `author` must
-be an object and `author.id` and the `/user` `id` must be `json.Number` values that are integer literals (digits
-only, optional leading `-`; `7.0`, `"7"`, `null`, missing -> deny); they are compared as strings, so ids above 2^53
-compare exactly. Deny details: `note <id>: written by another user`, `note <id>: system note`, `note <id>: author id
+Bodies are decoded with `json.Decoder.UseNumber`; trailing data after the value counts as not a JSON object
+(deny), as in `shapeResponse`. The note's `system` must be absent or JSON `false`. The note's
+`id` must equal `note_id` (fail closed if GitLab ever answers another note). `author` must be an object (extra
+fields ignored) and `author.id` and the `/user` `id` must be `json.Number` values in canonical positive form
+`^[1-9][0-9]*$` (GitLab ids are plain positive integers); anything else (`"7"`, `7.0`, `07`, `-0`, `7e0`, `null`,
+missing) denies, fail closed, even when it names the same number. Compared as strings, so ids above 2^53 compare
+exactly. A bot token user passes like any other user when the ids match. Deny details: `note <id>: written by another user`, `note <id>: system note`, `note <id>: author id
 missing or not an integer`, `token user id missing or not an integer`, `note <id>: unexpected status <n>`,
 `note <id>: response is not a JSON object` (and the `/user` equivalents). No username or other upstream value is
 echoed. Author ids never change, so the GET-then-PUT gap leaves no ownership race.
@@ -98,14 +103,26 @@ that hook is filed in that workspace's own todo store (owner 2026-12-01), not pa
   table over `recUpstream`, asserting status, rule, exact request list and one audit record per row; the rows are the
   ones the acceptance lists (own note, other author, 404, 401, transport errors, 3xx both GETs, array body, system
   values, id type edges and big ids, PUT 403 pass-through, allow_fields on the PUT reply, `note_id` `abc`, env and
-  cluster stg, dry-run). The note-GET transport error uses a closed server's env; the `/user` transport error uses a
-  handler that hijacks and closes the connection on the `/user` path only. Transport-error and pass-through rows
-  expect an `allow` audit record with the upstream status, deny rows a `deny` record with rule `constraint`.
+  cluster stg, dry-run), plus `07` vs `7` (deny), a note `id` other than `note_id` (deny), `author` with extra
+  fields (allowed), a note body with trailing data after the object (deny), PUT 200 with a non-JSON body
+  (`upstream_body` returned) and a missing `body` (403 `validation`, no request). Every deny row also asserts the
+  detail names the note id (or the token user) and that neither the detail nor the audit record contains the other
+  author's username or any `/user` field. `TestGitLabOwnNoteLoad` includes a valid `DELETE` op (method unchecked, D2). Harness details: the test op sets `Response: policy.ResponsePolicy{AllowFields: ...}` copied from
+  `gitlab.mr_note` and the PUT handler returns a JSON object with one extra field, which must be stripped. The
+  note-GET transport error uses a closed server's env; the `/user` transport error uses a handler that answers the
+  note GET with `Connection: close` (so `/user` opens a fresh connection, which Go's transport does not retry) and
+  hijacks and closes the connection on `/user`. The dry-run row calls `srv.handleDryRun` directly (the router, not
+  `executeOp`, reads `?dry_run=true`) with a valid own-note body and expects 200 and no upstream request.
+  Transport-error rows expect an `allow` audit record with upstream status 0, pass-through rows `allow` with the
+  upstream status, deny rows `deny` with rule `constraint`.
+- D6 and D7 need no test: D6 adds no code, D7 is outside egw.
 - Op and grant: `grep -n gitlab.mr_note_update` on the acme ops and config sources and deployed copies.
 - Docs: read the new section and row.
 - E2e: live acme gateway on the branch build (owner runs the elevated deploy): capabilities, own-note edit with
   owner-approved text, other user's note 403 with before/after `gitlab.mr_discussions`, missing body 403.
-  Run: `go test ./internal/policy/ ./internal/server/` (the only importers of the changed code).
+  Run: `go build ./...` and `go vet ./internal/policy/ ./internal/server/`, then `go test` on the changed packages
+  and their importers found by grep: `./internal/policy/ ./internal/server/ ./cmd/egw/ ./cmd/egw-admin/
+  ./cmd/egw-desktop/ ./internal/connectors/uonet/`.
 
 ## Not changed
 
