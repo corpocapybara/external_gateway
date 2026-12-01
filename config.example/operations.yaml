@@ -157,6 +157,30 @@ operations:
         projects: $workspace.jira_projects
         issue_keys: [key]
 
+  # Content of one attachment (EG0082): pass `id`, or `filename` = the `alt` of an ADF media node in
+  # jira.comments / jira.issue. Jira Cloud download (redirect=false); images/PDF base64, text as text.
+  jira.attachment_content:
+    connector: http-rest
+    site: jira
+    method: GET
+    path: /rest/api/3/attachment/content
+    jira_attachment_content: true
+    jira_attachment_api: cloud
+    jira_attachment_max_bytes: 10485760
+    params:
+      key:
+        type: string
+        required: true
+      id:
+        type: string
+      filename:
+        type: string
+        maxlen: 255
+    constraints:
+      - type: jira_key_scope
+        projects: $workspace.jira_projects
+        issue_keys: [key]
+
   jira.comment:
     connector: http-rest
     site: jira
