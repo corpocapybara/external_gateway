@@ -18,7 +18,7 @@ none
 - EG0080 · draft · unset · M — jira: convert a sub-task to a Task under an epic
 - EG0081 · draft · unset · M — Postgres row deletion on dev/stg, user-approved exact statement
 - EG0082 · draft · unset · M — jira: fetch attachments and images (comment and description media)
-- EG0083 · draft · unset · M — gitlab.mr_note_update: edit an existing MR note
+- EG0083 · draft · server · M — gitlab.mr_note_update: edit an existing MR note
 
 ## P3
 
