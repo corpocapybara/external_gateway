@@ -45,8 +45,9 @@ type Operation struct {
 	JiraAttachmentMaxBytesRaw interface{} `yaml:"jira_attachment_max_bytes"`
 	JiraAttachmentMaxBytes    int64       `yaml:"-"`
 	Constraints []map[string]interface{} `yaml:"constraints"`
-	// Precheck names a server-side check run before the op's request (only
-	// "jira_issue_link": scope both ends of an issue link by id).
+	// Precheck names a server-side check run before the op's request:
+	// "jira_issue_link" (scope both ends of an issue link by id) or
+	// "gitlab_own_note" (the MR note must be written by the token's own user).
 	Precheck string `yaml:"precheck"`
 	Response    ResponsePolicy
 }

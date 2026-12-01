@@ -320,6 +320,50 @@ Load errors (`operation <id>: ...`): an unknown `precheck` name; `id` not declar
 `pattern: '^[0-9]+$'`; no `jira_key_scope` constraint; a connector other than http-rest, or `multipart` /
 `slack_file_content` set.
 
+### precheck: gitlab_own_note
+An op-level field for ops that act on one GitLab MR note by id and may touch only the token user's own notes
+(EG0083; GitLab itself lets a Maintainer edit anyone's note). Needs an http-rest op (no `slack_file_content`,
+`multipart` or `jira_attachment_content`) with `project_id` (required string), `mr_iid` (required int) and `note_id`
+(required string, `pattern: '^[0-9]+$'`), and its `path` must be exactly
+`/projects/{project_id|urlencode}/merge_requests/{mr_iid}/notes/{note_id}`, so the note checked is the note the op
+acts on; the method is not checked. The gateway first GETs
+`/projects/{project_id|urlencode}/merge_requests/{mr_iid}/notes/{note_id}`, then, only if that passes, `/user`, both
+through the same site, env, credential and proxy, then:
+
+```yaml
+gitlab.mr_note_update:
+  connector: http-rest
+  site: gitlab
+  method: PUT
+  path: /projects/{project_id|urlencode}/merge_requests/{mr_iid}/notes/{note_id}
+  params:
+    project_id: {type: string, required: true}
+    mr_iid: {type: int, required: true}
+    note_id: {type: string, required: true, pattern: '^[0-9]+$'}
+    body: {type: string, required: true}
+  body_template: |
+    {"body": "{{body}}"}
+  precheck: gitlab_own_note
+```
+
+| GET outcome (note, then `/user`) | Result |
+|-------------|--------|
+| both 2xx JSON objects; note `id` equals `note_id`, `system` absent or `false`, `author.id` equals the `/user` `id` | the op's request is sent; its status and body are returned |
+| note by another user, a system note, another note id, an id that is not a plain positive integer literal (`"7"`, `7.0`, `7e0`, `-7`, `null`, missing), a body that is not one JSON object (array, invalid, trailing data) | 403 `constraint`, audit deny, op request not sent |
+| status below 200 or 300-399 (redirects are not followed) | 403 `constraint`, op request not sent |
+| status >= 400 (GitLab answers 404 for a note on another MR) | that status and body returned, op request not sent |
+| transport error | the usual upstream error response, op request not sent |
+
+Ids are compared as the exact digits GitLab sent (decoded with `UseNumber`), so ids above 2^53 compare exactly; any
+other literal form of the same number is refused, fail closed. The GET uses the environment the op resolves (`env`,
+else `cluster`, else `default_env`). A 403 detail names the note id but never the author or any `/user` field.
+Dry-run does not run the precheck (it never calls upstream). This guards whose note may be edited; asking the user
+to approve the exact text is the workspace's own agent hook, not egw.
+
+Load errors (`operation <id>: precheck gitlab_own_note needs ...`): a connector other than http-rest, or
+`slack_file_content` / `multipart` / `jira_attachment_content` set; `project_id`, `mr_iid` or `note_id` missing or not
+of the type, required flag and pattern above; any other `path`.
+
 ### Tunnels (not a constraint type)
 A required VPN/tunnel is checked before executing via `requires_tunnel` in the environment config, not in the
 operation definition; `type: tunnel` under `constraints:` is refused at load.
@@ -488,6 +532,7 @@ the limit the move may still finish: check the issue in Jira before retrying.
 | gitlab.mr_create | http-rest | gitlab | Open an MR for a pushed branch: `project_id`, `source_branch`, `target_branch`, `title`, `remove_source_branch` (bool, default true); no description (**write**, 201) |
 | gitlab.mr_note | http-rest | gitlab | Reply on an existing MR thread: `project_id`, `mr_iid` (int), `discussion_id` (from `gitlab.mr_discussions`), `body` (**write**, 201) |
 | gitlab.mr_note_create | http-rest | gitlab | Post a general MR note (Overview tab, no diff position, not a reply): `project_id`, `mr_iid` (int), `body`; returns `id`, `body`, `author.username`, `created_at`, `noteable_iid`, `resolvable`, `resolved` (**write**, 201) |
+| gitlab.mr_note_update | http-rest | gitlab | Edit the body of one MR note: `project_id`, `mr_iid` (int), `note_id` (digits, string; from `gitlab.mr_discussions`), `body`; `precheck: gitlab_own_note`, so only a note written by the token's own user (else 403 `constraint`); returns the same fields as `gitlab.mr_note` (**write**, 200). The agent-side posting guard (user approves the exact text) is the workspace's own hook |
 | gitlab.mr_note_awards | http-rest | gitlab | Emoji reactions on one MR note: `project_id`, `mr_iid` (int), `note_id` (digits, string; from `gitlab.mr_discussions`); returns `name`, `user.username` |
 | gitlab.mr_note_award | http-rest | gitlab | Award thumbsup to one MR note: `project_id`, `mr_iid` (int), `note_id` (digits, string), `name` (enum `thumbsup`, default); GitLab's reply passes through, so check `gitlab.mr_note_awards` first to skip a duplicate by the same user (**write**) |
 | gitlab.mr_discussion_resolve | http-rest | gitlab | Resolve or unresolve a whole MR thread: `project_id`, `mr_iid` (int), `discussion_id` (40-hex), `resolved` (bool) (**write**); returns `id`, `notes[].resolved` |
