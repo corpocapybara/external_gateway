@@ -825,6 +825,11 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 			return st, body, err
 		}
 	}
+	if op.Precheck == policy.PrecheckGitLabOwnNote {
+		if st, body, err := s.precheckGitLabOwnNote(ws, op, params, workspace, envName); err != nil || st != 0 {
+			return st, body, err
+		}
+	}
 
 	path, err := expandPathTemplate(op.Path, map[string]string{
 		"site.workspace_id": env.WorkspaceID,
