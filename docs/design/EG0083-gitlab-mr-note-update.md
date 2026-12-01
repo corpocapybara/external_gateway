@@ -75,7 +75,7 @@ Bodies are decoded with `json.Decoder.UseNumber`; trailing data after the value 
 (deny), as in `shapeResponse`. The note's `system` must be absent or JSON `false`. The note's
 `id` must equal `note_id` (fail closed if GitLab ever answers another note). `author` must be an object (extra
 fields ignored) and `author.id` and the `/user` `id` must be `json.Number` values in canonical positive form
-`^[1-9][0-9]*$` (GitLab ids are plain positive integers); anything else (`"7"`, `7.0`, `07`, `-0`, `7e0`, `null`,
+`^[1-9][0-9]*$` (GitLab ids are plain positive integers); anything else (`"7"`, `7.0`, `-0`, `-7`, `7e0`, `null`,
 missing) denies, fail closed, even when it names the same number. Compared as strings, so ids above 2^53 compare
 exactly. A bot token user passes like any other user when the ids match. Deny details: `note <id>: written by another user`, `note <id>: system note`, `note <id>: author id
 missing or not an integer`, `token user id missing or not an integer`, `note <id>: unexpected status <n>`,
@@ -104,11 +104,11 @@ that hook is filed in that workspace's own todo store (owner 2026-12-01), not pa
   table over `recUpstream`, asserting status, rule, exact request list and one audit record per row; the rows are the
   ones the acceptance lists (own note, other author, 404, 401, transport errors, 3xx both GETs, array body, system
   values, id type edges and big ids, PUT 403 pass-through, allow_fields on the PUT reply, `note_id` `abc`, env and
-  cluster stg, dry-run), plus `07` vs `7` (deny), a note `id` other than `note_id` (deny), `author` with extra
+  cluster stg, dry-run), plus `7e0` vs `7` (deny; valid JSON but not canonical, unlike `07`, which is invalid JSON), a note `id` other than `note_id` (deny), `author` with extra
   fields (allowed), a note body with trailing data after the object (deny), PUT 200 with a non-JSON body
   (`upstream_body` returned) and a missing `body` (403 `validation`, no request). Every deny row also asserts the
   detail names the note id (or the token user) and that neither the detail nor the audit record contains the other
-  author's username or any `/user` field. `TestGitLabOwnNoteLoad` includes a valid `DELETE` op (method unchecked, D2). Harness details: the test op sets `Response: policy.ResponsePolicy{AllowFields: ...}` copied from
+  author's username or any `/user` field. `TestGitLabOwnNoteLoad` includes a valid `DELETE` op (method unchecked, D2). Harness details: every allow-path fixture uses canonical positive ids and a note `id` equal to the path `note_id`. The test op sets `Response: policy.ResponsePolicy{AllowFields: ...}` copied from
   `gitlab.mr_note` and the PUT handler returns a JSON object with one extra field, which must be stripped. The
   note-GET transport error uses a closed server's env; the `/user` transport error uses a handler that answers the
   note GET with `Connection: close` (so `/user` opens a fresh connection, which Go's transport does not retry) and
