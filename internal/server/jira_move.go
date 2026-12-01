@@ -199,7 +199,9 @@ func (c *restClient) convertSubtask(scope *policy.JiraKeyScopeConstraint, key, p
 		return nil, fmt.Errorf("project %s has no standard issue type named Task", project)
 	}
 
-	payload := jiraMovePayload{TargetToSourcesMapping: map[string]jiraMoveMapping{
+	// sendBulkNotification must be true: turning it off needs Jira admin rights
+	// (live 403 "permissions to disable bulk mail notifications", owner OK).
+	payload := jiraMovePayload{SendBulkNotification: true, TargetToSourcesMapping: map[string]jiraMoveMapping{
 		project + "," + taskType + "," + epic.ID: {
 			InferClassificationDefaults: true, InferFieldDefaults: true, InferStatusDefaults: true,
 			InferSubtaskTypeDefault: true, IssueIdsOrKeys: []string{key},

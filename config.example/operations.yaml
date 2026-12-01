@@ -208,7 +208,8 @@ operations:
   # WRITE (EG0080): turns sub-task `key` into its project's standard type named Task under epic `parent`
   # (same project; key, status, fix versions and worklogs stay) through Jira Cloud's bulk move, then waits
   # for the bulk task (up to 60 s) and re-reads the issue. Refused (403 constraint) when key is not a
-  # sub-task, parent is not an epic (hierarchy level 1) or is in another project. No notification is sent.
+  # sub-task, parent is not an epic (hierarchy level 1) or is in another project. Jira sends its bulk-change notification
+  # (turning it off needs Jira admin rights).
   jira.convert_subtask:
     connector: jira-move
     site: jira
