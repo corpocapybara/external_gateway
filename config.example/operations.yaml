@@ -181,6 +181,54 @@ operations:
         projects: $workspace.jira_projects
         issue_keys: [key]
 
+  # Reads one issue; `id` is the numeric issue id other APIs want (e.g. a bulk move's parent).
+  jira.issue:
+    connector: http-rest
+    site: jira
+    method: GET
+    path: /rest/api/3/issue/{key}
+    params:
+      key:
+        type: string
+        required: true
+    constraints:
+      - type: jira_key_scope
+        projects: $workspace.jira_projects
+        issue_keys: [key]
+    response:
+      allow_fields:
+        - key
+        - id
+        - fields.summary
+        - fields.status.name
+        - fields.issuetype.name
+        - fields.parent.key
+        - fields.fixVersions[].name
+
+  # WRITE (EG0080): turns sub-task `key` into its project's standard type named Task under epic `parent`
+  # (same project; key, status, fix versions and worklogs stay) through Jira Cloud's bulk move, then waits
+  # for the bulk task (up to 60 s) and re-reads the issue. Refused (403 constraint) when key is not a
+  # sub-task, parent is not an epic (hierarchy level 1) or is in another project. No notification is sent.
+  jira.convert_subtask:
+    connector: jira-move
+    site: jira
+    path: convert_subtask
+    params:
+      key:
+        type: string
+        required: true
+        pattern: '^[A-Z][A-Z0-9_]*-[1-9][0-9]*$'
+      parent:
+        type: string
+        required: true
+        pattern: '^[A-Z][A-Z0-9_]*-[1-9][0-9]*$'
+      env:
+        type: string
+    constraints:
+      - type: jira_key_scope
+        projects: $workspace.jira_projects
+        issue_keys: [key, parent]
+
   jira.comment:
     connector: http-rest
     site: jira

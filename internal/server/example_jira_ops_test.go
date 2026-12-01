@@ -41,7 +41,7 @@ func TestExampleJiraAttachmentOp(t *testing.T) {
 	}
 }
 
-// TestExampleJiraOps drives the six Jira ops of config.example/operations.yaml
+// TestExampleJiraOps drives the seven Jira ops of config.example/operations.yaml
 // through the HTTP handler against a recording upstream.
 func TestExampleJiraOps(t *testing.T) {
 	if err := audit.Init(t.TempDir(), 1, 0); err != nil {
@@ -70,7 +70,7 @@ func TestExampleJiraOps(t *testing.T) {
 		return r
 	}
 
-	ops := []string{"jira.create", "jira.edit", "jira.link", "jira.link_delete", "jira.versions", "jira.editmeta"}
+	ops := []string{"jira.create", "jira.edit", "jira.link", "jira.link_delete", "jira.versions", "jira.editmeta", "jira.issue"}
 	cfg := &config.Config{
 		Workspaces: map[string]config.Workspace{"acme": {
 			Policy: config.WorkspacePolicy{JiraProjects: []string{"ACME"}},
@@ -140,6 +140,18 @@ func TestExampleJiraOps(t *testing.T) {
 			}},
 		{name: "editmeta", op: "jira.editmeta", body: `{"key":"ACME-1"}`, handler: ok200,
 			want: []exReq{{"GET", "/rest/api/3/issue/ACME-1/editmeta", "", ""}}},
+		{name: "issue", op: "jira.issue", body: `{"key":"ACME-1"}`,
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(`{"id":"10100","key":"ACME-1","self":"http://x/10100","fields":{"summary":"s","status":{"name":"Open","id":"1"}}}`))
+			},
+			want: []exReq{{"GET", "/rest/api/3/issue/ACME-1", "", ""}},
+			check: func(t *testing.T, out map[string]interface{}) {
+				// EG0080: the numeric id survives shaping; self and status.id do not.
+				st, _ := out["fields"].(map[string]interface{})["status"].(map[string]interface{})
+				if out["id"] != "10100" || out["key"] != "ACME-1" || out["self"] != nil || st["id"] != nil || st["name"] != "Open" {
+					t.Errorf("jira.issue answer = %v", out)
+				}
+			}},
 	}
 	for _, c := range happy {
 		handler = c.handler
