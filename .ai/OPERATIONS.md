@@ -371,6 +371,8 @@ globex/acme tables below describe their own (older) op files, which are unchange
 | jira.versions | GET `/rest/api/3/project/{project}/versions` | `project` (enum from `jira_projects`) | returns id, name, released, archived, releaseDate |
 | jira.editmeta | GET `/rest/api/3/issue/{key}/editmeta` | `key` | `key` in scope |
 | jira.attachment_content | `jira_attachment_content` handler, Cloud (EG0082) | `key`, and `id` or `filename` (a media node's `alt`) | `key` in scope; 10 MB cap; see Jira attachment content |
+| jira.issue | GET `/rest/api/3/issue/{key}` | `key` | `key` in scope; returns `key`, numeric `id`, summary, status, type, parent key, fixVersions names |
+| jira.convert_subtask | connector `jira-move` (**write**, below) | `key` (sub-task), `parent` (epic) | both keys in scope; same project; type checks |
 
 Create uses API v2, so its `description` is a wiki-markup string; edit uses API v3, so its `description` is an ADF
 document. Example: `jira.edit` with `{"key":"ACME-1","update":{"fixVersions":[{"add":{"name":"9.21.0"}}]}}`.
@@ -379,6 +381,32 @@ Only the paths listed in the Scope column are checked. Any other content of `fie
 is, including custom fields that hold an issue key (Epic Link, Parent Link), `fields.subtasks` and version or
 issue-type ids; Jira's own permissions are the only guard there (accepted residual risk of pinning keys, not
 field names). The `jira.create` / `jira.edit` rows in the globex/acme tables below describe their own op files.
+
+### jira.convert_subtask (connector `jira-move`, EG0080)
+Jira Cloud refuses an edit of a sub-task's `issuetype` to a standard type (400 "The issue type selected is
+invalid"); only the bulk move API converts it. The op does the whole conversion in one call, on the `jira` site's
+default env only (no Tempo site needed); design `docs/design/EG0080-jira-convert-subtask.md`.
+
+1. Scope: the op's `jira_key_scope` (`issue_keys: [key, parent]`) refuses out-of-scope keys (403 `constraint`), the
+   params' issue-key pattern malformed ones (403 `validation`); the loader refuses a `jira-move` op without both.
+2. Reads `key` (type, project, status, fixVersions, parent) and `parent` (type, project). Refused with 403
+   `constraint`, before any write: the parent is not in the key's project (a move to another project would change
+   the key), the key's type is not a sub-task, the parent's type is not hierarchy level 1 (epic).
+3. Reads `GET /rest/api/3/project/{project}?expand=issueTypes` for the standard (`subtask:false`) type named `Task`.
+4. `POST /rest/api/3/bulk/issues/move` with `{"sendBulkNotification":false,"targetToSourcesMapping":{"<project>,<Task
+   id>,<parent numeric id>":{"inferClassificationDefaults":true,"inferFieldDefaults":true,"inferStatusDefaults":true,
+   "inferSubtaskTypeDefault":true,"issueIdsOrKeys":["<key>"]}}}`. Needs Jira's global Bulk change and the project's
+   Move issues permission for the gateway's credential.
+5. Polls `GET /rest/api/3/bulk/queue/{taskId}` at once, then every 1 s, for up to 60 s. Success: `COMPLETE` with no
+   `failedAccessibleIssues` and `invalidOrInaccessibleIssueCount` 0. Then re-reads the issue: it must be the Task
+   type under `parent`.
+6. Answer: `key`, `id`, `issue_type` {`id`,`name`}, `parent_key`, `status_before`, `status_after` (a workflow
+   without the old status may remap it), `fix_versions`, `task_id`.
+
+Every other failure (a read 4xx, no Task type, move 400, empty taskId, poll error, a FAILED / CANCELLED /
+CANCEL_REQUESTED / DEAD / unknown status, failed issues, the 60 s limit, a re-read that is not the target) is the
+gateway's `{"status":"error"}` body naming the cause, with the taskId and last bulk status once a task exists. At
+the limit the move may still finish: check the issue in Jira before retrying.
 
 ### Globex Workspace (operations.globex.yaml)
 

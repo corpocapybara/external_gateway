@@ -38,6 +38,7 @@ In `server.go`, the operation-execution path routes to the appropriate connector
 "mcp"           → executeMcpConnector         (JSON-RPC 2.0 over Streamable HTTP)
 "email"         → executeEmailConnector       → email.Connector (IMAP/SMTP)
 "jira-worklog"  → executeJiraWorklog          (Tempo API worklogs + Polish working-hours norm)
+"jira-move"     → executeJiraMove             (Jira Cloud bulk move: jira.convert_subtask, EG0080)
 "uonet"         → executeUonetConnector       → uonet package (Vulcan UONET+ e-diary, read-only)
 ```
 

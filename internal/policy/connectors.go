@@ -13,6 +13,7 @@ var knownConnectors = []string{
 	"mcp",
 	"email",
 	"jira-worklog",
+	"jira-move",
 	"uonet",
 }
 
