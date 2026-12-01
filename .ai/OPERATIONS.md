@@ -93,7 +93,7 @@ body_template: |
 ## Jira attachment content (`jira_attachment_content`, EG0008)
 
 `jira_attachment_content: true` on an http-rest op serves one attachment's content. The op needs required params
-`key` (issue key) and `id` (attachment id); give them patterns that pin the project (e.g. `^PROJ-[0-9]+$`,
+`key` (issue key) and `id` (attachment id), or `filename` instead of or next to `id` (below); give them patterns that pin the project (e.g. `^PROJ-[0-9]+$`,
 `^[0-9]+$`). egw reads `/rest/api/2/issue/{key}?fields=attachment`, checks that `id` (exact string) is listed
 on that issue and that the issue answers under the same key, then downloads `/secure/attachment/{id}/{filename}`
 from the site's `base_url` (the upstream `content` URL is never used; redirects are not followed). Basic (with
@@ -102,7 +102,8 @@ from the site's `base_url` (the upstream `content` URL is never used; redirects 
 
 - Types: `image/png|jpeg|gif|webp` and `application/pdf` come back as `encoding: base64`; text types (`text/*`
   except `text/html`, JSON, XML, YAML) as `encoding: text` (invalid UTF-8 becomes U+FFFD). Anything else is refused.
-- Cap: 1 MB (1,048,576 bytes) for the attachment and for the issue JSON.
+- Cap: the op's `jira_attachment_max_bytes` (an integer 1 to 10,485,760; default 1 MB = 1,048,576 bytes) for
+  the attachment's listed size and its body; the issue JSON is always capped at 1 MB.
 - Refusals (403 `rule: constraint`, no download): id not on the issue, issue answered under another key, type not
   served, listed size over the cap.
 - Errors (`status: error` reply): bad key/id, auth or env not usable, upstream non-200 (including 3xx), body over
@@ -111,6 +112,34 @@ from the site's `base_url` (the upstream `content` URL is never used; redirects 
   op's `key` pattern or a `jira_key_scope` constraint: the loader does not require one, so always pin it.
 - Reply: `{"attachment": {id, filename, mimeType, size}, "encoding", "content"}`. Taint redaction still runs on
   the whole reply, so text that happens to contain a gateway secret is redacted.
+
+**Jira Cloud and lookup by filename (EG0082).** `jira_attachment_api: cloud` (default `server`; any other value
+fails loading) downloads `/rest/api/3/attachment/content/{id}?redirect=false` instead of `/secure/attachment/...`
+(Cloud answers 200 with the bytes; without `redirect=false` it would 303 to its media host, which egw never
+follows). The filename check (empty, `.`, `..`) applies only to server mode, where the name is in the URL. Both
+fields fail loading on an op without `jira_attachment_content`.
+
+ADF media nodes in `jira.comments` / `jira.issue` carry only a media UUID and an `alt` such as
+`image-20261130-154625.png`; Jira's attachment list has no UUID, so the filename is the link. An op may declare a
+`filename` param (give it a `maxlen`) next to or instead of `id`; when both are declared neither may be required,
+and do not give `id` a pattern (an empty `id` would be refused before the handler, which checks `^[0-9]+$` itself).
+A call passes exactly one of `id` or `filename` (an empty string counts as absent). `filename` must equal the
+attachment's filename byte for byte (case-sensitive). Refusals (403 `rule: constraint`, no download): no attachment
+with that name; several (the detail lists their ids: call again with `id`). An attachment id taken from Jira that is
+not numeric is an error.
+
+Saving the content to a file an agent can open (PowerShell; never print `$r`, the base64 can be 13 MB):
+
+```powershell
+$h = @{ Authorization = "Bearer <token>" }
+$b = @{ key = "PROJ-123"; filename = "image-20261130-154625.png" } | ConvertTo-Json -Compress
+$r = Invoke-RestMethod -Uri "http://127.0.0.1:<port>/v1/workspaces/<ws>/op/jira.attachment_content" `
+  -Method Post -Body $b -ContentType "application/json" -Headers $h
+if ($r.status -eq "error") { throw $r.error }
+[IO.File]::WriteAllBytes("$env:TEMP\image-20261130-154625.png", [Convert]::FromBase64String($r.content))
+```
+
+A text attachment (`encoding: text`) is written with `[IO.File]::WriteAllText($path, $r.content)` instead.
 
 ## Parameter types & features
 
@@ -338,6 +367,7 @@ globex/acme tables below describe their own (older) op files, which are unchange
 | jira.link_delete | DELETE `/rest/api/2/issueLink/{id}` (**write**) | `id` (`^[0-9]+$`) | `precheck: jira_issue_link`: both ends of the link in scope |
 | jira.versions | GET `/rest/api/3/project/{project}/versions` | `project` (enum from `jira_projects`) | returns id, name, released, archived, releaseDate |
 | jira.editmeta | GET `/rest/api/3/issue/{key}/editmeta` | `key` | `key` in scope |
+| jira.attachment_content | `jira_attachment_content` handler, Cloud (EG0082) | `key`, and `id` or `filename` (a media node's `alt`) | `key` in scope; 10 MB cap; see Jira attachment content |
 
 Create uses API v2, so its `description` is a wiki-markup string; edit uses API v3, so its `description` is an ADF
 document. Example: `jira.edit` with `{"key":"ACME-1","update":{"fixVersions":[{"add":{"name":"9.21.0"}}]}}`.
