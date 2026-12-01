@@ -351,7 +351,7 @@ Agent ──Bearer token──> AuthN ──> Policy (grants) ──> Operation 
 | Response shaping | ✓ | [`.ai/OPERATIONS.md`](.ai/OPERATIONS.md) — `allow_fields` with dot-notation + array projection |
 | PostgreSQL read-only | ✓ | [AST-based validation](.ai/PITFALLS.md#postgresql-sql-guard-uses-regex-not-ast) via pgparser; multi-statement + FOR UPDATE detection |
 | Slack | ✓ | [Session token auth](docs/SLACK.md) — `xoxc` + `xoxd` cookie; [provision tool](docs/SLACK.md#provisioning--rotation-tool) |
-| GitLab | ✓ | Bearer PAT; reads need `read_api`, the writes `gitlab.mr_update` / `gitlab.mr_create` / `gitlab.mr_note` need `api` (one secret serves both). See [`.ai/OPERATIONS.md`](.ai/OPERATIONS.md) |
+| GitLab | ✓ | Bearer PAT; reads need `read_api`, the writes `gitlab.mr_update` / `gitlab.mr_create` / `gitlab.mr_note` / `gitlab.mr_note_update` need `api` (one secret serves both). See [`.ai/OPERATIONS.md`](.ai/OPERATIONS.md) |
 | GitHub | ✓ | [Bearer PAT](docs/GITHUB.md), 13 read/write ops, repo scoping via `github_repos` |
 | Trello | ✓ | [API key + token](docs/TRELLO.md), [list-scoping policy](docs/TRELLO.md#list-scoping-policy-trello_allowed_lists) |
 | Email (IMAP/SMTP) | ✓ | [Gmail app password](docs/GMAIL.md), [whitelist/blacklist policy](docs/GMAIL.md#email-policy-whitelistblacklist) |
