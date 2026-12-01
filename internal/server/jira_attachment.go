@@ -177,7 +177,12 @@ func (s *Server) executeJiraAttachmentContent(ws *config.Workspace, op *policy.O
 		case len(ids) > 1:
 			return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("%d attachments named %q on issue %s (ids %s); call with id", len(ids), filename, key, strings.Join(ids, ", "))}
 		}
+		// The id goes into the URL: one taken from upstream JSON is checked like a
+		// caller's (EG0082 D6).
 		id = att.ID
+		if !jiraAttachmentIDPattern.MatchString(id) {
+			return 0, nil, fmt.Errorf("attachment id %q from Jira is not numeric", id)
+		}
 	}
 	class := attachmentClass(normMime(att.MimeType))
 	if class == "" {
@@ -185,11 +190,6 @@ func (s *Server) executeJiraAttachmentContent(ws *config.Workspace, op *policy.O
 	}
 	if att.Size > maxBytes {
 		return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("attachment is %d bytes; the limit is %d", att.Size, maxBytes)}
-	}
-	// The id goes into the URL: one taken from upstream JSON (filename lookup) is
-	// checked like a caller's (EG0082 D6).
-	if !jiraAttachmentIDPattern.MatchString(id) {
-		return 0, nil, fmt.Errorf("attachment id %q from Jira is not numeric", id)
 	}
 	dlPath := base + "/rest/api/3/attachment/content/" + id + "?redirect=false"
 	if !cloud {
