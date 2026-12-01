@@ -192,7 +192,7 @@ func JiraKeyScopeFor(op *Operation, ws *config.Workspace) (*JiraKeyScopeConstrai
 }
 
 // validateJiraKeyScope is the load-time check of every jira_key_scope constraint
-// and of the op's precheck.
+// and of the op's precheck (every precheck value, gitlab_own_note included).
 func validateJiraKeyScope(id string, op *Operation) error {
 	hasScope := false
 	for _, constraint := range op.Constraints {
@@ -248,6 +248,19 @@ func validateJiraKeyScope(id string, op *Operation) error {
 		}
 		if !hasScope {
 			return fmt.Errorf("operation %s: precheck jira_issue_link needs a jira_key_scope constraint", id)
+		}
+	case PrecheckGitLabOwnNote:
+		if op.Connector != "http-rest" || op.SlackFileContent || op.Multipart != nil || op.JiraAttachmentContent {
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs an http-rest op without slack_file_content, multipart or jira_attachment_content", id)
+		}
+		if def, ok := op.Params["project_id"]; !ok || def.Type != "string" || !def.Required {
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs a project_id param that is a required string", id)
+		}
+		if def, ok := op.Params["mr_iid"]; !ok || def.Type != "int" || !def.Required {
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs an mr_iid param that is a required int", id)
+		}
+		if def, ok := op.Params["note_id"]; !ok || def.Type != "string" || !def.Required || def.Pattern != "^[0-9]+$" {
+			return fmt.Errorf("operation %s: precheck gitlab_own_note needs a note_id param that is a required string with pattern ^[0-9]+$", id)
 		}
 	default:
 		return fmt.Errorf("operation %s: unknown precheck %q", id, op.Precheck)
