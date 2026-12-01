@@ -17,6 +17,30 @@ import (
 
 type exReq struct{ method, path, query, body string }
 
+// TestExampleJiraAttachmentOp: the example Cloud attachment op loads with its
+// api, cap and key scope (EG0082).
+func TestExampleJiraAttachmentOp(t *testing.T) {
+	reg, err := policy.NewRegistry("../../config.example/operations.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := reg.Operations["jira.attachment_content"]
+	if op == nil || !op.JiraAttachmentContent || op.JiraAttachmentAPI == nil || *op.JiraAttachmentAPI != "cloud" ||
+		op.JiraAttachmentMaxBytes != 10485760 {
+		t.Fatalf("example op = %+v", op)
+	}
+	scoped := false
+	for _, c := range op.Constraints {
+		keys, _ := c["issue_keys"].([]interface{})
+		if c["type"] == "jira_key_scope" && len(keys) == 1 && keys[0] == "key" {
+			scoped = true
+		}
+	}
+	if !scoped {
+		t.Fatalf("example op has no jira_key_scope on key: %v", op.Constraints)
+	}
+}
+
 // TestExampleJiraOps drives the six Jira ops of config.example/operations.yaml
 // through the HTTP handler against a recording upstream.
 func TestExampleJiraOps(t *testing.T) {
