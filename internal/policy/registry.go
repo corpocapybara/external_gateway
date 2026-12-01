@@ -38,8 +38,10 @@ type Operation struct {
 	// JiraAttachmentAPI picks the download endpoint: nil or "server" =
 	// /secure/attachment/{id}/{filename}, "cloud" = /rest/api/3/attachment/content/{id} (EG0082).
 	JiraAttachmentAPI *string `yaml:"jira_attachment_api"`
-	// JiraAttachmentMaxBytesRaw is the YAML value of jira_attachment_max_bytes, checked at
-	// load into JiraAttachmentMaxBytes (0 = the handler's 1 MB default; EG0082).
+	// JiraAttachmentMaxBytesRaw is the YAML value of jira_attachment_max_bytes; it is
+	// decoded raw so a bad type fails with the op's name. checkJiraAttachmentContent
+	// validates it at load and sets JiraAttachmentMaxBytes (0 = the handler's 1 MB
+	// default; EG0082). Only JiraAttachmentMaxBytes is read after load.
 	JiraAttachmentMaxBytesRaw interface{} `yaml:"jira_attachment_max_bytes"`
 	JiraAttachmentMaxBytes    int64       `yaml:"-"`
 	Constraints []map[string]interface{} `yaml:"constraints"`
@@ -412,8 +414,8 @@ func checkJiraAttachmentContent(id string, op *Operation) error {
 		// yaml.v3 decodes a plain integer into interface{} as int; every other
 		// type (string, float, bool, uint64 or float64 beyond int) is refused.
 		n, ok := raw.(int)
-		if !ok || n < 1 || n > JiraAttachmentMaxBytesLimit {
-			return fmt.Errorf("operation %s: jira_attachment_max_bytes must be an integer from 1 to %d", id, JiraAttachmentMaxBytesLimit)
+		if !ok || n < 1 || n > jiraAttachmentMaxBytesLimit {
+			return fmt.Errorf("operation %s: jira_attachment_max_bytes must be an integer from 1 to %d", id, jiraAttachmentMaxBytesLimit)
 		}
 		op.JiraAttachmentMaxBytes = int64(n)
 	}
@@ -433,8 +435,8 @@ func checkJiraAttachmentContent(id string, op *Operation) error {
 	return nil
 }
 
-// JiraAttachmentMaxBytesLimit is the highest jira_attachment_max_bytes an op may set (owner, EG0082).
-const JiraAttachmentMaxBytesLimit = 10 << 20
+// jiraAttachmentMaxBytesLimit is the highest jira_attachment_max_bytes an op may set (owner, EG0082).
+const jiraAttachmentMaxBytesLimit = 10 << 20
 
 func (r *OperationRegistry) registerBuiltIn() {
 	r.Operations["jira.search"] = &Operation{

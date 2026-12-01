@@ -128,18 +128,21 @@ attachment's filename byte for byte (case-sensitive). Refusals (403 `rule: const
 with that name; several (the detail lists their ids: call again with `id`). An attachment id taken from Jira that is
 not numeric is an error.
 
-Saving the content to a file an agent can open (PowerShell; never print `$r`, the base64 can be 13 MB):
+Saving the content to a file an agent can open: PowerShell 7 (`pwsh`), since Windows PowerShell 5.1's JSON
+parser refuses replies over about 2 MB. Never print `$r` (the base64 can be 13 MB), and pick the output path
+yourself rather than from the reply's filename:
 
 ```powershell
 $h = @{ Authorization = "Bearer <token>" }
 $b = @{ key = "PROJ-123"; filename = "image-20261130-154625.png" } | ConvertTo-Json -Compress
 $r = Invoke-RestMethod -Uri "http://127.0.0.1:<port>/v1/workspaces/<ws>/op/jira.attachment_content" `
-  -Method Post -Body $b -ContentType "application/json" -Headers $h
-if ($r.status -eq "error") { throw $r.error }
-[IO.File]::WriteAllBytes("$env:TEMP\image-20261130-154625.png", [Convert]::FromBase64String($r.content))
+  -Method Post -Body $b -ContentType "application/json" -Headers $h -SkipHttpErrorCheck
+if ($r.error) { throw "egw: $($r.error) $($r.detail)" }  # 403 refusal or status-error reply
+$out = Join-Path $env:TEMP "jira-attachment.png"
+[IO.File]::WriteAllBytes($out, [Convert]::FromBase64String($r.content))
 ```
 
-A text attachment (`encoding: text`) is written with `[IO.File]::WriteAllText($path, $r.content)` instead.
+A text attachment (`encoding: text`) is written with `[IO.File]::WriteAllText($out, $r.content)` instead.
 
 ## Parameter types & features
 
