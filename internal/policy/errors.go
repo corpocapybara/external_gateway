@@ -4,6 +4,11 @@ package policy
 // an issue link by id before the op's own request is sent.
 const PrecheckJiraIssueLink = "jira_issue_link"
 
+// PrecheckGitLabOwnNote is the Operation.Precheck value that lets an op act on a
+// GitLab MR note only when the token's own user wrote it (EG0083): the server
+// GETs the note and /user and compares the author id before the op's request.
+const PrecheckGitLabOwnNote = "gitlab_own_note"
+
 // ConstraintDenied is returned by a pre-check that refuses a request: the server
 // turns it into a 403 with rule "constraint" (and no allow audit record).
 type ConstraintDenied struct {
