@@ -47,7 +47,7 @@ func TestLoadUnknownConnector(t *testing.T) {
 // names are pinned here, not read from KnownConnectors(), so a name dropped from
 // or added to the list fails this test until it is changed on purpose.
 func TestLoadKnownConnectors(t *testing.T) {
-	want := []string{"http-rest", "form-session", "postgres", "local-service", "mcp", "email", "jira-worklog", "uonet"}
+	want := []string{"http-rest", "form-session", "postgres", "local-service", "mcp", "email", "jira-worklog", "jira-move", "uonet"}
 	if got := KnownConnectors(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("KnownConnectors() = %v, want %v (keep it in step with the server dispatch map)", got, want)
 	}
@@ -56,7 +56,11 @@ func TestLoadKnownConnectors(t *testing.T) {
 		t.Fatalf("KnownConnectors()[0] = %q after a caller wrote to its copy, want http-rest", got)
 	}
 	for _, c := range want {
-		p := writeOps(t, "  a.b:\n    connector: "+c+"\n    site: s\n    method: GET\n    path: /x\n")
+		op := "  a.b:\n    connector: " + c + "\n    site: s\n    method: GET\n    path: /x\n"
+		if c == "jira-move" { // checkJiraMove needs its action, params and scope
+			op = jiraMoveOp("convert_subtask", "string", "true", "[key, parent]")
+		}
+		p := writeOps(t, op)
 		if _, err := NewRegistry(p); err != nil {
 			t.Errorf("connector %s: NewRegistry error %v", c, err)
 		}

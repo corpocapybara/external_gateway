@@ -373,6 +373,9 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 		if err := validateKibanaIndexScope(id, op); err != nil {
 			return err
 		}
+		if err := checkJiraMove(id, op); err != nil {
+			return err
+		}
 		if err := checkJiraAttachmentContent(id, op); err != nil {
 			return err
 		}

@@ -615,6 +615,12 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 	var responseBody []byte
 	var err error
 
+	if op.Connector == "jira-move" {
+		// The bulk-move wait (up to jiraMoveWaitLimit) outlasts the server's 30 s
+		// WriteTimeout; extend this response's deadline so the answer still
+		// reaches the agent (EG0080). A writer without deadlines ignores it.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(jiraMoveWaitLimit + 30*time.Second))
+	}
 	upstreamStatus, responseBody, err = s.dispatchConnector(ws, op, params, workspace)
 
 	var cd *policy.ConstraintDenied
