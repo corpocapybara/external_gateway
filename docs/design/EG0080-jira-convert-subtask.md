@@ -7,7 +7,7 @@
 - Scope: `jira_key_scope` `issue_keys: [key, parent]` in the op, checked again in the connector; load time refuses a `jira-move` op without it (D2).
 - Refusals before any write are `*policy.ConstraintDenied` (403 `constraint`): parent in another project, key not a sub-task, parent not hierarchyLevel 1. Malformed keys: 403 `validation` (pattern). Everything else: the gateway's `{"status":"error"}` body (D3).
 - Task type = the project's non-sub-task type named `Task`, read from `GET /rest/api/3/project/{key}?expand=issueTypes` (D4).
-- Move body pinned: `sendBulkNotification:false` (owner), the four infer flags true, `issueIdsOrKeys:[key]`, mapping key `<project>,<Task id>,<parent id>` (D4).
+- Move body pinned: `sendBulkNotification:true` (owner, after the live 403 on false), the four infer flags true, `issueIdsOrKeys:[key]`, mapping key `<project>,<Task id>,<parent id>` (D4).
 - Wait: poll `bulk/queue/{taskId}` at once, then every 1 s up to 60 s (package variables); `failedAccessibleIssues` decoded raw (absent/null/[]/{} = none); success only on COMPLETE with no failed or invalid issues; then a re-read must show the Task type and the parent (D5).
 - Answer: key, id, issue_type {id,name}, parent_key, status_before, status_after, fix_versions, task_id; no `allow_fields` on the op (D6).
 - `jira.issue` returns `id`: a `jira.issue` op is added to `config.example/operations.yaml`; the live workspace's gitignored ops file gets `id` too; no other workspace (owner) (D7).
@@ -70,10 +70,14 @@ from `newRestClient`; `restClient.do` errors on >= 400 with 300 bytes of body an
 3. `GET /rest/api/3/project/{project}?expand=issueTypes` → first type with `name == "Task"`, `subtask == false` and
    a non-empty id; none (no issueTypes, only a sub-task Task, empty id): error `project <P> has no standard issue type named Task`.
 4. `POST /rest/api/3/bulk/issues/move`, body built from Go structs (marshalled, so keys are escaped), exactly
-   `{"sendBulkNotification":false,"targetToSourcesMapping":{"<P>,<Task id>,<parent id>":{"inferClassificationDefaults":true,"inferFieldDefaults":true,"inferStatusDefaults":true,"inferSubtaskTypeDefault":true,"issueIdsOrKeys":["<key>"]}}}`.
+   `{"sendBulkNotification":true,"targetToSourcesMapping":{"<P>,<Task id>,<parent id>":{"inferClassificationDefaults":true,"inferFieldDefaults":true,"inferStatusDefaults":true,"inferSubtaskTypeDefault":true,"issueIdsOrKeys":["<key>"]}}}`.
    A non-2xx or an empty `taskId`: error. `taskId` is decoded raw and accepted as a JSON string or number (the
    spec example is a string); one with `/?#\` or a space is refused. The structs declare fields alphabetically, so
    the marshalled bytes are the order pinned above; the single-key map needs no ordering.
+
+`sendBulkNotification` was false (owner: no notification) until the e2e: Jira answered 403 "You do not have the
+necessary permissions to disable bulk mail notifications for this operation." (turning it off needs Jira admin);
+the owner chose true (2026-12-01).
 
 **D5 Wait.** `jiraMovePollInterval = time.Second`, `jiraMoveWaitLimit = 60 * time.Second` (package variables; server
 tests do not run in parallel, so a test swaps them and restores with `t.Cleanup`). The first poll is immediate, then
