@@ -45,6 +45,11 @@ func lookupPath(params map[string]interface{}, path string) (interface{}, bool, 
 
 func (c *JiraKeyScopeConstraint) projectList() string { return strings.Join(c.Projects, ", ") }
 
+// ProjectInScope reports whether a project key is in scope (always, when unrestricted).
+func (c *JiraKeyScopeConstraint) ProjectInScope(p string) bool {
+	return !c.Restrict || containsString(c.Projects, p)
+}
+
 // CheckIssueKey validates one value as an in-scope issue key; label names it in errors.
 func (c *JiraKeyScopeConstraint) CheckIssueKey(label string, v interface{}) error {
 	s, ok := v.(string)
