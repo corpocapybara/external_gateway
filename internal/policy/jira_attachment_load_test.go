@@ -65,6 +65,10 @@ func TestJiraAttachmentContentLoad(t *testing.T) {
 		{"both, id required", op("http-rest", "", params(keyReq+"      id: {type: string, required: true}\n      filename: {type: string}\n")), both},
 		{"both, filename required", op("http-rest", "", params(keyReq+"      id: {type: string}\n      filename: {type: string, required: true}\n")), both},
 		{"filename without key", op("http-rest", "", params("      filename: {type: string, required: true}\n")), "operation a.b: jira_attachment_content needs a required key param"},
+		{"id with default", op("http-rest", "", params(keyReq+"      id: {type: string, default: '1'}\n      filename: {type: string}\n")),
+			"operation a.b: jira_attachment_content needs id to be type string without a default"},
+		{"filename int", op("http-rest", "", params(keyReq+"      filename: {type: int}\n")),
+			"operation a.b: jira_attachment_content needs filename to be type string without a default"},
 		{"filename with key scope", op("http-rest", "    jira_attachment_api: cloud\n    jira_attachment_max_bytes: 10485760\n"+scope,
 			params(keyReq+"      id: {type: string}\n      filename: {type: string, maxlen: 255}\n")), ""},
 	}...)

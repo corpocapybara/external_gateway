@@ -424,6 +424,12 @@ func checkJiraAttachmentContent(id string, op *Operation) error {
 	}
 	idDef, hasID := op.Params["id"]
 	fnDef, hasFilename := op.Params["filename"]
+	// The handler reads both as strings and needs "absent" to mean absent.
+	for name, has := range map[string]bool{"id": hasID, "filename": hasFilename} {
+		if def := op.Params[name]; has && (def.Type != "string" || def.Default != nil) {
+			return fmt.Errorf("operation %s: jira_attachment_content needs %s to be type string without a default", id, name)
+		}
+	}
 	switch {
 	case !hasFilename:
 		if !hasID || !idDef.Required {
