@@ -35,6 +35,13 @@ type Operation struct {
 	// JiraAttachmentContent serves one Jira attachment's content (base64 or text)
 	// through a dedicated handler, scoped by issue key + attachment id (T0008).
 	JiraAttachmentContent bool `yaml:"jira_attachment_content"`
+	// JiraAttachmentAPI picks the download endpoint: nil or "server" =
+	// /secure/attachment/{id}/{filename}, "cloud" = /rest/api/3/attachment/content/{id} (EG0082).
+	JiraAttachmentAPI *string `yaml:"jira_attachment_api"`
+	// JiraAttachmentMaxBytesRaw is the YAML value of jira_attachment_max_bytes, checked at
+	// load into JiraAttachmentMaxBytes (0 = the handler's 1 MB default; EG0082).
+	JiraAttachmentMaxBytesRaw interface{} `yaml:"jira_attachment_max_bytes"`
+	JiraAttachmentMaxBytes    int64       `yaml:"-"`
 	Constraints []map[string]interface{} `yaml:"constraints"`
 	// Precheck names a server-side check run before the op's request (only
 	// "jira_issue_link": scope both ends of an issue link by id).
@@ -386,19 +393,48 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 // no request or response shaping of its own, and it needs key and id.
 func checkJiraAttachmentContent(id string, op *Operation) error {
 	if !op.JiraAttachmentContent {
+		if op.JiraAttachmentAPI != nil {
+			return fmt.Errorf("operation %s: jira_attachment_api needs jira_attachment_content", id)
+		}
+		if op.JiraAttachmentMaxBytesRaw != nil {
+			return fmt.Errorf("operation %s: jira_attachment_max_bytes needs jira_attachment_content", id)
+		}
 		return nil
 	}
 	if op.Connector != "http-rest" || op.SlackFileContent || op.Multipart != nil || op.BodyTemplate != "" ||
 		len(op.Response.AllowFields) > 0 || op.Precheck != "" {
 		return fmt.Errorf("operation %s: jira_attachment_content needs an http-rest op without slack_file_content, multipart, body_template, response.allow_fields or precheck", id)
 	}
-	for _, name := range []string{"key", "id"} {
-		if def, ok := op.Params[name]; !ok || !def.Required {
-			return fmt.Errorf("operation %s: jira_attachment_content needs a required %s param", id, name)
+	if api := op.JiraAttachmentAPI; api != nil && *api != "server" && *api != "cloud" {
+		return fmt.Errorf("operation %s: jira_attachment_api must be server or cloud, got %q", id, *api)
+	}
+	if raw := op.JiraAttachmentMaxBytesRaw; raw != nil {
+		// yaml.v3 decodes a plain integer into interface{} as int; every other
+		// type (string, float, bool, uint64 or float64 beyond int) is refused.
+		n, ok := raw.(int)
+		if !ok || n < 1 || n > JiraAttachmentMaxBytesLimit {
+			return fmt.Errorf("operation %s: jira_attachment_max_bytes must be an integer from 1 to %d", id, JiraAttachmentMaxBytesLimit)
 		}
+		op.JiraAttachmentMaxBytes = int64(n)
+	}
+	if def, ok := op.Params["key"]; !ok || !def.Required {
+		return fmt.Errorf("operation %s: jira_attachment_content needs a required key param", id)
+	}
+	idDef, hasID := op.Params["id"]
+	fnDef, hasFilename := op.Params["filename"]
+	switch {
+	case !hasFilename:
+		if !hasID || !idDef.Required {
+			return fmt.Errorf("operation %s: jira_attachment_content needs a required id param", id)
+		}
+	case hasID && (idDef.Required || fnDef.Required):
+		return fmt.Errorf("operation %s: jira_attachment_content with both id and filename needs both optional", id)
 	}
 	return nil
 }
+
+// JiraAttachmentMaxBytesLimit is the highest jira_attachment_max_bytes an op may set (owner, EG0082).
+const JiraAttachmentMaxBytesLimit = 10 << 20
 
 func (r *OperationRegistry) registerBuiltIn() {
 	r.Operations["jira.search"] = &Operation{

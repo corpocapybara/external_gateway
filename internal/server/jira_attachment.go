@@ -17,9 +17,12 @@ import (
 	"github.com/external_gateway/internal/secrets"
 )
 
-// jiraAttachmentMaxBytes caps the attachment (listed size and body) and the issue
-// JSON alike (owner, T0008).
+// jiraAttachmentMaxBytes is the default attachment cap (listed size and body) for an
+// op without jira_attachment_max_bytes (owner, T0008).
 const jiraAttachmentMaxBytes = 1 << 20
+
+// jiraIssueMaxBytes caps the issue JSON whatever the op's attachment cap (EG0082).
+const jiraIssueMaxBytes = 1 << 20
 
 var jiraAttachmentIDPattern = regexp.MustCompile(`^[0-9]+$`)
 
@@ -86,17 +89,28 @@ type jiraIssueAttachments struct {
 }
 
 // executeJiraAttachmentContent serves one attachment of one issue (T0008, design
-// docs/design/EG0008-jira-attachment-content.md). Scope: the attachment must be
-// listed on the requested issue; both URLs are built from the site's base_url.
-// Refusals are *policy.ConstraintDenied (403); other failures are plain errors.
+// docs/design/EG0008-jira-attachment-content.md; Jira Cloud, per-op cap and the
+// filename lookup: EG0082, docs/design/EG0082-jira-cloud-attachment-media.md).
+// Scope: the attachment must be listed on the requested issue; both URLs are
+// built from the site's base_url. Refusals are *policy.ConstraintDenied (403);
+// other failures are plain errors.
 func (s *Server) executeJiraAttachmentContent(ws *config.Workspace, op *policy.Operation, params map[string]interface{}, workspace string) (int, []byte, error) {
 	key, _ := params["key"].(string)
 	id, _ := params["id"].(string)
+	filename, _ := params["filename"].(string)
 	if !policy.JiraIssueKeyRe.MatchString(key) {
 		return 0, nil, fmt.Errorf("parameter key must be a Jira issue key")
 	}
-	if !jiraAttachmentIDPattern.MatchString(id) {
+	if (id == "") == (filename == "") {
+		return 0, nil, fmt.Errorf("give exactly one of id or filename")
+	}
+	if id != "" && !jiraAttachmentIDPattern.MatchString(id) {
 		return 0, nil, fmt.Errorf("parameter id must match %s", jiraAttachmentIDPattern)
+	}
+	cloud := op.JiraAttachmentAPI != nil && *op.JiraAttachmentAPI == "cloud"
+	maxBytes := op.JiraAttachmentMaxBytes
+	if maxBytes == 0 {
+		maxBytes = jiraAttachmentMaxBytes
 	}
 	site, ok := ws.Sites[op.Site]
 	if !ok {
@@ -121,7 +135,7 @@ func (s *Server) executeJiraAttachmentContent(ws *config.Workspace, op *policy.O
 	issueResp, err := s.httpClient.Execute(context.Background(), &connectors.Request{
 		Method: "GET", Path: base + "/rest/api/2/issue/" + key + "?fields=attachment",
 		Headers:     map[string]string{"Accept": "application/json", "Authorization": auth},
-		Credentials: creds, Insecure: env.InsecureSkipVerify, MaxBodyBytes: jiraAttachmentMaxBytes,
+		Credentials: creds, Insecure: env.InsecureSkipVerify, MaxBodyBytes: jiraIssueMaxBytes,
 	})
 	if err != nil {
 		return 0, nil, fmt.Errorf("jira issue %s: %w", key, err)
@@ -137,30 +151,58 @@ func (s *Server) executeJiraAttachmentContent(ws *config.Workspace, op *policy.O
 		return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("issue %s answered as %q", key, issue.Key)}
 	}
 	var att *jiraAttachment
-	for i := range issue.Fields.Attachment {
-		if issue.Fields.Attachment[i].ID == id {
-			att = &issue.Fields.Attachment[i]
-			break
+	if id != "" {
+		for i := range issue.Fields.Attachment {
+			if issue.Fields.Attachment[i].ID == id {
+				att = &issue.Fields.Attachment[i]
+				break
+			}
 		}
-	}
-	if att == nil {
-		return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("attachment %s is not on issue %s", id, key)}
+		if att == nil {
+			return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("attachment %s is not on issue %s", id, key)}
+		}
+	} else {
+		var ids []string
+		for i := range issue.Fields.Attachment {
+			if issue.Fields.Attachment[i].Filename == filename {
+				if att == nil {
+					att = &issue.Fields.Attachment[i]
+				}
+				ids = append(ids, fmt.Sprintf("%q", issue.Fields.Attachment[i].ID))
+			}
+		}
+		switch {
+		case len(ids) == 0:
+			return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("no attachment named %q on issue %s", filename, key)}
+		case len(ids) > 1:
+			return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("%d attachments named %q on issue %s (ids %s); call with id", len(ids), filename, key, strings.Join(ids, ", "))}
+		}
+		id = att.ID
 	}
 	class := attachmentClass(normMime(att.MimeType))
 	if class == "" {
 		return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("attachment type %q is not served (images, PDF and text only)", att.MimeType)}
 	}
-	if att.Size > jiraAttachmentMaxBytes {
-		return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("attachment is %d bytes; the limit is %d", att.Size, jiraAttachmentMaxBytes)}
+	if att.Size > maxBytes {
+		return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("attachment is %d bytes; the limit is %d", att.Size, maxBytes)}
 	}
-	if att.Filename == "" || att.Filename == "." || att.Filename == ".." {
-		return 0, nil, fmt.Errorf("attachment %s has an unusable filename %q", id, att.Filename)
+	// The id goes into the URL: one taken from upstream JSON (filename lookup) is
+	// checked like a caller's (EG0082 D6).
+	if !jiraAttachmentIDPattern.MatchString(id) {
+		return 0, nil, fmt.Errorf("attachment id %q from Jira is not numeric", id)
+	}
+	dlPath := base + "/rest/api/3/attachment/content/" + id + "?redirect=false"
+	if !cloud {
+		if att.Filename == "" || att.Filename == "." || att.Filename == ".." {
+			return 0, nil, fmt.Errorf("attachment %s has an unusable filename %q", id, att.Filename)
+		}
+		dlPath = base + "/secure/attachment/" + id + "/" + url.PathEscape(att.Filename)
 	}
 
 	resp, err := s.httpClient.Execute(context.Background(), &connectors.Request{
-		Method: "GET", Path: base + "/secure/attachment/" + id + "/" + url.PathEscape(att.Filename),
+		Method: "GET", Path: dlPath,
 		Headers:     map[string]string{"Authorization": auth},
-		Credentials: creds, Insecure: env.InsecureSkipVerify, MaxBodyBytes: jiraAttachmentMaxBytes,
+		Credentials: creds, Insecure: env.InsecureSkipVerify, MaxBodyBytes: maxBytes,
 	})
 	if err != nil {
 		return 0, nil, fmt.Errorf("attachment %s download: %w", id, err)
