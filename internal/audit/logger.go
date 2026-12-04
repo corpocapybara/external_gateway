@@ -160,11 +160,13 @@ func (l *Logger) LogAllow(requestID, agentID, workspace, operation string, param
 }
 
 // LogAllowWrite is LogAllow for a database write op: it also records the
-// affected row count (nil when unknown) and whether the change was committed.
-func (l *Logger) LogAllowWrite(requestID, agentID, workspace, operation string, params map[string]interface{}, latencyMS int64, upstreamStatus int, affected *int64, committed bool) error {
+// affected row count (nil when unknown), whether the change was committed and,
+// on failure, the error (a commit error means the outcome is not confirmed).
+func (l *Logger) LogAllowWrite(requestID, agentID, workspace, operation string, params map[string]interface{}, latencyMS int64, upstreamStatus int, affected *int64, committed bool, errText string) error {
 	r := allowRecord(requestID, agentID, workspace, operation, params, latencyMS, upstreamStatus)
 	r.Affected = affected
 	r.Committed = &committed
+	r.Error = errText
 	return l.Log(r)
 }
 

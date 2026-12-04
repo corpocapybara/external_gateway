@@ -111,6 +111,7 @@ func TestPostgresExec(t *testing.T) {
 		{name: "cap breach", body: body(""), err: &postgres.CapExceeded{Affected: 150, Max: 100}, code: 403, rule: "constraint", calls: 1, wantMax: 100, decision: "deny"},
 		{name: "exec error", body: body(""), err: errors.New("connecting to postgres: refused"), code: 200, rule: "error", calls: 1, wantMax: 100, committed: false, decision: "allow"},
 		{name: "dry run", body: body(""), dry: true, code: 200, decision: ""},
+		{name: "dry run unchecked sql", body: `{"env":"dev","db":"app","sql":"SELECT 1"}`, dry: true, code: 200, decision: ""},
 		{name: "dry run env prod", body: `{"env":"prod-x","db":"app","sql":"` + del + `"}`, dry: true, code: 403, rule: "constraint", decision: ""},
 	}
 	for _, c := range cases {
@@ -160,6 +161,12 @@ func TestPostgresExec(t *testing.T) {
 			}
 		}
 		if c.decision == "" {
+			// A dry run never writes an outcome: no record with affected/committed.
+			for _, rec := range auditRecords(t, w.Header().Get("X-Request-ID")) {
+				if rec.Affected != nil || rec.Committed != nil {
+					t.Errorf("%s: dry-run audit record %+v has a write outcome", c.name, rec)
+				}
+			}
 			continue
 		}
 		recs := auditRecords(t, w.Header().Get("X-Request-ID"))
@@ -188,6 +195,9 @@ func TestPostgresExec(t *testing.T) {
 		}
 		if rec.Committed == nil || *rec.Committed != c.committed.(bool) {
 			t.Errorf("%s: audit committed %v, want %v", c.name, rec.Committed, c.committed)
+		}
+		if wantErr := c.rule == "error"; wantErr != strings.Contains(rec.Error, "refused") {
+			t.Errorf("%s: audit error %q (error row: %v)", c.name, rec.Error, wantErr)
 		}
 	}
 

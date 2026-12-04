@@ -54,6 +54,22 @@ func TestValidateParamsIntMax(t *testing.T) {
 	}
 }
 
+func TestValidateParamsIntWhole(t *testing.T) {
+	r := &OperationRegistry{}
+	op := &Operation{Params: map[string]ParamDef{"n": {Type: "int", Min: 1, Max: 1000}}}
+	for _, v := range []float64{2, 2.0, 1, 1000} {
+		if err := r.ValidateParams(op, map[string]interface{}{"n": v}, ws(config.WorkspacePolicy{})); err != nil {
+			t.Errorf("%v refused: %v", v, err)
+		}
+	}
+	for _, v := range []float64{1.5, 0.5, 999.999} {
+		err := r.ValidateParams(op, map[string]interface{}{"n": v}, ws(config.WorkspacePolicy{}))
+		if err == nil || !strings.Contains(err.Error(), "must be an integer") {
+			t.Errorf("%v: error %v, want must be an integer", v, err)
+		}
+	}
+}
+
 func TestValidateParamsBoolRequiresJSONBoolean(t *testing.T) {
 	r := &OperationRegistry{}
 	op := &Operation{Params: map[string]ParamDef{"flag": {Type: "bool"}}}

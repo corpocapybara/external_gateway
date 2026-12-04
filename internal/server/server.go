@@ -632,7 +632,11 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 	latency := time.Since(start).Milliseconds()
 	if policy.IsPostgresExec(op) {
 		affected, committed := execAuditOutcome(responseBody, err)
-		s.auditLog.LogAllowWrite(requestID, agentID, workspace, opID, auditParams(op, params), latency, upstreamStatus, affected, committed)
+		errText := ""
+		if err != nil {
+			errText = err.Error()
+		}
+		s.auditLog.LogAllowWrite(requestID, agentID, workspace, opID, auditParams(op, params), latency, upstreamStatus, affected, committed, errText)
 	} else {
 		s.auditLog.LogAllow(requestID, agentID, workspace, opID, auditParams(op, params), latency, upstreamStatus)
 	}
@@ -1473,7 +1477,7 @@ func (s *Server) executePostgresConnector(ws *config.Workspace, op *policy.Opera
 	}
 
 	// postgres.exec (EG0081): its SQL check runs before the secret is resolved.
-	if action == "exec" {
+	if policy.IsPostgresExec(op) {
 		return executePostgresExec(ws, params, workspace, env, db, host, port)
 	}
 
