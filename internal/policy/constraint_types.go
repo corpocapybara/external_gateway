@@ -23,6 +23,8 @@ var constraintTypes = map[string]constraintKind{
 	"jira_key_scope": constraintChecked,
 	// Index scoped by the workspace kibana_indices globs (EG0021).
 	"kibana_index_scope": constraintChecked,
+	// The env param must be one of the listed names; required on postgres exec ops (EG0081).
+	"env_scope": constraintChecked,
 
 	// A tag; PostgresReadOnlyConstraint.Check is a no-op.
 	"readonly": constraintMarker,
