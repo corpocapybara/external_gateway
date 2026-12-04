@@ -32,6 +32,11 @@ type Operation struct {
 	Headers     map[string]string        `yaml:"headers"`
 	Multipart   *MultipartSpec           `yaml:"multipart"`
 	SlackFileContent bool                `yaml:"slack_file_content"`
+	// SlackFileMaxBytesRaw is the YAML value of slack_file_max_bytes, decoded raw
+	// like jira_attachment_max_bytes; checkSlackFileContent validates it at load and
+	// sets SlackFileMaxBytes (0 = the handler's 1 MB default; EG0085).
+	SlackFileMaxBytesRaw interface{} `yaml:"slack_file_max_bytes"`
+	SlackFileMaxBytes    int64       `yaml:"-"`
 	// JiraAttachmentContent serves one Jira attachment's content (base64 or text)
 	// through a dedicated handler, scoped by issue key + attachment id (T0008).
 	JiraAttachmentContent bool `yaml:"jira_attachment_content"`
@@ -380,6 +385,9 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 		if err := checkJiraAttachmentContent(id, op); err != nil {
 			return err
 		}
+		if err := checkSlackFileContent(id, op); err != nil {
+			return err
+		}
 		if mp := op.Multipart; mp != nil {
 			_, hasName := op.Params[mp.FilenameParam]
 			_, hasContent := op.Params[mp.ContentParam]
@@ -447,6 +455,29 @@ func checkJiraAttachmentContent(id string, op *Operation) error {
 
 // jiraAttachmentMaxBytesLimit is the highest jira_attachment_max_bytes an op may set (owner, EG0082).
 const jiraAttachmentMaxBytesLimit = 10 << 20
+
+// slackFileMaxBytesLimit is the highest slack_file_max_bytes an op may set (owner, EG0085).
+const slackFileMaxBytesLimit = 10 << 20
+
+// checkSlackFileContent validates slack_file_max_bytes: only on a
+// slack_file_content op, and only a YAML integer from 1 to the limit (EG0085).
+func checkSlackFileContent(id string, op *Operation) error {
+	raw := op.SlackFileMaxBytesRaw
+	if raw == nil {
+		return nil
+	}
+	if !op.SlackFileContent {
+		return fmt.Errorf("operation %s: slack_file_max_bytes needs slack_file_content", id)
+	}
+	// yaml.v3 decodes a plain integer into interface{} as int; every other
+	// type (string, float, bool, uint64 or float64 beyond int) is refused.
+	n, ok := raw.(int)
+	if !ok || n < 1 || n > slackFileMaxBytesLimit {
+		return fmt.Errorf("operation %s: slack_file_max_bytes must be an integer from 1 to %d", id, slackFileMaxBytesLimit)
+	}
+	op.SlackFileMaxBytes = int64(n)
+	return nil
+}
 
 func (r *OperationRegistry) registerBuiltIn() {
 	r.Operations["jira.search"] = &Operation{
