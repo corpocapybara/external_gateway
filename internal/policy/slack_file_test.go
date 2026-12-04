@@ -1,7 +1,9 @@
 package policy
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/external_gateway/internal/config"
@@ -54,5 +56,68 @@ func TestSlackFileContentOpFromExampleCatalog(t *testing.T) {
 	}
 	if err := r.ValidateParams(op, map[string]interface{}{"file": "F1", "url": "https://evil.example"}, w); err == nil {
 		t.Fatal("an extra url param must be rejected")
+	}
+}
+
+// EG0085: loading rules for slack_file_max_bytes.
+func TestSlackFileMaxBytesLoad(t *testing.T) {
+	head := "operations:\n  a.b:\n    connector: http-rest\n    site: s\n    method: GET\n    path: /x\n"
+	fileParam := "    params:\n      file: {type: string, required: true}\n"
+	slack := func(extra string) string { return head + "    slack_file_content: true\n" + extra + fileParam }
+	jira := head + "    jira_attachment_content: true\n    slack_file_max_bytes: 5\n" +
+		"    params:\n      key: {type: string, required: true}\n      id: {type: string, required: true}\n"
+	const maxMsg = "operation a.b: slack_file_max_bytes must be an integer from 1 to 10485760"
+	const needs = "operation a.b: slack_file_max_bytes needs slack_file_content"
+	cases := []struct{ name, body, want string }{
+		{"absent", slack(""), ""},
+		{"1", slack("    slack_file_max_bytes: 1\n"), ""},
+		{"limit", slack("    slack_file_max_bytes: 10485760\n"), ""},
+		{"0", slack("    slack_file_max_bytes: 0\n"), maxMsg},
+		{"over", slack("    slack_file_max_bytes: 10485761\n"), maxMsg},
+		{"string", slack("    slack_file_max_bytes: x\n"), maxMsg},
+		{"quoted int", slack("    slack_file_max_bytes: '5'\n"), maxMsg},
+		{"float", slack("    slack_file_max_bytes: 1.5\n"), maxMsg},
+		{"plain op", head + "    slack_file_max_bytes: 5\n" + fileParam, needs},
+		{"jira op", jira, needs},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "ops.yaml")
+			if err := os.WriteFile(p, []byte(c.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := NewRegistry(p)
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("valid op refused: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// EG0085: the cap reaches the op as SlackFileMaxBytes (0 when unset).
+func TestSlackFileMaxBytesResolved(t *testing.T) {
+	op := func(id, extra string) string {
+		return "  " + id + ":\n    connector: http-rest\n    site: s\n    method: GET\n    path: /x\n    slack_file_content: true\n" +
+			extra + "    params:\n      file: {type: string, required: true}\n"
+	}
+	p := filepath.Join(t.TempDir(), "ops.yaml")
+	if err := os.WriteFile(p, []byte("operations:\n"+op("a.b", "    slack_file_max_bytes: 2048\n")+op("a.c", "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRegistry(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Operations["a.b"].SlackFileMaxBytes; got != 2048 {
+		t.Errorf("a.b cap = %d, want 2048", got)
+	}
+	if got := r.Operations["a.c"].SlackFileMaxBytes; got != 0 {
+		t.Errorf("a.c cap = %d, want 0", got)
 	}
 }

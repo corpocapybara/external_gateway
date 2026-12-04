@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,7 +19,9 @@ import (
 
 const (
 	defaultSlackFilesBase = "https://files.slack.com"
-	slackFileMaxBytes     = 1 << 20
+	// slackFileMaxBytes is the file cap of an op without slack_file_max_bytes
+	// and, whatever the op's cap, the limit of the files.info JSON (EG0085).
+	slackFileMaxBytes = 1 << 20
 )
 
 var slackFileIDPattern = regexp.MustCompile(`^F[A-Z0-9]+$`)
@@ -131,11 +134,17 @@ func (s *Server) executeSlackFileContent(ws *config.Workspace, op *policy.Operat
 	if err := checkSlackFileScope(ws.Policy.SlackChannels, info.File.Channels, info.File.Groups, info.File.Ims, info.File.Shares); err != nil {
 		return 0, nil, err
 	}
-	if !isTextMimetype(info.File.Mimetype) {
-		return 0, nil, fmt.Errorf("file mimetype %q is not a text type; only text files can be read", info.File.Mimetype)
+	// EG0085: images and PDF go out base64, text as a string (Jira's classes).
+	class := attachmentClass(normMime(info.File.Mimetype))
+	if class == "" {
+		return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("file mimetype %q is not served (images, PDF and text only)", info.File.Mimetype)}
 	}
-	if info.File.Size > slackFileMaxBytes {
-		return 0, nil, fmt.Errorf("file is %d bytes; the limit is %d", info.File.Size, slackFileMaxBytes)
+	maxBytes := op.SlackFileMaxBytes
+	if maxBytes <= 0 {
+		maxBytes = slackFileMaxBytes
+	}
+	if info.File.Size > maxBytes {
+		return 0, nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("file is %d bytes; the limit is %d", info.File.Size, maxBytes)}
 	}
 
 	filesBase := s.slackFilesBase
@@ -149,7 +158,7 @@ func (s *Server) executeSlackFileContent(ws *config.Workspace, op *policy.Operat
 
 	delete(headers, "Accept")
 	resp, err := s.httpClient.Execute(context.Background(), &connectors.Request{
-		Method: "GET", Path: fileURL, Headers: headers, MaxBodyBytes: slackFileMaxBytes,
+		Method: "GET", Path: fileURL, Headers: headers, MaxBodyBytes: maxBytes,
 	})
 	if err != nil {
 		return 0, nil, fmt.Errorf("slack file download failed: %w", err)
@@ -157,13 +166,16 @@ func (s *Server) executeSlackFileContent(ws *config.Workspace, op *policy.Operat
 	if resp.StatusCode != http.StatusOK {
 		return 0, nil, fmt.Errorf("slack file download returned status %d", resp.StatusCode)
 	}
-	if ct := resp.Headers["Content-Type"]; ct != "" && !isTextMimetype(ct) {
-		return 0, nil, fmt.Errorf("slack file download returned content type %q, expected text", ct)
+	if ct := headerLookup(resp.Headers, "Content-Type"); ct != "" && attachmentClass(normMime(ct)) != class {
+		return 0, nil, fmt.Errorf("slack file download returned content type %q, expected %s", ct, class)
 	}
 
-	content := string(resp.Body)
-	if !utf8.ValidString(content) {
-		content = strings.ToValidUTF8(content, "�")
+	encoding, content := "base64", base64.StdEncoding.EncodeToString(resp.Body)
+	if class == "text" {
+		encoding, content = "text", string(resp.Body)
+		if !utf8.ValidString(content) {
+			content = strings.ToValidUTF8(content, "�")
+		}
 	}
 	out, err := json.Marshal(map[string]interface{}{
 		"ok": true,
@@ -175,7 +187,8 @@ func (s *Server) executeSlackFileContent(ws *config.Workspace, op *policy.Operat
 			"filetype": info.File.Filetype,
 			"size":     info.File.Size,
 		},
-		"content": content,
+		"encoding": encoding,
+		"content":  content,
 	})
 	if err != nil {
 		return 0, nil, fmt.Errorf("encoding file content: %w", err)
