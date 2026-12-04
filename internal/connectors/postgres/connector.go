@@ -27,6 +27,10 @@ type Connector struct {
 	db            *sql.DB
 	connStr       string
 	allowedTables []string
+	// begin and prepared are test seams for ExecuteWrite (EG0081); nil means
+	// the real *sql.DB transaction and a prepared statement.
+	begin    func(ctx context.Context, opts *sql.TxOptions) (writeTx, error)
+	prepared preparedExec
 }
 
 // SetAllowedTables restricts which tables a SELECT may read (pg_allowed_tables).

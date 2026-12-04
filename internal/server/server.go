@@ -630,7 +630,12 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 	}
 
 	latency := time.Since(start).Milliseconds()
-	s.auditLog.LogAllow(requestID, agentID, workspace, opID, auditParams(op, params), latency, upstreamStatus)
+	if policy.IsPostgresExec(op) {
+		affected, committed := execAuditOutcome(responseBody, err)
+		s.auditLog.LogAllowWrite(requestID, agentID, workspace, opID, auditParams(op, params), latency, upstreamStatus, affected, committed)
+	} else {
+		s.auditLog.LogAllow(requestID, agentID, workspace, opID, auditParams(op, params), latency, upstreamStatus)
+	}
 	s.metrics.Executed(workspace, opID, latency, err != nil || upstreamStatus >= 400)
 
 	w.Header().Set("Content-Type", "application/json")
@@ -1465,6 +1470,11 @@ func (s *Server) executePostgresConnector(ws *config.Workspace, op *policy.Opera
 	action := op.ID
 	if i := strings.LastIndex(op.ID, "."); i >= 0 {
 		action = op.ID[i+1:]
+	}
+
+	// postgres.exec (EG0081): its SQL check runs before the secret is resolved.
+	if action == "exec" {
+		return executePostgresExec(ws, params, workspace, env, db, host, port)
 	}
 
 	// postgres.schema's allow-list check needs no connection, so a refused

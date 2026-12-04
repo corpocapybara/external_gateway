@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"sort"
@@ -379,6 +380,9 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 		if err := validateKibanaIndexScope(id, op); err != nil {
 			return err
 		}
+		if err := checkPostgresExec(id, op); err != nil {
+			return err
+		}
 		if err := checkJiraMove(id, op); err != nil {
 			return err
 		}
@@ -614,7 +618,7 @@ func (r *OperationRegistry) ValidateParams(op *Operation, params map[string]inte
 			}
 		case "int":
 			f, ok := val.(float64)
-			if !ok {
+			if !ok || f != math.Trunc(f) {
 				return fmt.Errorf("parameter %s must be an integer", name)
 			}
 			if def.Max > 0 && f > float64(def.Max) {
@@ -763,6 +767,10 @@ func (r *OperationRegistry) CheckConstraints(op *Operation, params map[string]in
 			}
 		case "kibana_index_scope":
 			if err := checkKibanaIndexScope(op, constraint, params, workspace); err != nil {
+				return err
+			}
+		case "env_scope":
+			if err := checkEnvScope(op, constraint, params); err != nil {
 				return err
 			}
 		case "readonly":
