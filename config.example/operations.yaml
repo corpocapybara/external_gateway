@@ -1139,6 +1139,23 @@ operations:
         - messages[].text
         - messages[].user
         - messages[].reply_count
+        # Attached files (EG0086): metadata only; read one by id with slack.file_content.
+        - messages[].files[].id
+        - messages[].files[].name
+        - messages[].files[].title
+        - messages[].files[].mimetype
+        - messages[].files[].filetype
+        - messages[].files[].size
+        - messages[].files[].permalink
+        # Legacy attachments (link unfurls, bot cards): their text only.
+        - messages[].attachments[].fallback
+        - messages[].attachments[].title
+        - messages[].attachments[].title_link
+        - messages[].attachments[].text
+        - messages[].attachments[].pretext
+        - messages[].attachments[].from_url
+        - messages[].attachments[].service_name
+        - messages[].attachments[].author_name
 
   slack.file:
     connector: http-rest
