@@ -67,6 +67,8 @@ func executePostgresExec(ws *config.Workspace, params map[string]interface{}, wo
 	if err != nil {
 		return 0, nil, err
 	}
+	// Defence in depth: ValidateParams already applies the op's min/max, and the
+	// load check requires them, but the cap is enforced here whatever the YAML says.
 	if maxRows < 1 || maxRows > 1000 {
 		return 0, nil, fmt.Errorf("max_rows must be 1..1000 (got %d)", maxRows)
 	}

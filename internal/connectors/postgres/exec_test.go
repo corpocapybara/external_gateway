@@ -16,7 +16,7 @@ func TestValidateExec(t *testing.T) {
 		{"insert", "INSERT INTO waves (id) VALUES (1)", "only DELETE or UPDATE"},
 		{"ddl", "DROP TABLE waves", "only DELETE or UPDATE"},
 		{"truncate", "TRUNCATE waves", "only DELETE or UPDATE"},
-		{"merge", "MERGE INTO waves w USING participants p ON w.id = p.wave_id WHEN MATCHED THEN DELETE", ""},
+		{"merge", "MERGE INTO waves w USING participants p ON w.id = p.wave_id WHEN MATCHED THEN DELETE", "only DELETE or UPDATE"},
 		{"do", "DO $$ BEGIN DELETE FROM waves WHERE id = 1; END $$", "only DELETE or UPDATE"},
 		{"call", "CALL cleanup(1)", "only DELETE or UPDATE"},
 		{"copy", "COPY waves TO STDOUT", "only DELETE or UPDATE"},
@@ -25,11 +25,17 @@ func TestValidateExec(t *testing.T) {
 		{"explain analyze delete", "EXPLAIN ANALYZE DELETE FROM waves WHERE id = 1", "only DELETE or UPDATE"},
 		{"two statements", "DELETE FROM waves WHERE id = 1; DELETE FROM participants WHERE id = 2", "exactly one statement"},
 		{"two statements comment between", "DELETE FROM waves WHERE id = 1; /* x */ DROP TABLE waves", "exactly one statement"},
-		{"string then statement", `DELETE FROM waves WHERE name = '\'; DROP TABLE waves`, ""},
+		{"string then statement", `DELETE FROM waves WHERE name = '\'; DROP TABLE waves`, "exactly one statement"},
+		{"quoted mixed-case target", `DELETE FROM "Waves" WHERE id = 1`, "mixed-case"},
+		{"quoted mixed-case schema", `DELETE FROM "Public".waves WHERE id = 1`, "mixed-case"},
+		{"quoted mixed-case update", `UPDATE "Waves" SET name = 'x' WHERE id = 1`, "mixed-case"},
+		{"quoted mixed-case subquery", `DELETE FROM waves WHERE id IN (SELECT wave_id FROM "Participants")`, "mixed-case"},
+		{"try advisory lock", "DELETE FROM waves WHERE pg_try_advisory_lock(1)", "pg_try_advisory_lock"},
+		{"stat reset", "DELETE FROM waves WHERE id = 1 AND pg_stat_reset() IS NULL", "pg_stat_reset"},
 		{"delete no where", "DELETE FROM waves", "WHERE"},
 		{"update no where", "UPDATE waves SET name = 'x'", "WHERE"},
 		{"top-level with", "WITH d AS (SELECT 1) DELETE FROM waves WHERE id IN (SELECT * FROM d)", "WITH"},
-		{"nested delete in where subquery", "DELETE FROM waves WHERE id IN (WITH d AS (DELETE FROM participants WHERE id = 1 RETURNING wave_id) SELECT wave_id FROM d)", ""},
+		{"nested delete in where subquery", "DELETE FROM waves WHERE id IN (WITH d AS (DELETE FROM participants WHERE id = 1 RETURNING wave_id) SELECT wave_id FROM d)", "WITH"},
 		{"select with in subquery", "UPDATE waves SET name = 'x' WHERE id IN (WITH d AS (SELECT 1) SELECT * FROM d)", "WITH"},
 		{"returning", "DELETE FROM waves WHERE id = 1 RETURNING *", "RETURNING"},
 		{"update returning", "UPDATE waves SET name = 'x' WHERE id = 1 RETURNING id", "RETURNING"},
@@ -60,6 +66,8 @@ func TestValidateExec(t *testing.T) {
 		"DELETE FROM waves WHERE id = 1",
 		"DELETE FROM waves WHERE id = 1;;",
 		"DELETE FROM ONLY waves WHERE id = 1",
+		"DELETE FROM WAVES WHERE ID = 1",
+		`DELETE FROM "waves" WHERE id = 1`,
 		"DELETE FROM waves USING participants p WHERE p.wave_id = waves.id AND p.id = 3",
 		"UPDATE waves SET name = p.name FROM participants p WHERE p.wave_id = waves.id",
 		"UPDATE public.surveys SET closed = true WHERE id IN (SELECT wave_id FROM participants)",
@@ -81,6 +89,12 @@ type fakeResult int64
 
 func (r fakeResult) LastInsertId() (int64, error) { return 0, nil }
 func (r fakeResult) RowsAffected() (int64, error) { return int64(r), nil }
+
+// errResult is a result whose row count cannot be read.
+type errResult struct{}
+
+func (errResult) LastInsertId() (int64, error) { return 0, nil }
+func (errResult) RowsAffected() (int64, error) { return 0, errors.New("no tag") }
 
 func (f *fakeTx) ExecContext(ctx context.Context, q string, args ...interface{}) (sql.Result, error) {
 	f.calls = append(f.calls, "exec:"+q)
@@ -176,5 +190,16 @@ func TestExecuteWrite(t *testing.T) {
 	}
 	if _, err := conn.ExecuteWrite(context.Background(), q, 3, false); !errors.As(err, &capErr) || capErr.Affected != 7 || capErr.Max != 3 {
 		t.Errorf("cap error %v, want *CapExceeded{7, 3}", err)
+	}
+	tx := &fakeTx{}
+	conn = &Connector{
+		begin:    func(context.Context, *sql.TxOptions) (writeTx, error) { return tx, nil },
+		prepared: func(context.Context, writeTx, string) (sql.Result, error) { return errResult{}, nil },
+	}
+	if res, err := conn.ExecuteWrite(context.Background(), q, 3, false); err == nil || !strings.Contains(err.Error(), "affected rows") || res != nil {
+		t.Errorf("RowsAffected error: result %v error %v, want an affected-rows error", res, err)
+	}
+	if strings.Contains(strings.Join(tx.calls, "|"), "commit") {
+		t.Errorf("RowsAffected error committed: %v", tx.calls)
 	}
 }

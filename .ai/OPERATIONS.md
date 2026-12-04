@@ -231,11 +231,18 @@ default 100, 1..1000) and `preview` (bool). Any op with connector `postgres` who
   the gateway error response; a commit error is "outcome not confirmed" (a lost connection may still have committed).
 - **`preview` vs `?dry_run=true`**: dry_run checks params and constraints (including `env_scope`) only; it does not
   check the SQL or connect. `preview` runs the statement and rolls back.
+- **Load check**: an exec op also needs an int `max_rows` param with `min` >= 1, `max` <= 1000 and a `default`.
+- **Identifiers**: a quoted table or schema name that is not all lower case (`"Waves"`) is refused, since the
+  allow-list match folds case.
+- **Side effects**: the cap is checked after the statement ran, so a large change holds its locks until the rollback;
+  `preview` rolls back the transaction, but non-transactional effects of triggers or functions (sequences, NOTIFY)
+  stay.
 - **Not counted or blocked**: rows changed by FK cascades, triggers, view rules or in child tables/partitions of an
   allowed parent are not in `affected` and not checked against the allow-list; user-defined functions in WHERE/SET
   are not blocked (only the denied list).
 - **Audit**: the allow record keeps `sql`, `env`, `db`, `preview`, `max_rows` in params and adds `affected` and
-  `committed` (false on any error); a refusal or cap breach is a deny record.
+  `committed` (false on any error, with the error text; a commit error means not confirmed); a refusal or cap
+  breach is a deny record.
 - **Approval**: the user's approval of the exact statement is the workspace's agent hook, not egw.
 - The op may not have a `response` block (load check), so `affected`/`committed` are always returned.
 

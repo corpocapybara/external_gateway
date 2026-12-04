@@ -55,8 +55,10 @@ func checkEnvScope(op *Operation, constraint map[string]interface{}, params map[
 // (EG0081). Every env_scope must list valid names. A postgres exec op must carry
 // one env_scope with no env starting with "prod", a required `env` param without
 // a default (CheckConstraints runs before ApplyDefaults, so a default would skip
-// the check), and no response block (shaping must not drop affected/committed).
+// the check), an int max_rows param within 1..1000 with a default, and no response
+// block (shaping must not drop affected/committed).
 func checkPostgresExec(id string, op *Operation) error {
+	isExec := op.Connector == "postgres" && OpAction(id) == "exec"
 	scopes := 0
 	for _, constraint := range op.Constraints {
 		if t, _ := constraint["type"].(string); t != "env_scope" {
@@ -67,7 +69,7 @@ func checkPostgresExec(id string, op *Operation) error {
 		if err != nil {
 			return err
 		}
-		if op.Connector == "postgres" && OpAction(id) == "exec" {
+		if isExec {
 			for _, e := range envs {
 				if strings.HasPrefix(strings.ToLower(e), "prod") {
 					return fmt.Errorf("operation %s: env_scope may not allow %q (prod envs are never writable)", id, e)
@@ -75,7 +77,7 @@ func checkPostgresExec(id string, op *Operation) error {
 			}
 		}
 	}
-	if op.Connector != "postgres" || OpAction(id) != "exec" {
+	if !isExec {
 		return nil
 	}
 	if scopes != 1 {
@@ -84,6 +86,9 @@ func checkPostgresExec(id string, op *Operation) error {
 	def, ok := op.Params["env"]
 	if !ok || !def.Required || def.Default != nil {
 		return fmt.Errorf("operation %s: a postgres exec op needs a required env param without default", id)
+	}
+	if mr, ok := op.Params["max_rows"]; !ok || mr.Type != "int" || mr.Default == nil || mr.Min < 1 || mr.Max < mr.Min || mr.Max > 1000 {
+		return fmt.Errorf("operation %s: a postgres exec op needs an int max_rows param with min >= 1, max <= 1000 and a default", id)
 	}
 	if len(op.Response.AllowFields) > 0 {
 		return fmt.Errorf("operation %s: a postgres exec op may not have a response block", id)

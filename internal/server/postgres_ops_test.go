@@ -149,7 +149,7 @@ func TestPgListTables(t *testing.T) {
 	}
 }
 
-// TestExamplePostgresTablesSchemaParam checks postgres.tables' optional schema param in the example ops.
+// TestExamplePostgresExecOp checks the example postgres.exec op: params, env_scope, no read-only constraints.
 func TestExamplePostgresExecOp(t *testing.T) {
 	reg, err := policy.NewRegistry("../../config.example/operations.yaml")
 	if err != nil {
@@ -187,6 +187,7 @@ func TestExamplePostgresExecOp(t *testing.T) {
 	}
 }
 
+// TestExamplePostgresTablesSchemaParam checks postgres.tables' optional schema param in the example ops.
 func TestExamplePostgresTablesSchemaParam(t *testing.T) {
 	reg, err := policy.NewRegistry("../../config.example/operations.globex.yaml")
 	if err != nil {

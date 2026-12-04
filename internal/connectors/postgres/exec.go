@@ -38,29 +38,17 @@ func ValidateExec(query string, allowed []string) error {
 	item := stmts.Items[0]
 	switch s := item.(type) {
 	case *pgparsernodes.DeleteStmt:
-		if s.WhereClause == nil {
-			return fmt.Errorf("DELETE needs a WHERE clause")
+		if err := checkWriteShape("DELETE", s.WhereClause, s.WithClause, s.ReturningList); err != nil {
+			return err
 		}
-		if s.WithClause != nil {
-			return fmt.Errorf("WITH is not allowed")
-		}
-		if s.ReturningList != nil && s.ReturningList.Len() > 0 {
-			return fmt.Errorf("RETURNING is not allowed")
-		}
-		if err := checkNested(s.UsingClause, s.WhereClause); err != nil {
+		if err := checkNested(s.Relation, s.UsingClause, s.WhereClause); err != nil {
 			return err
 		}
 	case *pgparsernodes.UpdateStmt:
-		if s.WhereClause == nil {
-			return fmt.Errorf("UPDATE needs a WHERE clause")
+		if err := checkWriteShape("UPDATE", s.WhereClause, s.WithClause, s.ReturningList); err != nil {
+			return err
 		}
-		if s.WithClause != nil {
-			return fmt.Errorf("WITH is not allowed")
-		}
-		if s.ReturningList != nil && s.ReturningList.Len() > 0 {
-			return fmt.Errorf("RETURNING is not allowed")
-		}
-		if err := checkNested(s.TargetList, s.FromClause, s.WhereClause); err != nil {
+		if err := checkNested(s.Relation, s.TargetList, s.FromClause, s.WhereClause); err != nil {
 			return err
 		}
 	default:
@@ -86,8 +74,26 @@ func ValidateExec(query string, allowed []string) error {
 	return nil
 }
 
+// checkWriteShape holds the rules DELETE and UPDATE share: a WHERE clause, no
+// top-level WITH and no RETURNING.
+func checkWriteShape(kind string, where pgparsernodes.Node, with *pgparsernodes.WithClause, returning *pgparsernodes.List) error {
+	if where == nil {
+		return fmt.Errorf("%s needs a WHERE clause", kind)
+	}
+	if with != nil {
+		return fmt.Errorf("WITH is not allowed")
+	}
+	if returning != nil && returning.Len() > 0 {
+		return fmt.Errorf("RETURNING is not allowed")
+	}
+	return nil
+}
+
 // checkNested refuses, anywhere below the top statement, a data-modifying
-// statement, a WITH clause (where one would hide) or WHERE CURRENT OF.
+// statement, a WITH clause (where one would hide) or WHERE CURRENT OF, and any
+// table name that is not all lower case. The parser lower-cases unquoted names,
+// so such a name was quoted ("Waves"): a different table from waves, which the
+// case-folding allow-list match would otherwise let through.
 func checkNested(parts ...interface{}) error {
 	for _, p := range parts {
 		if err := nestedWalk(reflect.ValueOf(p), 0); err != nil {
@@ -117,6 +123,10 @@ func nestedWalk(v reflect.Value, depth int) error {
 				return fmt.Errorf("WITH is not allowed")
 			case *pgparsernodes.CurrentOfExpr:
 				return fmt.Errorf("WHERE CURRENT OF is not allowed")
+			case *pgparsernodes.RangeVar:
+				if x := n.(*pgparsernodes.RangeVar); x.Relname != strings.ToLower(x.Relname) || x.Schemaname != strings.ToLower(x.Schemaname) {
+					return fmt.Errorf("quoted mixed-case table name %q is not allowed", x.Relname)
+				}
 			}
 		}
 		return nestedWalk(v.Elem(), depth+1)

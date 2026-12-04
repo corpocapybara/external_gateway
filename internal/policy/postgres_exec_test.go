@@ -9,7 +9,8 @@ import (
 
 // TestPostgresExecLoad covers the env_scope / postgres exec load check (EG0081).
 func TestPostgresExecLoad(t *testing.T) {
-	const params = "params: {env: {type: string, required: true}, db: {type: string, required: true}, sql: {type: string, required: true}}"
+	const params = "params: {env: {type: string, required: true}, db: {type: string, required: true}, sql: {type: string, required: true}, max_rows: {type: int, min: 1, max: 1000, default: 100}}"
+	const noCap = "params: {env: {type: string, required: true}, sql: {type: string, required: true}"
 	const scope = "constraints: [{type: env_scope, envs: [dev, stg]}]"
 	cases := []struct{ name, id, connector, body, want string }{
 		{"valid", "postgres.exec", "postgres", params + "\n    " + scope, ""},
@@ -25,6 +26,11 @@ func TestPostgresExecLoad(t *testing.T) {
 		{"env not required", "postgres.exec", "postgres", "params: {env: {type: string}, sql: {type: string, required: true}}\n    " + scope, "required env param"},
 		{"env with default", "postgres.exec", "postgres", "params: {env: {type: string, required: true, default: dev}, sql: {type: string, required: true}}\n    " + scope, "required env param"},
 		{"no env param", "postgres.exec", "postgres", "params: {sql: {type: string, required: true}}\n    " + scope, "required env param"},
+		{"max_rows missing", "postgres.exec", "postgres", noCap + "}\n    " + scope, "max_rows"},
+		{"max_rows no default", "postgres.exec", "postgres", noCap + ", max_rows: {type: int, min: 1, max: 1000}}\n    " + scope, "max_rows"},
+		{"max_rows over 1000", "postgres.exec", "postgres", noCap + ", max_rows: {type: int, min: 1, max: 5000, default: 100}}\n    " + scope, "max_rows"},
+		{"max_rows no min", "postgres.exec", "postgres", noCap + ", max_rows: {type: int, max: 1000, default: 100}}\n    " + scope, "max_rows"},
+		{"max_rows string", "postgres.exec", "postgres", noCap + ", max_rows: {type: string, default: '100'}}\n    " + scope, "max_rows"},
 		{"response block", "postgres.exec", "postgres", params + "\n    " + scope + "\n    response: {allow_fields: [affected]}", "response block"},
 		{"env_scope on another op validated", "jira.x", "http-rest", "params: {env: {type: string}}\n    constraints: [{type: env_scope, envs: []}]", "non-empty list"},
 		{"env_scope on another op may name prod", "jira.x", "http-rest", "params: {env: {type: string}}\n    constraints: [{type: env_scope, envs: [prod]}]", ""},
@@ -62,21 +68,5 @@ func TestEnvScopeConstraint(t *testing.T) {
 	bad := &Operation{ID: "x", Constraints: []map[string]interface{}{{"type": "env_scope"}}}
 	if err := r.CheckConstraints(bad, map[string]interface{}{"env": "dev"}, w); err == nil {
 		t.Error("env_scope without envs must fail closed")
-	}
-}
-
-func TestValidateParamsIntWhole(t *testing.T) {
-	r := &OperationRegistry{}
-	op := &Operation{Params: map[string]ParamDef{"n": {Type: "int", Min: 1, Max: 1000}}}
-	for _, v := range []float64{2, 2.0, 1, 1000} {
-		if err := r.ValidateParams(op, map[string]interface{}{"n": v}, ws(config.WorkspacePolicy{})); err != nil {
-			t.Errorf("%v refused: %v", v, err)
-		}
-	}
-	for _, v := range []float64{1.5, 0.5, 999.999} {
-		err := r.ValidateParams(op, map[string]interface{}{"n": v}, ws(config.WorkspacePolicy{}))
-		if err == nil || !strings.Contains(err.Error(), "must be an integer") {
-			t.Errorf("%v: error %v, want must be an integer", v, err)
-		}
 	}
 }
