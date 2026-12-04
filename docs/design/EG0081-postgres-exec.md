@@ -43,7 +43,7 @@ SQL check (`TestValidateExec`); execution (`TestExecuteWrite`); server behaviour
   `tableAllowed`.
 - `internal/connectors/postgres/walk.go`: `walkTables`, `funcDenied`.
 - `internal/audit/logger.go`: `Record`, `LogAllow`.
-- `internal/server/dispatch.go`: `shapeResponse`.
+- `internal/server/dispatch.go`: `connectorDispatches` (postgres entry, shape); `internal/server/server.go`: `shapeResponse`.
 - `internal/server/jira_link_precheck_test.go`: `auditRecords`.
 - `internal/server/postgres_ops_test.go`: `TestExamplePostgresTablesSchemaParam`.
 - `internal/policy/jira_key_scope_test.go`: `TestJiraScopeLoad`; `internal/policy/enforcement_test.go`:
