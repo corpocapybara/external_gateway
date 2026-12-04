@@ -159,7 +159,10 @@ change in the fenced acme store, outside this change.
 - E2e on the live acme gateway (dev only), as acceptance item 10. Prerequisites: the branch build deployed, the op
   added to the deployed ops file (gitignored) and granted to `dev-bot` in the deployed config, gateway restarted;
   the table and a known key come from a `postgres.query` look-up on a dev DB in `pg_allowed_tables` (the
-  implementer picks a row that exists; only the preview touches it).
+  implementer picks a row that exists; only the preview touches it). Calls: preview DELETE of that row (affected 1,
+  committed false, count unchanged); committed DELETE with pk -1 (affected 0, committed true); env `prod-alfa` (403
+  constraint, deny with no upstream status); recorded as test.kind=e2e with the request ids. The op is also added to
+  the acme ops source file (gitignored) before it is copied to the deploy dir.
 
 ## Not changed
 
