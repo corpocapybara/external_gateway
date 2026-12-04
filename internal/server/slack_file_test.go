@@ -65,6 +65,10 @@ type slackFileFixture struct {
 	infoFile    string
 	extraInfo   string   // raw JSON fields appended to the files.info "file" object
 	allowed     []string // ws.Policy.SlackChannels
+	maxBytes    int64    // op.SlackFileMaxBytes (0 = handler default)
+	// noContentType sends no Content-Type header at all (httptest would sniff one).
+	noContentType bool
+	extraHeader   [2]string // a raw header name/value set on the download response
 }
 
 func (f *slackFileFixture) run(t *testing.T) (map[string]interface{}, error) {
@@ -81,6 +85,12 @@ func (f *slackFileFixture) run(t *testing.T) (map[string]interface{}, error) {
 			if f.contentType != "" {
 				w.Header().Set("Content-Type", f.contentType)
 			}
+			if f.extraHeader[0] != "" {
+				w.Header()[f.extraHeader[0]] = []string{f.extraHeader[1]}
+			}
+			if f.noContentType {
+				w.Header()["Content-Type"] = nil
+			}
 			if f.fileStatus != 0 {
 				w.WriteHeader(f.fileStatus)
 			}
@@ -94,7 +104,7 @@ func (f *slackFileFixture) run(t *testing.T) (map[string]interface{}, error) {
 	ws := &config.Workspace{Sites: map[string]config.Site{"slack": {Environments: map[string]config.Environment{
 		"prod": {BaseURL: upstream.URL + "/api", Auth: config.AuthConfig{Type: "slack-session"}},
 	}}}, Policy: config.WorkspacePolicy{SlackChannels: f.allowed}}
-	op := &policy.Operation{ID: "slack.file_content", Connector: "http-rest", Site: "slack", SlackFileContent: true}
+	op := &policy.Operation{ID: "slack.file_content", Connector: "http-rest", Site: "slack", SlackFileContent: true, SlackFileMaxBytes: f.maxBytes}
 	s := &Server{logger: zerolog.Nop(), httpClient: httprest.NewConnector(), slackFilesBase: upstream.URL}
 	status, body, err := s.executeSlackFileContent(ws, op, map[string]interface{}{"file": testFileID}, "slacktest")
 	if err != nil {
@@ -118,7 +128,7 @@ func TestSlackFileContentReturnsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out["content"] != "hello\nworld" || out["ok"] != true {
+	if out["content"] != "hello\nworld" || out["ok"] != true || out["encoding"] != "text" {
 		t.Fatalf("unexpected result: %v", out)
 	}
 	if f.infoFile != testFileID || !f.gotFileAuth {
@@ -128,7 +138,6 @@ func TestSlackFileContentReturnsText(t *testing.T) {
 
 func TestSlackFileContentRefusals(t *testing.T) {
 	cases := map[string]*slackFileFixture{
-		"image mimetype":     {mimetype: "image/png", size: 10, urlPrivate: goodURL, fileBody: "x"},
 		"metadata too large": {mimetype: "text/plain", size: slackFileMaxBytes + 1, urlPrivate: goodURL, fileBody: "x"},
 		"foreign host":       {mimetype: "text/plain", size: 1, urlPrivate: func(string) string { return "https://evil.example/files-pri/T1-" + testFileID + "/x" }, fileBody: "x"},
 		"other file path":    {mimetype: "text/plain", size: 1, urlPrivate: func(b string) string { return b + "/files-pri/T1-FOTHER00000/x" }, fileBody: "x"},

@@ -144,6 +144,16 @@ $out = Join-Path $env:TEMP "jira-attachment.png"
 
 A text attachment (`encoding: text`) is written with `[IO.File]::WriteAllText($out, $r.content)` instead.
 
+## Slack file content (`slack_file_content`, EG0085)
+
+`slack_file_content: true` sends the op to `internal/server/slack_file.go`: `files.info` by the `file` id, then the
+file's `url_private` download (details: `docs/SLACK.md`). It serves the same classes as Jira attachment content:
+images (png, jpeg, gif, webp) and PDF as `encoding: base64`, text as `encoding: text`; any other type is a 403
+`rule: constraint` before download. `slack_file_max_bytes` sets the op's cap for the listed size and the body: a YAML
+integer from 1 to 10485760 (default 1 MB); a string, float, out-of-range value, or the field on an op without
+`slack_file_content`, fails loading naming the op. The `files.info` JSON keeps its own 1 MB limit. The save recipe
+above works for its replies too (`$r.content`, `$r.encoding`).
+
 ## Parameter types & features
 
 | Feature | Example | Notes |
@@ -558,5 +568,5 @@ the limit the move may still finish: check the issue in Jira before retrying.
 | slack.messages | http-rest | slack | Read channel messages (top-level only) |
 | slack.replies | http-rest | slack | Read a message's thread replies |
 | slack.file | http-rest | slack | Slack file metadata + short preview (`files.info`, by file id `F…`) |
-| slack.file_content | http-rest | slack | Text content of a Slack snippet/text file by id (fetches `url_private` on files.slack.com, text only, ≤1 MB; op flag `slack_file_content`) |
+| slack.file_content | http-rest | slack | Content of a Slack file by id (fetches `url_private` on files.slack.com): text as text, images and PDF as base64; cap `slack_file_max_bytes`, default 1 MB; op flag `slack_file_content` (EG0085) |
 | slack.send | http-rest | slack | Post a message (**write**) |

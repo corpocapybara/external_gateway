@@ -106,7 +106,7 @@ $xoxd | .\egw-admin.exe -workspace acme -name slack-xoxd -admin http://127.0.0.1
 | `slack.channels`  | GET  | `/conversations.list` | params: `types` (default `public_channel,private_channel`), `limit`, `cursor` |
 | `slack.messages`  | GET  | `/conversations.history` | params: `channel` (required), `limit`, `cursor`, `oldest`, `latest` |
 | `slack.file`      | GET  | `/files.info` | params: `file` (required, `^F[A-Z0-9]+$`); metadata + a short `preview` only |
-| `slack.file_content` | GET | `/files.info` + `url_private` | params: `file` (same pattern); returns the file's text, see below |
+| `slack.file_content` | GET | `/files.info` + `url_private` | params: `file` (same pattern); returns a text file as text, an image or PDF as base64 (`slack_file_max_bytes`, default 1 MB), see below |
 | `slack.send`      | POST | `/chat.postMessage` | params: `channel`, `text` (≤4000), `thread_ts` (optional, `^[0-9]+\.[0-9]+$`: the parent's ts, to reply in its thread; acme only so far) |
 | `slack.presence`  | GET  | `/users.getPresence` | params: `user` (required, `^[UW][A-Z0-9]+$`); returns `presence` = `active`/`away` |
 | `slack.usergroups` | GET | `/usergroups.list` | param: `include_users` (optional bool); returns `usergroups[].id/handle/name/users` |
@@ -116,7 +116,7 @@ Each shapes its response via `allow_fields` (e.g. `messages[].ts/user/text`,
 
 `slack.messages`/`slack.replies` also surface **file/image attachment metadata**
 (`messages[].files[].{id,name,title,mimetype,filetype,size,url_private,permalink}`).
-This is metadata only; to read a text file or snippet, pass its `id` to `slack.file_content`.
+This is metadata only; to read a text file, snippet, image or PDF, pass its `id` to `slack.file_content`.
 
 `slack.file` (`GET /files.info?file=F…`) returns
 `file.{id,name,title,mimetype,filetype,mode,size,permalink,preview,lines,lines_more}`.
@@ -126,14 +126,25 @@ This is metadata only; to read a text file or snippet, pass its `id` to `slack.f
 `slack.file_content` (op flag `slack_file_content: true`, handled in
 `internal/server/slack_file.go`) takes only a file id matching `^F[A-Z0-9]+$`, never a URL.
 It calls `files.info`, then downloads `url_private` with the site's session credentials
-(xoxc Bearer + xoxd cookie) and returns `{ok, file:{id,name,title,mimetype,filetype,size}, content}`.
-Guards: the `url_private` must be `https://files.slack.com/files-pri/<team>-<fileId>/<name>`
-for the requested id (other host, credentials, query or path = refused); the file's mimetype
-and the download's Content-Type must be text (`text/*` except `text/html`, plus
-`application/json`, `application/xml`, `application/yaml`); at most 1 MB (checked from the
-metadata and again while reading); redirects are not followed; a non-200 download fails.
-It takes a file id rather than a `channel`, so the `slack_channels` allow-list does not
-apply. Add `slack.file` and `slack.file_content` to the role that holds the other `slack.*`
+(xoxc Bearer + xoxd cookie) and returns
+`{ok, file:{id,name,title,mimetype,filetype,size}, encoding, content}` (EG0085).
+Served classes, by the files.info mimetype (lowercased, parameters dropped): images
+(`image/png`, `image/jpeg`, `image/gif`, `image/webp`) and PDF (`application/pdf`) come back
+with `encoding: base64` and the bytes base64-encoded in `content`; text (`text/*` except
+`text/html`, plus `application/json`, `application/xml`, `application/yaml`) with
+`encoding: text` and `content` a UTF-8 string (invalid bytes become U+FFFD).
+Guards: any other mimetype (zip, SVG, HTML, empty...) is refused with 403 `rule: constraint`
+before any download; the `url_private` must be `https://files.slack.com/files-pri/<team>-<fileId>/<name>`
+for the requested id (other host, credentials, query or path = refused); the download's
+Content-Type, when present, must be in the same class as the mimetype; the file may be at most
+the op's cap, `slack_file_max_bytes` (a YAML integer from 1 to 10485760, default 1 MB; only on
+a `slack_file_content` op, anything else fails loading): a larger listed size is a 403
+`rule: constraint` before download, a larger body fails while reading. The `files.info` JSON
+itself is limited to 1 MB whatever the cap. Redirects are not followed; a non-200 download fails.
+When the workspace sets `slack_channels`, the file must be shared in one of them
+(`files.info` channels, groups, ims or shares), else the call is refused before download.
+Save a base64 reply to a file as in `.ai/OPERATIONS.md` "Jira attachment content" (PowerShell 7,
+never print the reply). Add `slack.file` and `slack.file_content` to the role that holds the other `slack.*`
 ops (op blocks: `config.example/operations.yaml`).
 
 **`slack.send` design:** it deliberately has **no** `body_template`. The server's
