@@ -68,7 +68,6 @@ type slackFileFixture struct {
 	maxBytes    int64    // op.SlackFileMaxBytes (0 = handler default)
 	// noContentType sends no Content-Type header at all (httptest would sniff one).
 	noContentType bool
-	extraHeader   [2]string // a raw header name/value set on the download response
 }
 
 func (f *slackFileFixture) run(t *testing.T) (map[string]interface{}, error) {
@@ -84,9 +83,6 @@ func (f *slackFileFixture) run(t *testing.T) (map[string]interface{}, error) {
 			f.gotFileAuth = true
 			if f.contentType != "" {
 				w.Header().Set("Content-Type", f.contentType)
-			}
-			if f.extraHeader[0] != "" {
-				w.Header()[f.extraHeader[0]] = []string{f.extraHeader[1]}
 			}
 			if f.noContentType {
 				w.Header()["Content-Type"] = nil
