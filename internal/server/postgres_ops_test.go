@@ -149,6 +149,44 @@ func TestPgListTables(t *testing.T) {
 	}
 }
 
+// TestExamplePostgresExecOp checks the example postgres.exec op: params, env_scope, no read-only constraints.
+func TestExamplePostgresExecOp(t *testing.T) {
+	reg, err := policy.NewRegistry("../../config.example/operations.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, ok := reg.Get("postgres.exec")
+	if !ok {
+		t.Fatal("no postgres.exec")
+	}
+	if op.Connector != "postgres" || op.Site != "postgres" || !policy.IsPostgresExec(op) {
+		t.Fatalf("op = %+v, want a postgres exec op", op)
+	}
+	for _, name := range []string{"env", "db", "sql"} {
+		if d := op.Params[name]; d.Type != "string" || !d.Required || d.Default != nil {
+			t.Errorf("param %s = %+v, want required string without default", name, d)
+		}
+	}
+	if d := op.Params["max_rows"]; d.Type != "int" || d.Min != 1 || d.Max != 1000 || d.Default != 100 {
+		t.Errorf("max_rows = %+v, want int 1..1000 default 100", d)
+	}
+	if d := op.Params["preview"]; d.Type != "bool" || d.Required {
+		t.Errorf("preview = %+v, want optional bool", d)
+	}
+	var envs []interface{}
+	for _, c := range op.Constraints {
+		switch c["type"] {
+		case "env_scope":
+			envs, _ = c["envs"].([]interface{})
+		case "readonly", "max_rows", "statement_timeout":
+			t.Errorf("postgres.exec carries constraint %v", c["type"])
+		}
+	}
+	if len(envs) != 2 || envs[0] != "dev" || envs[1] != "stg" {
+		t.Errorf("env_scope envs = %v, want [dev stg]", envs)
+	}
+}
+
 // TestExamplePostgresTablesSchemaParam checks postgres.tables' optional schema param in the example ops.
 func TestExamplePostgresTablesSchemaParam(t *testing.T) {
 	reg, err := policy.NewRegistry("../../config.example/operations.globex.yaml")

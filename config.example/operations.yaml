@@ -1414,6 +1414,34 @@ operations:
     constraints:
       - type: readonly
 
+  # One DELETE or UPDATE with WHERE on dev/stg only (EG0081); see .ai/OPERATIONS.md
+  # "postgres.exec". The user approves the exact statement in the agent hook.
+  postgres.exec:
+    connector: postgres
+    site: postgres
+    params:
+      env:
+        type: string
+        required: true
+      db:
+        type: string
+        required: true
+      sql:
+        type: string
+        required: true
+      max_rows:
+        type: int
+        min: 1
+        max: 1000
+        default: 100
+      preview:
+        type: bool
+    constraints:
+      - type: env_scope
+        envs: [dev, stg]
+      - type: allowed_tables
+        tables: $workspace.pg_allowed_tables
+
   # CodiMD Operations
   codimd.notes:
     connector: form-session

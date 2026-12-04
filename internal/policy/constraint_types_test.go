@@ -43,6 +43,8 @@ func TestConstraintTypeLoadErrors(t *testing.T) {
 			all += "        projects: $workspace.jira_projects\n"
 		case "kibana_index_scope":
 			all += "        indices: $workspace.kibana_indices\n"
+		case "env_scope":
+			all += "        envs: [dev]\n"
 		}
 	}
 

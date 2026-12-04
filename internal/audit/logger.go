@@ -40,6 +40,10 @@ type Record struct {
 	UpstreamStatus int                  `json:"upstream_status,omitempty"`
 	LatencyMS   int64                  `json:"latency_ms"`
 	Error       string                 `json:"error,omitempty"`
+	// Affected and Committed are set only for postgres.exec (EG0081). Pointers,
+	// so other ops' records omit them while affected 0 / committed false show.
+	Affected  *int64 `json:"affected,omitempty"`
+	Committed *bool  `json:"committed,omitempty"`
 }
 
 var globalLogger *Logger
@@ -152,7 +156,22 @@ func (l *Logger) Log(record *Record) error {
 }
 
 func (l *Logger) LogAllow(requestID, agentID, workspace, operation string, params map[string]interface{}, latencyMS int64, upstreamStatus int) error {
-	return l.Log(&Record{
+	return l.Log(allowRecord(requestID, agentID, workspace, operation, params, latencyMS, upstreamStatus))
+}
+
+// LogAllowWrite is LogAllow for a database write op: it also records the
+// affected row count (nil when unknown), whether the change was committed and,
+// on failure, the error (a commit error means the outcome is not confirmed).
+func (l *Logger) LogAllowWrite(requestID, agentID, workspace, operation string, params map[string]interface{}, latencyMS int64, upstreamStatus int, affected *int64, committed bool, errText string) error {
+	r := allowRecord(requestID, agentID, workspace, operation, params, latencyMS, upstreamStatus)
+	r.Affected = affected
+	r.Committed = &committed
+	r.Error = errText
+	return l.Log(r)
+}
+
+func allowRecord(requestID, agentID, workspace, operation string, params map[string]interface{}, latencyMS int64, upstreamStatus int) *Record {
+	return &Record{
 		RequestID:       requestID,
 		AgentID:         agentID,
 		Workspace:       workspace,
@@ -161,7 +180,7 @@ func (l *Logger) LogAllow(requestID, agentID, workspace, operation string, param
 		Decision:        "allow",
 		UpstreamStatus:  upstreamStatus,
 		LatencyMS:       latencyMS,
-	})
+	}
 }
 
 func (l *Logger) LogDeny(requestID, agentID, workspace, operation, rule, detail string) error {
