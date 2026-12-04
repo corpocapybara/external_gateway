@@ -114,8 +114,11 @@ $xoxd | .\egw-admin.exe -workspace acme -name slack-xoxd -admin http://127.0.0.1
 Each shapes its response via `allow_fields` (e.g. `messages[].ts/user/text`,
 `response_metadata.next_cursor` for pagination).
 
-`slack.messages`/`slack.replies` also surface **file/image attachment metadata**
-(`messages[].files[].{id,name,title,mimetype,filetype,size,url_private,permalink}`).
+The example `slack.messages` (`config.example/operations.yaml`; the example has no `slack.replies`) also surfaces
+**file/image attachment metadata** (`messages[].files[].{id,name,title,mimetype,filetype,size,permalink}`, no
+`url_private`: read a file through `slack.file_content` by id) and the text of **legacy attachments** such as link
+unfurls and bot cards (`messages[].attachments[].{fallback,title,title_link,text,pretext,from_url,service_name,author_name}`;
+EG0086). A live workspace's `slack.messages`/`slack.replies` may list more, e.g. `files[].url_private`.
 This is metadata only; to read a text file, snippet, image or PDF, pass its `id` to `slack.file_content`.
 
 `slack.file` (`GET /files.info?file=F…`) returns
