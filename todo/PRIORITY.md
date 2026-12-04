@@ -15,7 +15,7 @@ none
 ## P2
 
 - EG0079 · draft · unset · S — Apply ToDo tool changes to this repo's docs
-- EG0081 · draft · unset · M — Postgres row deletion on dev/stg, user-approved exact statement
+- EG0081 · draft · server · M — postgres.exec: DELETE/UPDATE on dev/stg with row cap and preview
 
 ## P3
 
