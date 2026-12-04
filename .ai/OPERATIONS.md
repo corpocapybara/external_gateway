@@ -177,12 +177,13 @@ so an agent's retry needs no guess: `unknown parameter: fields (valid: env, jql,
 
 ## Constraints
 
-Each entry under `constraints:` needs a `type` that is exactly one of the 10 types below (list:
+Each entry under `constraints:` needs a `type` that is exactly one of the 11 types below (list:
 `constraintTypes` in `internal/policy/constraint_types.go`):
 
 | Type | Effect |
 |------|--------|
 | `jql_scope`, `jira_fields`, `jira_key_scope` | Enforced by `CheckConstraints` (sections below). |
+| `env_scope` | `envs: [dev, stg]`: the `env` param must be exactly one of the listed names, else 403 `constraint` (section below). Required on a postgres `exec` op (EG0081). |
 | `readonly` | Marker only; its check does nothing. |
 | `allowed_tables` | Marker only; the postgres connector enforces the workspace's `pg_allowed_tables`. |
 | `project_scope`, `repo_scope` | No effect. Their ops scope the param with a literal `enum`, which can drift from the workspace policy. |
@@ -198,6 +199,45 @@ code with an unknown or missing type is denied at request time (403, rule `const
 
 ### readonly
 Marks an operation as read-only. Write operations must NOT have this constraint.
+
+### env_scope
+Limits the environments an op may run in, by name (EG0081). `envs` must be a non-empty list of non-empty names, else
+the ops file fails to load. At request time the `env` param must equal one entry exactly (case-sensitive), else 403
+`constraint` before any connection. The check reads the `env` param as sent: constraints run before defaults, so a
+postgres `exec` op must declare `env` required without a default (load check). It limits by env name only: which
+host a name points at is the workspace config, which is trusted.
+
+```yaml
+constraints:
+  - type: env_scope
+    envs: [dev, stg]
+```
+
+### postgres.exec
+Runs one DELETE or UPDATE on a non-prod database (EG0081). Params: `env`, `db`, `sql` (required), `max_rows` (int,
+default 100, 1..1000) and `preview` (bool). Any op with connector `postgres` whose id ends in `.exec` is this op.
+
+- **Env limit**: an `env_scope` constraint is required at load, with no env whose lower-cased name starts with
+  `prod`; a call on another env is 403 `constraint` and never connects.
+- **Statement rules** (checked before the secret is read or a connection opened, 403 `constraint`): exactly one
+  statement; DELETE or UPDATE with a WHERE clause; no WITH (top-level or nested), RETURNING, WHERE CURRENT OF or
+  nested INSERT/UPDATE/DELETE/MERGE; no function on the postgres denied list; every table (target, USING, FROM,
+  subqueries) inside `pg_allowed_tables`. An empty `pg_allowed_tables` refuses every statement. `WHERE true` passes:
+  the row cap is the guard there.
+- **Execution**: one read-write transaction with `SET LOCAL statement_timeout = 5000`; the statement is prepared
+  (extended protocol, one command only). More rows changed than `max_rows`, with or without `preview`: rolled back,
+  403 `constraint` naming the count and the cap. `preview: true`: rolled back, returns `{"affected": N,
+  "committed": false}`. Otherwise committed, `{"affected": N, "committed": true}`. A timeout or other error returns
+  the gateway error response; a commit error is "outcome not confirmed" (a lost connection may still have committed).
+- **`preview` vs `?dry_run=true`**: dry_run checks params and constraints (including `env_scope`) only; it does not
+  check the SQL or connect. `preview` runs the statement and rolls back.
+- **Not counted or blocked**: rows changed by FK cascades, triggers, view rules or in child tables/partitions of an
+  allowed parent are not in `affected` and not checked against the allow-list; user-defined functions in WHERE/SET
+  are not blocked (only the denied list).
+- **Audit**: the allow record keeps `sql`, `env`, `db`, `preview`, `max_rows` in params and adds `affected` and
+  `committed` (false on any error); a refusal or cap breach is a deny record.
+- **Approval**: the user's approval of the exact statement is the workspace's agent hook, not egw.
+- The op may not have a `response` block (load check), so `affected`/`committed` are always returned.
 
 ### jql_scope
 For Jira JQL operations. Rewrites the `jql` param to `(<jql>) AND project in (<jira_projects>)`, so a query can never leave the workspace's `jira_projects` policy list.
@@ -563,6 +603,7 @@ the limit the move may still finish: check the issue in Jira before retrying.
 | postgres.query | postgres | postgres | Run SELECT (read-only enforced) |
 | postgres.tables | postgres | postgres | List tables |
 | postgres.schema | postgres | postgres | Get table schema |
+| postgres.exec | postgres | postgres | One DELETE/UPDATE with WHERE on dev/stg (`env_scope`), row cap `max_rows` (default 100, max 1000), `preview` rolls back (**write**; section "postgres.exec") |
 | slack.auth_test | http-rest | slack | Slack identity check |
 | slack.channels | http-rest | slack | List channels |
 | slack.messages | http-rest | slack | Read channel messages (top-level only) |
