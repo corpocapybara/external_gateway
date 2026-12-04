@@ -6,7 +6,6 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P0
 
-- EG0085 · draft · connectors · M — slack.file_content serves images and PDF
 - EG0086 · draft · connectors · S — Slack message ops show file and attachments[] fields
 
 ## P1
