@@ -77,6 +77,10 @@ func TestSlackFileMaxBytesLoad(t *testing.T) {
 		{"string", slack("    slack_file_max_bytes: x\n"), maxMsg},
 		{"quoted int", slack("    slack_file_max_bytes: '5'\n"), maxMsg},
 		{"float", slack("    slack_file_max_bytes: 1.5\n"), maxMsg},
+		{"float whole", slack("    slack_file_max_bytes: 1.0\n"), maxMsg},
+		{"negative", slack("    slack_file_max_bytes: -5\n"), maxMsg},
+		{"beyond int", slack("    slack_file_max_bytes: 99999999999999999999\n"), maxMsg},
+		{"bool", slack("    slack_file_max_bytes: true\n"), maxMsg},
 		{"plain op", head + "    slack_file_max_bytes: 5\n" + fileParam, needs},
 		{"jira op", jira, needs},
 	}
