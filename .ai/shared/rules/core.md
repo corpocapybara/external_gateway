@@ -52,7 +52,8 @@ two new findings each, because capped critics reported the first few and stopped
 **Code changes: select review lanes by task risk before committing** (user, 2026-10-26). One brief with request,
 acceptance criteria, diff, risk profile, selected lanes, and ≤ 3 key files per lane; build it with
 `C:/dev/_tools/scripts/review-board.py <repo> --base <ref> --out <scratchpad>` (unused 11-11). The canonical lanes are
-`review-correctness`, `review-scope`, `review-design` and `review-tests` (where each tool keeps them: its own file).
+`review-correctness`, `review-scope`, `review-design`, `review-tests` and `review-visual` (where each tool keeps
+them: its own file).
 - Docs-only, isolated test-only, and one-line config changes: no formal panel; author evidence plus lightweight
   verification by the primary assistant (architect).
 - Trivial, isolated production change: one relevant independent lane.
@@ -67,8 +68,12 @@ acceptance criteria, diff, risk profile, selected lanes, and ≤ 3 key files per
 - Normal behavior or multi-file change: select relevant lanes; behavior changes normally include correctness and
   tests, add scope for broad diffs/requirement risk, and add design for ownership/interface/structural risk.
 - High risk (security, persistence/schema, concurrency, public API, core algorithm, significant performance or
-  availability impact, broad architecture/blast radius): all four lanes plus an adversarial challenge; use a
-  qualified security reviewer when available.
+  availability impact, broad architecture/blast radius): the four lanes (correctness, scope, design, tests) plus an
+  adversarial challenge; use a qualified security reviewer when available.
+- **GUI or graphics change** (a GUI as todo.md "GUI work" defines it, plus rendered images, 3D scenes and
+  animations): add `review-visual` to whatever tier it gets, the small-todo tier included. It reviews screenshots,
+  renders or a recording of the change, not only the diff. The high-risk panel stays the four lanes plus adversarial;
+  a high-risk GUI change gets that panel plus visual.
 
 Reviewers work independently on first pass. High-risk work or material contested findings stay unaccepted until an
 independent verifier runs or the authorized owner accepts the residual risk. Use the adversarial challenge only for
