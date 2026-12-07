@@ -6,7 +6,7 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P0
 
-none
+- EG0092 · draft · ops-config · M — egw: read-only Google Sheets op for the cc workspace
 
 ## P1
 
