@@ -25,12 +25,52 @@ You must have **2-Step Verification** enabled on your Google account. If not ena
 
 ## Store in the gateway
 
+Store it without putting it on a command line or in shell history. The script prompts for it hidden, strips the
+spaces Google shows and POSTs it to `/admin/secrets`:
+
 ```powershell
-.\egw-admin.exe -workspace <ws> -name gmail -value "<16-char-app-password>" -admin http://127.0.0.1:<port>/admin
+$workspace = "<ws>"                                   # the workspace whose config has the gmail site
+$admin     = "http://127.0.0.1:<port>/admin"          # your workspace's port
+$adminTok  = "<admin token>"                          # /admin/* is refused when admin_token_sha256 is unset
+$headers   = @{ Authorization = "Bearer $adminTok" }
+
+# Check the admin token first.
+Invoke-RestMethod -Uri "$admin/secrets/status?workspace=$workspace&check=0" -Headers $headers | Out-Null
+
+$sec  = Read-Host -AsSecureString "Gmail App Password"
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+try {
+  $pw = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) -replace '\s', ''
+  if ($pw.Length -ne 16) { throw "expected 16 characters, got $($pw.Length)" }
+  $json = @{ workspace = $workspace; name = "gmail"; value = $pw } | ConvertTo-Json -Compress
+  Invoke-RestMethod -Method Post -Uri "$admin/secrets" -Body $json -ContentType "application/json" -Headers $headers | Out-Null
+  Write-Host "stored $workspace/gmail"
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+  Remove-Variable pw, json, sec -ErrorAction SilentlyContinue
+}
 ```
 
+`egw-admin.exe -workspace <ws> -name gmail -token <admin token> -admin http://127.0.0.1:<port>/admin` with no
+`-value` reads the password from stdin instead; it trims only the ends, so type it without the inner spaces.
+
 The `user` field in `config.<ws>.yaml` must be set to your full Gmail address
-(e.g. `yourname@gmail.com`).
+(e.g. `yourname@gmail.com`), and the `gmail` site must not carry `disabled: true`: a disabled site refuses every
+`gmail.*` operation (403 `disabled`). Grant `gmail.send` only to roles that may send mail.
+
+## Verify
+
+```powershell
+$h = @{ Authorization = "Bearer <admin token>" }
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:<port>/admin/diag" -Headers $h -ContentType "application/json" `
+  -Body '{"workspace":"<ws>","site":"gmail"}'
+```
+
+Expected, one object per environment: `{"prod":{"imap_login":"ok","secret_resolved":true,"smtp_login":"ok"}}`.
+Gmail uses basic auth, so there are no OAuth refresh fields. `imap_error` / `smtp_error` carry the server's text
+(never the password); an `imap_login` failure usually means a wrong or revoked App Password (see Known issues).
+Diag ignores `disabled: true`, so a passing diag does not prove the site is enabled: call `gmail.list_mailboxes`
+with an agent token for that.
 
 ## Known issues
 
@@ -38,6 +78,10 @@ The `user` field in `config.<ws>.yaml` must be set to your full Gmail address
   revoke the app. Generate a new one if IMAP login fails.
 - Gmail IMAP must be enabled: https://mail.google.com → Settings → Forwarding and
   POP/IMAP → **Enable IMAP**.
+- `gmail.search` `criteria` is not IMAP search syntax: it is a case-insensitive substring matched against the
+  subject, From and Sender of the mailbox's newest 50 messages (`internal/connectors/email`, `searchEntry`).
+  `ALL` or `UNSEEN` therefore match nothing unless a subject or address contains that text; leave it empty for
+  the newest 50.
 
 ## Email policy (whitelist/blacklist)
 
