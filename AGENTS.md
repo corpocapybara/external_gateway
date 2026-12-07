@@ -41,6 +41,16 @@ Invoke-RestMethod -Uri "http://127.0.0.1:<port>/v1/workspaces/acme/op/<op-id>" `
   -Method Post -Body $body -ContentType "application/json" -Headers $headers
 ```
 
+## Running the tests
+
+The one test entrypoint, run from the repo root:
+
+```powershell
+go run ./cmd/tools/gotest2junit ./...
+```
+
+It runs `go test -json` with the arguments given (flags before the package pattern, e.g. `-run TestX -short ./internal/server/...`), prints what plain `go test` would and exits with its status, and writes the run to `.test-results/junit.xml` (git-ignored) for the CentrumDowodzenia hub. Plain `go test` writes no report. Subsets and speed tiers: `.ai/DEVELOPMENT.md` "Running tests"; mapping rules: `cmd/tools/gotest2junit/README.md`.
+
 ## Setting secrets
 
 ```powershell
