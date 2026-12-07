@@ -1,0 +1,59 @@
+{"Time":"2026-12-07T16:18:11.3459912+01:00","Action":"start","Package":"fixture/mixed"}
+{"Time":"2026-12-07T16:18:12.1088902+01:00","Action":"run","Package":"fixture/mixed","Test":"TestPass"}
+{"Time":"2026-12-07T16:18:12.1094269+01:00","Action":"output","Package":"fixture/mixed","Test":"TestPass","Output":"=== RUN   TestPass\n"}
+{"Time":"2026-12-07T16:18:12.1094269+01:00","Action":"output","Package":"fixture/mixed","Test":"TestPass","Output":"    mixed_test.go:5: fine\n"}
+{"Time":"2026-12-07T16:18:12.1094269+01:00","Action":"output","Package":"fixture/mixed","Test":"TestPass","Output":"--- PASS: TestPass (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"pass","Package":"fixture/mixed","Test":"TestPass","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestFail"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestFail","Output":"=== RUN   TestFail\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestFail","Output":"    mixed_test.go:7: boom \u003c\u0026\u003e \u0001\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestFail","Output":"--- FAIL: TestFail (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"fail","Package":"fixture/mixed","Test":"TestFail","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestSkip"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestSkip","Output":"=== RUN   TestSkip\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestSkip","Output":"    mixed_test.go:9: not today\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestSkip","Output":"--- SKIP: TestSkip (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"skip","Package":"fixture/mixed","Test":"TestSkip","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestParallelMix"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix","Output":"=== RUN   TestParallelMix\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestParallelMix/ok"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/ok","Output":"=== RUN   TestParallelMix/ok\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/ok","Output":"=== PAUSE TestParallelMix/ok\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"pause","Package":"fixture/mixed","Test":"TestParallelMix/ok"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestParallelMix/bad"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/bad","Output":"=== RUN   TestParallelMix/bad\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/bad","Output":"=== PAUSE TestParallelMix/bad\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"pause","Package":"fixture/mixed","Test":"TestParallelMix/bad"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"cont","Package":"fixture/mixed","Test":"TestParallelMix/ok"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/ok","Output":"=== CONT  TestParallelMix/ok\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/ok","Output":"    mixed_test.go:12: ok out\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/ok","Output":"--- PASS: TestParallelMix/ok (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"pass","Package":"fixture/mixed","Test":"TestParallelMix/ok","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"cont","Package":"fixture/mixed","Test":"TestParallelMix/bad"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/bad","Output":"=== CONT  TestParallelMix/bad\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/bad","Output":"    mixed_test.go:13: bad out\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix/bad","Output":"--- FAIL: TestParallelMix/bad (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"fail","Package":"fixture/mixed","Test":"TestParallelMix/bad","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParallelMix","Output":"--- FAIL: TestParallelMix (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"fail","Package":"fixture/mixed","Test":"TestParallelMix","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestParentFailsAfter"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParentFailsAfter","Output":"=== RUN   TestParentFailsAfter\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestParentFailsAfter/child"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParentFailsAfter/child","Output":"=== RUN   TestParentFailsAfter/child\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParentFailsAfter/child","Output":"--- PASS: TestParentFailsAfter/child (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"pass","Package":"fixture/mixed","Test":"TestParentFailsAfter/child","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParentFailsAfter","Output":"    mixed_test.go:18: parent body failed\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestParentFailsAfter","Output":"--- FAIL: TestParentFailsAfter (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"fail","Package":"fixture/mixed","Test":"TestParentFailsAfter","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestSkippedParent"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestSkippedParent","Output":"=== RUN   TestSkippedParent\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"run","Package":"fixture/mixed","Test":"TestSkippedParent/child"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestSkippedParent/child","Output":"=== RUN   TestSkippedParent/child\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestSkippedParent/child","Output":"--- PASS: TestSkippedParent/child (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"pass","Package":"fixture/mixed","Test":"TestSkippedParent/child","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestSkippedParent","Output":"    mixed_test.go:23: skip after child\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Test":"TestSkippedParent","Output":"--- SKIP: TestSkippedParent (0.00s)\n"}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"skip","Package":"fixture/mixed","Test":"TestSkippedParent","Elapsed":0}
+{"Time":"2026-12-07T16:18:12.1105046+01:00","Action":"output","Package":"fixture/mixed","Output":"FAIL\n"}
+{"Time":"2026-12-07T16:18:12.1118139+01:00","Action":"output","Package":"fixture/mixed","Output":"FAIL\tfixture/mixed\t0.765s\n"}
+{"Time":"2026-12-07T16:18:12.1118139+01:00","Action":"fail","Package":"fixture/mixed","Elapsed":0.766}

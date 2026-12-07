@@ -1,0 +1,40 @@
+{"Time":"2026-12-07T16:18:40.7136589+01:00","Action":"start","Package":"fixture/green"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"run","Package":"fixture/green","Test":"TestOne"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestOne","Output":"=== RUN   TestOne\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestOne","Output":"--- PASS: TestOne (0.00s)\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pass","Package":"fixture/green","Test":"TestOne","Elapsed":0}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"run","Package":"fixture/green","Test":"TestTable"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable","Output":"=== RUN   TestTable\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"run","Package":"fixture/green","Test":"TestTable/a"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/a","Output":"=== RUN   TestTable/a\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/a","Output":"=== PAUSE TestTable/a\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pause","Package":"fixture/green","Test":"TestTable/a"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"run","Package":"fixture/green","Test":"TestTable/b"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/b","Output":"=== RUN   TestTable/b\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/b","Output":"=== PAUSE TestTable/b\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pause","Package":"fixture/green","Test":"TestTable/b"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"run","Package":"fixture/green","Test":"TestTable/c"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/c","Output":"=== RUN   TestTable/c\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/c","Output":"=== PAUSE TestTable/c\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pause","Package":"fixture/green","Test":"TestTable/c"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"cont","Package":"fixture/green","Test":"TestTable/a"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/a","Output":"=== CONT  TestTable/a\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/a","Output":"--- PASS: TestTable/a (0.00s)\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pass","Package":"fixture/green","Test":"TestTable/a","Elapsed":0}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"cont","Package":"fixture/green","Test":"TestTable/b"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/b","Output":"=== CONT  TestTable/b\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/b","Output":"--- PASS: TestTable/b (0.00s)\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pass","Package":"fixture/green","Test":"TestTable/b","Elapsed":0}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"cont","Package":"fixture/green","Test":"TestTable/c"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/c","Output":"=== CONT  TestTable/c\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable/c","Output":"--- PASS: TestTable/c (0.00s)\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pass","Package":"fixture/green","Test":"TestTable/c","Elapsed":0}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestTable","Output":"--- PASS: TestTable (0.00s)\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pass","Package":"fixture/green","Test":"TestTable","Elapsed":0}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"run","Package":"fixture/green","Test":"TestSlow"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestSlow","Output":"=== RUN   TestSlow\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Test":"TestSlow","Output":"--- PASS: TestSlow (0.00s)\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pass","Package":"fixture/green","Test":"TestSlow","Elapsed":0}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Output":"PASS\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"output","Package":"fixture/green","Output":"ok  \tfixture/green\t(cached)\n"}
+{"Time":"2026-12-07T16:18:40.7142078+01:00","Action":"pass","Package":"fixture/green","Elapsed":0.001}

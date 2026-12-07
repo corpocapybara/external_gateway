@@ -1,0 +1,42 @@
+{"Time":"2026-12-07T16:18:21.8365582+01:00","Action":"start","Package":"fixture/hangs"}
+{"Time":"2026-12-07T16:18:22.615055+01:00","Action":"run","Package":"fixture/hangs","Test":"TestQuick"}
+{"Time":"2026-12-07T16:18:22.615055+01:00","Action":"output","Package":"fixture/hangs","Test":"TestQuick","Output":"=== RUN   TestQuick\n"}
+{"Time":"2026-12-07T16:18:22.615055+01:00","Action":"output","Package":"fixture/hangs","Test":"TestQuick","Output":"--- PASS: TestQuick (0.00s)\n"}
+{"Time":"2026-12-07T16:18:22.615055+01:00","Action":"pass","Package":"fixture/hangs","Test":"TestQuick","Elapsed":0}
+{"Time":"2026-12-07T16:18:22.615055+01:00","Action":"run","Package":"fixture/hangs","Test":"TestHangs"}
+{"Time":"2026-12-07T16:18:22.6161607+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"=== RUN   TestHangs\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"panic: test timed out after 3s\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\trunning tests:\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\t\tTestHangs (3s)\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"goroutine 34 [running]:\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"testing.(*M).startAlarm.func1()\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/testing/testing.go:2802 +0x354\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"created by time.goFunc\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/time/sleep.go:215 +0x2d\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"goroutine 1 [chan receive]:\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"testing.(*T).Run(0x1f6be01de000, {0x7ff6dbe4bf5f?, 0x7ff6dbdb096e?}, 0x7ff6dbe5a690)\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/testing/testing.go:2109 +0x4c7\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"testing.runTests.func1(0x1f6be01de000)\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/testing/testing.go:2585 +0x3e\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"testing.tRunner(0x1f6be01de000, 0x1f6be015dc58)\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/testing/testing.go:2036 +0xc3\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"testing.runTests({0x7ff6dbe4b841, 0x7}, {0x7ff6dbe4d2f3, 0xd}, 0x1f6be01940a8, {0x7ff6dbf99100, 0x2, 0x2}, {0xc2bdd17064a072b4, 0xb2d8c9dd, ...})\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/testing/testing.go:2583 +0x4f0\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"testing.(*M).Run(0x1f6be0190140)\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/testing/testing.go:2443 +0x6ac\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"main.main()\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\t_testmain.go:48 +0x9b\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"goroutine 21 [sleep]:\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"time.Sleep(0xdf8475800)\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/runtime/time.go:363 +0x167\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"fixture/hangs.TestHangs(0x1f6be01de400?)\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/dev/apps/external_gateway/.worktrees/EG0088/cmd/tools/gotest2junit/testdata/fixture/hangs/hangs_test.go:10 +0x1d\n"}
+{"Time":"2026-12-07T16:18:25.6180864+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"testing.tRunner(0x1f6be01de400, 0x7ff6dbe5a690)\n"}
+{"Time":"2026-12-07T16:18:25.6187553+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/testing/testing.go:2036 +0xc3\n"}
+{"Time":"2026-12-07T16:18:25.6187553+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-12-07T16:18:25.6187553+01:00","Action":"output","Package":"fixture/hangs","Test":"TestHangs","Output":"\tC:/Program Files/Go/src/testing/testing.go:2101 +0x4a9\n"}
+{"Time":"2026-12-07T16:18:25.6236586+01:00","Action":"output","Package":"fixture/hangs","Output":"FAIL\tfixture/hangs\t3.787s\n"}
+{"Time":"2026-12-07T16:18:25.6236586+01:00","Action":"fail","Package":"fixture/hangs","Elapsed":3.787}
