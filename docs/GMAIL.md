@@ -78,6 +78,10 @@ with an agent token for that.
   revoke the app. Generate a new one if IMAP login fails.
 - Gmail IMAP must be enabled: https://mail.google.com → Settings → Forwarding and
   POP/IMAP → **Enable IMAP**.
+- `gmail.search` `criteria` is not IMAP search syntax: it is a case-insensitive substring matched against the
+  subject, From and Sender of the mailbox's newest 50 messages (`internal/connectors/email`, `searchEntry`).
+  `ALL` or `UNSEEN` therefore match nothing unless a subject or address contains that text; leave it empty for
+  the newest 50.
 
 ## Email policy (whitelist/blacklist)
 
