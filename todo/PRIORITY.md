@@ -14,7 +14,7 @@ none
 
 ## P2
 
-- EG0088 · draft · cli-tools · S — egw: one test entrypoint that writes a report the CentrumDowodzenia hub can read
+- EG0088 · refined · cli-tools · S — egw: one test entrypoint that writes a report the CentrumDowodzenia hub can read
 
 ## P3
 
