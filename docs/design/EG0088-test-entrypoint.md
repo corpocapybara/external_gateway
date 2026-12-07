@@ -6,7 +6,7 @@ Workspace names are placeholders (EG0038): `acme` maps to the real workspace in 
 
 - Report format junit at `.test-results/junit.xml`; the hub's `report_file` reads junit/trx only today (D1).
 - Entrypoint: `go run ./cmd/tools/gotest2junit <go test args>`, a stdlib-only Go tool here that runs `go test -json <args>` and converts the stream; AGENTS.md names `go run ./cmd/tools/gotest2junit ./...` (D2).
-- Args pass through verbatim, no flags of its own; exit status is go test's (`go run` shows any non-zero as 1; go test uses 0/1 here); a failed report write exits non-zero (D3).
+- Args pass through verbatim, no flags of its own; exit status is go test's (`go run` shows any non-zero as 1; go test uses 1 for failures, 2 for usage errors); a failed report write exits non-zero (D3).
 - Report at `<go.mod dir>/.test-results/junit.xml`, `/.test-results/` git-ignored; temp file then rename with retries, direct write as fallback; overwritten every run (D4).
 - Events read with `bufio.Reader` (no line limit); one `testcase` per leaf test instance; a parent instance appears only when it failed and none of its subtests did; started tests with no end event (panic, timeout, TestMain exit) become failed testcases (D5).
 - A failed package with no failed testcase gets one synthetic failed testcase `[build failed]` / `[package failed]` (D6).
