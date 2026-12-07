@@ -6,7 +6,7 @@ to `.test-results/junit.xml` at the module root, where the CentrumDowodzenia hub
 `report_file`). Standard library only: it builds and runs offline.
 
 ```powershell
-go run ./cmd/tools/gotest2junit ./...                                  # full run
+go run ./cmd/tools/gotest2junit ./...                                   # full run
 go run ./cmd/tools/gotest2junit -run TestX -short ./internal/server/... # a subset
 ```
 
@@ -17,16 +17,20 @@ tests and build failures and 2 for a usage error such as a bad flag value.
 ## What lands in the report
 
 - One `testsuite` per package, one `testcase` per leaf test (`classname` = package, `name` = full test path such
-  as `TestX/sub`). A parent test with subtests is left out, unless it failed and none of its subtests did.
-- `-count=N` gives one testcase per run. A warm-cache run replays the same tests, so it gives the same testcases.
+  as `TestX/sub`). A parent test with subtests is left out, unless it failed and none of its subtests did, or it
+  failed with output of its own (a `t.Error` in its body).
+- `-count=N` gives one testcase per run (N testcases of one name, each counted by the hub). A warm-cache run replays the same tests, so it gives the same testcases.
 - A test that started but never ended (a timeout, a panic that kills the binary, `os.Exit` in TestMain) is failed.
 - A failed package with no failed test gets one failed testcase `[build failed]` (with the build output) or
   `[package failed]` (with the package output); a run where go test failed without any failed test (a bad flag, no
   such package) gets `[go test failed]` with go test's stderr.
-- Failed and skipped testcases carry their output (the framing `=== RUN` lines dropped), cut to its last 64 KiB and
-  less when there are many, so the file stays far under the hub's 16 MiB limit; passed tests carry none.
-- The file is written to `junit.xml.tmp` and renamed over `junit.xml` (retried while the hub has it open, then
-  written in place), so the hub never reads a half-written report.
+- Failed and skipped testcases carry their output (the framing `=== RUN` lines dropped), cut to its last 64 KiB, less when
+  there are many (8 MiB of raw text in all), and halved again until the escaped file is at most 12 MiB, under the
+  hub's 16 MiB limit; passed tests carry none.
+- The file is written to a unique `junit.xml.*.tmp` and renamed over `junit.xml` (retried while the hub has it
+  open, then written in place), so the hub never reads a half-written report.
+- When no report can be written (no `go.mod` found, a write error) or the run is killed, the previous report stays;
+  the non-zero exit says so. Turning `-json` off (`-json=false`) leaves nothing to convert and gives an empty report.
 
 ## Tests
 

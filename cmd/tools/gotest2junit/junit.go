@@ -11,12 +11,13 @@ import (
 	"unicode/utf8"
 )
 
-// textBudget is the total output text a report may carry; each testcase's
-// share is capped between minCaseText and caseCap (D7). The hub skips a
-// report over 16 MiB.
+// textBudget is the raw output text a report starts from: each testcase's
+// share, at most caseCap. XML escaping can grow text up to 5x (a newline is
+// written as &#xA;), so renderJUnit then halves the share until the file is
+// at most maxReport; the hub skips a report over 16 MiB (D7).
 const (
-	textBudget  = 8 << 20
-	minCaseText = 1 << 10
+	textBudget = 8 << 20
+	maxReport  = 12 << 20
 )
 
 type xmlSuites struct {
@@ -65,16 +66,27 @@ func caseTextCap(cases []testcase) int {
 	if per > caseCap {
 		per = caseCap
 	}
-	if per < minCaseText {
-		per = minCaseText
-	}
 	return per
 }
 
-// renderJUnit builds the report document. Package order follows first
-// appearance in cases.
+// renderJUnit builds the report document, shrinking each testcase's text
+// until the file fits maxReport (with no text left, names alone remain).
 func renderJUnit(cases []testcase) []byte {
 	limit := caseTextCap(cases)
+	for {
+		doc := renderWithLimit(cases, limit)
+		if len(doc) <= maxReport || limit == 0 {
+			return doc
+		}
+		if limit /= 2; limit < 256 {
+			limit = 0
+		}
+	}
+}
+
+// renderWithLimit renders cases keeping the last limit bytes of each text.
+// Package order follows first appearance in cases.
+func renderWithLimit(cases []testcase, limit int) []byte {
 	doc := xmlSuites{}
 	index := map[string]int{}
 	pkgTime := map[string]float64{}
@@ -151,19 +163,12 @@ func xmlSafe(s string) string {
 }
 
 func xmlRune(r rune) bool {
-	switch {
-	case r == '\t' || r == '\n' || r == '\r':
+	if r == '\t' || r == '\n' || r == '\r' {
 		return true
-	case r < 0x20:
-		return false
-	case r >= 0xD800 && r <= 0xDFFF:
-		return false
-	case r == 0xFFFE || r == 0xFFFF:
-		return false
-	case r == utf8.RuneError:
-		return true // a real U+FFFD in valid input; invalid bytes are filtered by the caller
 	}
-	return r <= 0x10FFFF
+	// Surrogates never come out of utf8 decoding; U+FFFD from invalid bytes is
+	// filtered by the caller, a real one is kept.
+	return r >= 0x20 && r != 0xFFFE && r != 0xFFFF
 }
 
 // renameTries and renameWait bound the retries when a reader holds the
@@ -179,11 +184,21 @@ func writeReport(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	// A unique temp name, so two runs in one module never rename each
+	// other's half-written file.
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	var err error
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
 	for i := 0; i < renameTries; i++ {
 		if err = os.Rename(tmp, path); err == nil {
 			return nil
