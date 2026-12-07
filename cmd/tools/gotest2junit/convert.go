@@ -153,7 +153,9 @@ func (c *converter) handle(ev event) {
 		switch ev.Action {
 		case "output":
 			p.output = appendTail(p.output, ev.Output)
-			c.print(ev.Output)
+			if c.verbose || ev.Output != "PASS\n" { // plain go test shows only "ok pkg"
+				c.print(ev.Output)
+			}
 		case statusPass, statusFail, statusSkip:
 			c.endPackage(ev.Package, ev.Action, ev.Elapsed, ev.FailedBuild)
 		}

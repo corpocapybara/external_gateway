@@ -190,7 +190,8 @@ func TestRun_PassesArgsAndExitStatus(t *testing.T) {
 	if got := names(short.cases); len(got) != 1 || got[0] != "fixture/green TestSlow skip" {
 		t.Errorf("-short gave %v", got)
 	}
-	if !strings.Contains(green.stdout, "ok  \tfixture/green") || !strings.Contains(green.stdout, "gotest2junit: 5 tests") {
+	if !strings.Contains(green.stdout, "ok  \tfixture/green") || !strings.Contains(green.stdout, "gotest2junit: 5 tests") ||
+		strings.Contains(green.stdout, "PASS\n") {
 		t.Errorf("console:\n%s", green.stdout)
 	}
 }
