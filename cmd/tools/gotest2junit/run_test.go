@@ -174,7 +174,7 @@ func TestRun_PassesArgsAndExitStatus(t *testing.T) {
 		t.Fatalf("green: exit %d, %+v\n%s", green.code, green.hub, green.stderr)
 	}
 	mixed := runTool(t, dir, "-count=1", "./mixed/...")
-	if mixed.code == 0 || mixed.hub.Failed == 0 {
+	if mixed.code != 1 || mixed.hub.Failed == 0 {
 		t.Errorf("mixed: exit %d, %+v", mixed.code, mixed.hub)
 	}
 	for _, c := range mixed.cases {
@@ -211,8 +211,8 @@ func TestRun_FullRunWritesReport(t *testing.T) {
 			t.Errorf("missing subtest %s", want)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".test-results", "junit.xml.tmp")); !os.IsNotExist(err) {
-		t.Error("temp file left behind")
+	if left, _ := filepath.Glob(filepath.Join(dir, ".test-results", "*.tmp")); len(left) != 0 {
+		t.Errorf("temp files left behind: %v", left)
 	}
 }
 
@@ -247,6 +247,13 @@ func TestRun_WarmCacheSameCount(t *testing.T) {
 	if a != b || len(first.cases) != 5 {
 		t.Errorf("first:\n%s\nsecond:\n%s", a, b)
 	}
+	seen := map[string]bool{}
+	for _, n := range names(second.cases) {
+		if seen[n] {
+			t.Errorf("duplicate testcase %s", n)
+		}
+		seen[n] = true
+	}
 }
 
 func TestRun_BuildFailureWritesValidReport(t *testing.T) {
@@ -261,8 +268,8 @@ func TestRun_BuildFailureWritesValidReport(t *testing.T) {
 	if len(got) != 6 || !strings.Contains(joined, "fixture/broken [build failed] fail") || !strings.Contains(joined, "fixture/green TestOne pass") {
 		t.Errorf("cases: %v", got)
 	}
-	if !bytes.HasPrefix(r.report, []byte("<?xml")) {
-		t.Error("report has garbage before the declaration")
+	if !bytes.HasPrefix(r.report, []byte("<?xml")) || !bytes.Contains(r.report, []byte("<testsuites ")) {
+		t.Error("report has garbage before the declaration or no testsuites root")
 	}
 }
 

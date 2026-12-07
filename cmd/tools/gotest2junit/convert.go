@@ -164,10 +164,13 @@ func (c *converter) handle(ev event) {
 	switch ev.Action {
 	case "run":
 		inst := &instance{pkg: ev.Package, name: ev.Test}
-		if i := strings.LastIndex(ev.Test, "/"); i > 0 {
+		// The parent is the nearest open prefix: a subtest named "a/b" makes
+		// TestX/a/b with no TestX/a.
+		for i := strings.LastIndex(ev.Test, "/"); i > 0; i = strings.LastIndex(ev.Test[:i], "/") {
 			if parent := p.open[ev.Test[:i]]; parent != nil {
 				inst.parent = parent
 				parent.hasSubtests = true
+				break
 			}
 		}
 		p.open[ev.Test] = inst
@@ -240,7 +243,7 @@ func (c *converter) endPackage(name, status string, elapsed float64, failedBuild
 
 	failed := false
 	for _, f := range p.results {
-		if f.inst.hasSubtests && !(f.tc.Status == statusFail && !f.inst.subtestFailed) {
+		if f.inst.hasSubtests && !keepParent(f) {
 			continue
 		}
 		if f.tc.Status == statusFail {
@@ -274,6 +277,24 @@ func (c *converter) finish() []testcase {
 		}
 	}
 	return c.cases
+}
+
+// keepParent decides whether a test with subtests is a testcase: only when
+// it failed and either no subtest failed or it failed with output of its own
+// (a t.Error in its body), so that failure is not lost (D5).
+func keepParent(f *finished) bool {
+	if f.tc.Status != statusFail {
+		return false
+	}
+	if !f.inst.subtestFailed {
+		return true
+	}
+	for _, line := range strings.Split(string(f.tc.Output), "\n") {
+		if line != "" && !strings.HasPrefix(line, "--- ") && line+"\n" != notFinished {
+			return true
+		}
+	}
+	return false
 }
 
 // framing reports whether a test output line is one of the -v framing lines

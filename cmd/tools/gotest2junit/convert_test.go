@@ -209,6 +209,49 @@ func TestConvert_UnfinishedWithoutPackageEnd(t *testing.T) {
 	wantStatuses(t, cases, map[string]string{"p TestA": statusPass, "p TestB/sub": statusFail})
 }
 
+// convertString runs the converter over inline events.
+func convertString(t *testing.T, in string) []testcase {
+	t.Helper()
+	c := newConverter(nil, nil, false)
+	if err := c.read(strings.NewReader(in)); err != nil {
+		t.Fatal(err)
+	}
+	return c.finish()
+}
+
+// TestConvert_SlashInSubtestName: t.Run("a/b") gives TestX/a/b with no
+// TestX/a; TestX is still its parent and no leaf.
+func TestConvert_SlashInSubtestName(t *testing.T) {
+	cases := convertString(t, `{"Action":"run","Package":"p","Test":"TestX"}
+{"Action":"run","Package":"p","Test":"TestX/a/b"}
+{"Action":"pass","Package":"p","Test":"TestX/a/b"}
+{"Action":"pass","Package":"p","Test":"TestX"}
+{"Action":"pass","Package":"p"}
+`)
+	wantStatuses(t, cases, map[string]string{"p TestX/a/b": statusPass})
+}
+
+// TestConvert_ParentOwnFailureKept: a parent failing in its own body while a
+// subtest failed too keeps its testcase; one failing only through its
+// subtest does not.
+func TestConvert_ParentOwnFailureKept(t *testing.T) {
+	ev := func(test, action, out string) string {
+		if out != "" {
+			return `{"Action":"output","Package":"p","Test":"` + test + `","Output":"` + out + `\n"}` + "\n"
+		}
+		return `{"Action":"` + action + `","Package":"p","Test":"` + test + `"}` + "\n"
+	}
+	in := ev("TestOwn", "run", "") + ev("TestOwn/s", "run", "") + ev("TestOwn/s", "fail", "") +
+		ev("TestOwn", "", "    x_test.go:9: own failure") + ev("TestOwn", "", "--- FAIL: TestOwn (0.00s)") + ev("TestOwn", "fail", "") +
+		ev("TestVia", "run", "") + ev("TestVia/s", "run", "") + ev("TestVia/s", "fail", "") +
+		ev("TestVia", "", "--- FAIL: TestVia (0.00s)") + ev("TestVia", "fail", "") +
+		`{"Action":"fail","Package":"p"}` + "\n"
+	cases := convertString(t, in)
+	wantStatuses(t, cases, map[string]string{
+		"p TestOwn/s": statusFail, "p TestOwn": statusFail, "p TestVia/s": statusFail,
+	})
+}
+
 func TestReader_LongLineAndNonJSON(t *testing.T) {
 	big := strings.Repeat("x", 1<<20)
 	in := "not json at all\n" +
@@ -260,6 +303,15 @@ func TestTextBudgetManyFailures(t *testing.T) {
 	doc := checkReport(t, cases, 5000, 5000, 0)
 	if len(doc) >= 16<<20 {
 		t.Errorf("report is %d bytes, over the hub's 16 MiB", len(doc))
+	}
+	// Escaping grows text: newlines and tabs are written as &#xA; and &#x9;.
+	nl := bytes.Repeat([]byte("\n\t"), caseCap/2)
+	for i := range cases[:200] {
+		cases[i].Output = nl
+	}
+	doc = checkReport(t, cases[:200], 200, 200, 0)
+	if len(doc) > maxReport {
+		t.Errorf("newline-heavy report is %d bytes, over %d", len(doc), maxReport)
 	}
 	// A few failures keep the full 64 KiB each.
 	if got := caseTextCap(cases[:3]); got != caseCap {
@@ -323,8 +375,8 @@ func TestWriteReport_RenameWhileOpen(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "new" {
 		t.Errorf("report = %q", got)
 	}
-	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
-		t.Errorf("temp file left: %v", err)
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*.tmp")); len(left) != 0 {
+		t.Errorf("temp files left: %v", left)
 	}
 }
 
