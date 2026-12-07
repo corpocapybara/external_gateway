@@ -353,6 +353,81 @@ func TestReadMessageNotFound(t *testing.T) {
 	}
 }
 
+// TestReadMessagePeeks: reads must not mark mail as read, so the body is
+// fetched with BODY.PEEK[] (the memory backend never sets \Seen itself).
+func TestReadMessagePeeks(t *testing.T) {
+	srv := emailtest.StartIMAP(t, emailtest.IMAPOptions{TLS: testTLS.Server, ValidToken: "tok"})
+	seedInbox(t, srv.Backend)
+	if _, err := NewConnector().ReadMessage(imapCfg(srv.Port, AuthOAuth2, "tok"), "INBOX", 2); err != nil {
+		t.Fatalf("ReadMessage(2): %v", err)
+	}
+	calls := srv.FetchItems()
+	if len(calls) != 1 {
+		t.Fatalf("got %d fetches, want 1: %v", len(calls), calls)
+	}
+	var peek bool
+	for _, it := range calls[0] {
+		if strings.HasPrefix(string(it), "BODY[") {
+			t.Fatalf("fetch item %q would set \\Seen; want BODY.PEEK[]", it)
+		}
+		peek = peek || strings.HasPrefix(string(it), "BODY.PEEK[")
+	}
+	if !peek {
+		t.Fatalf("no BODY.PEEK[] in fetch items %v", calls[0])
+	}
+}
+
+// TestSearchDatesRange: a date range lists the messages received in it, also
+// ones older than the newest-50 window, and nothing else.
+func TestSearchDatesRange(t *testing.T) {
+	srv := emailtest.StartIMAP(t, emailtest.IMAPOptions{TLS: testTLS.Server, ValidToken: "tok"})
+	user, err := srv.Backend.Login(nil, emailtest.MemUser, emailtest.MemPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mb, _ := user.GetMailbox("INBOX")
+	inbox := mb.(*memory.Mailbox)
+	inbox.Messages = nil
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 12, 0, 0, 0, time.UTC) }
+	add := func(subj string, at time.Time) {
+		body := "From: a@example.com\r\nTo: me@example.com\r\nSubject: " + subj + "\r\n\r\nx\r\n"
+		if err := inbox.CreateMessage(nil, at, strings.NewReader(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("october", time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC))
+	add("nov-6", day(6))
+	add("nov-16", day(16))
+	for i := 0; i < 60; i++ { // push the November mail out of the newest-50 window
+		add("december", time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC))
+	}
+	c, cfg := NewConnector(), imapCfg(srv.Port, AuthOAuth2, "tok")
+
+	plain, err := c.Search(cfg, "INBOX", "nov-")
+	if err != nil || len(plain) != 0 {
+		t.Fatalf("plain search sees only the newest 50: got %v, %v; want none", plain, err)
+	}
+	msgs, err := c.SearchDates(cfg, "INBOX", "", day(1), day(30))
+	if err != nil {
+		t.Fatalf("SearchDates: %v", err)
+	}
+	var got []string
+	for _, m := range msgs {
+		got = append(got, m["subject"].(string))
+	}
+	if strings.Join(got, ",") != "nov-6,nov-16" {
+		t.Fatalf("SearchDates(Nov) subjects = %v, want [nov-6 nov-16]", got)
+	}
+	msgs, err = c.SearchDates(cfg, "INBOX", "16", day(1), day(30))
+	if err != nil || len(msgs) != 1 || msgs[0]["subject"] != "nov-16" {
+		t.Fatalf("SearchDates with criteria = %v, %v; want only nov-16", msgs, err)
+	}
+	msgs, err = c.SearchDates(cfg, "INBOX", "", day(20), day(25))
+	if err != nil || len(msgs) != 0 {
+		t.Fatalf("empty range = %v, %v; want none", msgs, err)
+	}
+}
+
 func TestReadMessageFetchError(t *testing.T) {
 	srv := emailtest.StartIMAP(t, emailtest.IMAPOptions{TLS: testTLS.Server, ValidToken: "tok", FailFetch: true})
 	seedInbox(t, srv.Backend)
