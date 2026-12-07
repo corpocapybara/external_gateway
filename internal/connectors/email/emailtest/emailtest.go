@@ -111,8 +111,9 @@ type IMAPServer struct {
 
 	mu        sync.Mutex
 	irs       [][]byte
-	nextCalls int
-	logins    [][2]string
+	nextCalls  int
+	logins     [][2]string
+	fetchItems [][]imap.FetchItem
 }
 
 // IMAPOptions configures StartIMAP.
@@ -164,31 +165,53 @@ func (b recordingBackend) Login(info *imap.ConnInfo, user, pass string) (backend
 	return b.s.wrapUser(u), err
 }
 
-// wrapUser makes the user's mailboxes fail FETCH when FailFetch is set.
-func (s *IMAPServer) wrapUser(u backend.User) backend.User {
-	if u == nil || !s.opts.FailFetch {
-		return u
-	}
-	return failFetchUser{u}
+// FetchItems returns the items of every FETCH / UID FETCH received, in order
+// (e.g. "BODY.PEEK[]"); the memory backend never sets \Seen, so tests check the
+// requested items instead.
+func (s *IMAPServer) FetchItems() [][]imap.FetchItem {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]imap.FetchItem(nil), s.fetchItems...)
 }
 
-type failFetchUser struct{ backend.User }
+// wrapUser records FETCH items, and makes the user's mailboxes fail FETCH when
+// FailFetch is set.
+func (s *IMAPServer) wrapUser(u backend.User) backend.User {
+	if u == nil {
+		return u
+	}
+	return fetchUser{u, s}
+}
 
-func (u failFetchUser) GetMailbox(name string) (backend.Mailbox, error) {
+type fetchUser struct {
+	backend.User
+	s *IMAPServer
+}
+
+func (u fetchUser) GetMailbox(name string) (backend.Mailbox, error) {
 	mb, err := u.User.GetMailbox(name)
 	if err != nil {
 		return nil, err
 	}
-	return failFetchMailbox{mb}, nil
+	return fetchMailbox{mb, u.s}, nil
 }
 
-type failFetchMailbox struct{ backend.Mailbox }
+type fetchMailbox struct {
+	backend.Mailbox
+	s *IMAPServer
+}
 
-// ListMessages closes ch as the backend contract requires (go-imap's server
-// writer drains it until closed), then fails.
-func (failFetchMailbox) ListMessages(_ bool, _ *imap.SeqSet, _ []imap.FetchItem, ch chan<- *imap.Message) error {
-	close(ch)
-	return errors.New("fetch refused by test server")
+// ListMessages records the items; with FailFetch it closes ch as the backend
+// contract requires (go-imap's server writer drains it until closed), then fails.
+func (m fetchMailbox) ListMessages(uid bool, set *imap.SeqSet, items []imap.FetchItem, ch chan<- *imap.Message) error {
+	m.s.mu.Lock()
+	m.s.fetchItems = append(m.s.fetchItems, append([]imap.FetchItem(nil), items...))
+	m.s.mu.Unlock()
+	if m.s.opts.FailFetch {
+		close(ch)
+		return errors.New("fetch refused by test server")
+	}
+	return m.Mailbox.ListMessages(uid, set, items, ch)
 }
 
 // xoauth2Server is one AUTHENTICATE XOAUTH2 exchange. go-imap's server passes

@@ -2662,6 +2662,14 @@ func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operatio
 			mailbox = "INBOX"
 		}
 		criteria, _ := params["criteria"].(string)
+		since, err := parseEmailDate(params, "since")
+		if err != nil {
+			return 0, nil, err
+		}
+		before, err := parseEmailDate(params, "before")
+		if err != nil {
+			return 0, nil, err
+		}
 
 		// Deny access to blacklisted mailboxes
 		if denyResource(mailbox, ws.Policy.EmailDeniedMailboxes, ws.Policy.EmailAllowedMailboxes) {
@@ -2669,8 +2677,8 @@ func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operatio
 		}
 
 		var messages []map[string]interface{}
-		err := s.withEmail(env, workspace, func(cfg *email.Config) (err error) {
-			messages, err = s.emailConn.Search(cfg, mailbox, criteria)
+		err = s.withEmail(env, workspace, func(cfg *email.Config) (err error) {
+			messages, err = s.emailConn.SearchDates(cfg, mailbox, criteria, since, before)
 			return err
 		})
 		if err != nil {
@@ -2769,6 +2777,20 @@ func filterMailboxes(mboxes []map[string]interface{}, allowed, denied []string) 
 		out = append(out, m)
 	}
 	return out
+}
+
+// parseEmailDate reads an optional YYYY-MM-DD param for email search; absent or
+// empty gives the zero time (no bound).
+func parseEmailDate(params map[string]interface{}, name string) (time.Time, error) {
+	v, _ := params[name].(string)
+	if v == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse("2006-01-02", v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s must be YYYY-MM-DD", name)
+	}
+	return t, nil
 }
 
 func filterMessagesByFrom(msgs []map[string]interface{}, allowed, denied []string) []map[string]interface{} {

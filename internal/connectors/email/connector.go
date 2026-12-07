@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -85,14 +86,26 @@ func (c *Connector) ListMailboxes(cfg *Config) ([]map[string]interface{}, error)
 	return result, nil
 }
 
+// Search lists the newest 50 messages of mailbox, filtered by criteria.
 func (c *Connector) Search(cfg *Config, mailbox, criteria string) ([]map[string]interface{}, error) {
+	return c.SearchDates(cfg, mailbox, criteria, time.Time{}, time.Time{})
+}
+
+// maxDateSearchResults caps a date-range search to its newest matches.
+const maxDateSearchResults = 200
+
+// SearchDates is Search with an optional IMAP date range: when since or before
+// is set, the server runs SEARCH SINCE/BEFORE (internal date, day granularity,
+// before is exclusive) and the newest maxDateSearchResults matches are listed
+// instead of the newest 50 messages. The mailbox is opened read-only (EXAMINE).
+func (c *Connector) SearchDates(cfg *Config, mailbox, criteria string, since, before time.Time) ([]map[string]interface{}, error) {
 	imapClient, err := dialImap(cfg)
 	if err != nil {
 		return nil, err
 	}
 	defer imapClient.Logout()
 
-	mbox, err := imapClient.Select(mailbox, false)
+	mbox, err := imapClient.Select(mailbox, true)
 	if err != nil {
 		return nil, fmt.Errorf("selecting %s: %w", mailbox, err)
 	}
@@ -102,11 +115,28 @@ func (c *Connector) Search(cfg *Config, mailbox, criteria string) ([]map[string]
 	}
 
 	seqset := new(imap.SeqSet)
-	from := uint32(1)
-	if mbox.Messages > 50 {
-		from = mbox.Messages - 49
+	if since.IsZero() && before.IsZero() {
+		from := uint32(1)
+		if mbox.Messages > 50 {
+			from = mbox.Messages - 49
+		}
+		seqset.AddRange(from, mbox.Messages)
+	} else {
+		sc := imap.NewSearchCriteria()
+		sc.Since, sc.Before = since, before
+		seqs, err := imapClient.Search(sc)
+		if err != nil {
+			return nil, fmt.Errorf("searching %s: %w", mailbox, err)
+		}
+		if len(seqs) == 0 {
+			return nil, nil
+		}
+		sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
+		if len(seqs) > maxDateSearchResults {
+			seqs = seqs[len(seqs)-maxDateSearchResults:]
+		}
+		seqset.AddNum(seqs...)
 	}
-	seqset.AddRange(from, mbox.Messages)
 
 	messages := make(chan *imap.Message, 10)
 	items := []imap.FetchItem{imap.FetchUid, imap.FetchEnvelope, imap.FetchFlags, imap.FetchInternalDate}
@@ -172,14 +202,15 @@ func (c *Connector) ReadMessage(cfg *Config, mailbox string, uid uint32) (map[st
 	}
 	defer imapClient.Logout()
 
-	if _, err := imapClient.Select(mailbox, false); err != nil {
+	// Read-only (EXAMINE) and BODY.PEEK[]: reading never sets \Seen.
+	if _, err := imapClient.Select(mailbox, true); err != nil {
 		return nil, fmt.Errorf("selecting %s: %w", mailbox, err)
 	}
 
 	seqset := new(imap.SeqSet)
 	seqset.AddNum(uid)
 
-	section := &imap.BodySectionName{}
+	section := &imap.BodySectionName{Peek: true}
 	items := []imap.FetchItem{imap.FetchEnvelope, imap.FetchFlags, imap.FetchInternalDate, section.FetchItem()}
 	messages := make(chan *imap.Message, 1)
 	done := make(chan error, 1)
