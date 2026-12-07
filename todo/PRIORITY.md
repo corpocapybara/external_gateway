@@ -6,7 +6,7 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P0
 
-- EG0092 · draft · ops-config · M — egw: read-only Google Sheets op for the cc workspace
+none
 
 ## P1
 
@@ -22,6 +22,7 @@ none
 
 ## Externally blocked
 
+- EG0092 · draft · ops-config · M — egw: read-only Google Sheets op for the cc workspace · externally blocked: owner: create Google OAuth client (spreadsheets.readonly) and store gsheets secrets via egw-admin, see docs/GSHEETS.md
 - EG0011 · in-progress · ops-config · M — `jenkins.build_with_params` passes only `PUBLISH`, so a parameterized test job can't be started with chosen image tags · externally blocked: acme automated-tests Draft MR !3508 (branch task/regression-default-tags, b6717327): Set versions falls back to the latest tag for empty tag params; parked by the owner 2026-11-16, not on develop. Re-check item 2 once merged
 - EG0001 · draft · ops-config · M — No Grafana op: prod logs and metrics go through the browser · externally blocked: No Teleport route to Grafana (owner 2026-11-12); needs a Teleport app credential and a service token
 - EG0002 · draft · ops-config · M — `kibana.search` has no stg/dev `base_url`, and acme's docs call `kibana.*` dead · externally blocked: Kibana prod/dev behind Teleport app access, no route (owner 2026-11-12); same block as EG0001
