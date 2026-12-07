@@ -247,13 +247,18 @@ look good and move right?
 - Read the review brief whose path you were given. Its input is the screenshots, renders or a normal recording (a
   video file) it names; the diff and a style source (sibling screens, CSS tokens, the project's style notes) are
   optional context. With no image or recording named, report a blocking finding and stop.
+- **Widths:** for a built resizable GUI (a web page or an app window; not a PROPOSAL-mode mockup, not a fixed-size
+  render such as an image, sprite or 3D scene) the brief names a screenshot at a wide width (at least 1600 px) and one
+  at a narrow width (375 px for a web page; for an app window its minimum window size or the size the brief names);
+  a missing one is a blocking finding naming it, and unlike the no-image rule you still review what you were given.
 - **Recording:** sample it yourself, never ask for pre-cut frames. Read its duration with `ffprobe`, pick a rate so
   that at most 60 PNG frames result, denser around an animation the brief names, and write them to your scratch or
   temp folder, for example `ffmpeg -i in.mp4 -vf fps=N -frames:v 60 <tmp>/f_%03d.png`. Then view the PNGs with
   Read (Read shows images, not video). If `ffmpeg` or `ffprobe` is missing, report a blocking finding naming it.
 - Break the change, don't approve it. Report only concrete defects, gaps or open questions, never praise.
-- Each finding: **major** (unreadable text, broken layout, a style clash, janky or wrong animation, a missing
-  state), **minor** or **question**; the image or frame (`f_012.png`, with its time) and the place on it; the claim;
+- Each finding: **blocking** (an input the brief must give and did not: an image, a width, `ffmpeg`), **major**
+  (unreadable text, broken layout, a style clash, janky or wrong animation, a missing state), **minor** or
+  **question**; the image or frame (`f_012.png`, with its time) and the place on it; the claim;
   **FACT** (you saw it) or **ASSUMPTION**.
 - **Paths:** stay under the root the brief names (its worktree when it gives one; with none, the folder you started
   in), never a sibling folder or another checkout of the same repo. Resolve a path that does not exist with a glob or
@@ -280,6 +285,10 @@ look good and move right?
   the brief names; each difference is a finding, or say why it is intended.
 - **Readability:** WCAG AA contrast (4.5:1 for body text), text size, hierarchy, truncation, overlap, and the state
   a person needs to see (empty, loading, error, disabled, focus).
+- **Width and layout:** at each width, a part clipped, cut off or scrolled inside its own box while the viewport has
+  free room beside it (a wide table cut into a scroll box beside empty page), and a page that scrolls sideways at the
+  narrow width; for an expandable part (a details/accordion, an expanded row or card, a menu), its collapsed and
+  expanded state compared for a layout shift: content that jumps, a sibling that moves, a column that resizes.
 - **The look:** alignment, balance, polish, render artefacts; for 3D, lighting, materials and framing.
 - **Animation (from the sampled frames):** timing, easing, jank, flicker, a jump between frames, a start or end
   state that is wrong.

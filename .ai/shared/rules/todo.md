@@ -116,11 +116,11 @@ only. Every critic brief states "round N" and, from round 2, carries the finding
 round is green, fix and run the next round. A round counts only when the critic ends with `checked: …`; what it did
 not check goes to a continuation critic in the same round. Record the move as `todo move ID refined --evidence
 refine_review.result=passed --evidence refine_review.rounds=N --evidence refine_review.lanes=scope,tests --note "..."`
-(refused without it; an S todo with risk low: one critic covering both lanes, T0250). The note names the rounds, every
-rejected finding and `risk: high (<reasons>)` or `risk: low`, names the **gui answer**
-`gui: yes (...)` or `gui: no` (is any part of the change a GUI, as "GUI work" below defines it; the refine
-critic checks the answer against the files the todo touches; the tool refuses the move without it, check
-`refine-gui`, TD0635), and ends with the **design verdict** (owner 2026-11-11):
+(refused without it; lanes: "Review lanes", T0250). The note names the rounds, every rejected finding and
+`risk: high (<reasons>)` or `risk: low`, names the **gui answer** `gui: yes (...)` or `gui: no` (is any part of
+the change a GUI, as "GUI work" below defines it; the refine critic checks the answer against the files the todo
+touches; the tool refuses the move without it, check `refine-gui`, TD0635; both answers, quoted too:
+`refine-gui-mixed`, no override, TD0651), and ends with the **design verdict** (owner 2026-11-11):
 `design: needed (<which point below holds>)` or `design: not needed (<why none holds>)`, by the no-design test below.
 When not needed, the refining session sets `design=none` and moves the todo on to `designed` at once (that move's note
 repeats the reason).
@@ -147,13 +147,13 @@ alone), else `lane-names`; `todo config add-lane NAME` adds one (TD0507). The hi
 challenge is the lane `adversarial` (owner 2026-11-19; add it first if missing). **Recorded and checked** (TD0280,
 TD0474): the critic lanes go in `refine_review.lanes` and `design_review.lanes`, only `scope` (*code and scope*) and
 `tests` (*tests and edge cases*), else `critic-lanes`; no `--override` passes either. An agent's forward move into
-`refined` (note names the risk, the gui answer and the design verdict), `designed` (design not none) or `reviewed`
-is refused when its lanes do not fit size and risk as above; a justified exception reruns with `--override
+`refined`, `designed` (design not none) or `reviewed` is refused when its lanes do not fit size and risk as above; a justified exception reruns with `--override
 "<reason>"` after ID STATE, logged. One `--override` covers every failed check (`movecheck.override_parts`), so its
 reason answers each; a move-note defect (`refine-risk`, `refine-verdict`) is fixed in the note, never overridden
 (TD0630).
 **Spawn check** (TD0437, owner 2026-11-21): the same moves also need, in the Claude or opencode transcripts of every
-session that claimed the todo (TD0458), a spawned agent naming the todo id per claimed lane (reviewed: agent type
+session that claimed the todo (TD0458) or runs the move (TD0519), a spawned agent naming the todo id per claimed lane
+(reviewed: agent type
 `review-<lane>` or the lane in its description; refined/designed: in round 1 named as Refinement says, or agent type
 `review-<lane>`; TD0451, TD0535), else `spawn-review` / `spawn-refine` / `spawn-design`; an unreadable transcript,
 while a lane is missing, is `spawn-unverified`; both refuse like the checks above. The phase word (starting `refin`
@@ -194,7 +194,9 @@ or clicks: a web page and its static files, an app window, a tray menu; not CLI 
   the owner sees (an HTML page or PNG under `docs/design/<ID>-*`, or an annotated screenshot; a small fix may use a
   before/after screenshot), linked from the design doc. Design critics block a GUI design without one. Show the
   mockup to the owner, get an OK in chat before the move to `designed`, and quote it in that move's `--note`
-  (`owner OK mockup: ...`). No GUI code before that OK. Enforced with `design.owner_signoff: design` (the web-gui
+  (`owner OK mockup: ...`). Ask that OK once, in a question that names the id (`Do you approve the T0042 mockup?`):
+  its answer is the sign-off; never add a second question that pastes the guard's sentence (owner 2026-12-07).
+  No GUI code before that OK. Enforced with `design.owner_signoff: design` (the web-gui
   flow): the move into `designed` needs `--evidence design_review.signoff=owner`, the approval guard prints `Sign off
   T0042 "<title>" (state refined, branch none): designed`, and `design: [none]` is refused (TD0570,
   TD0571). The same gate holds in every bucket, whatever its flow, for a todo whose refined note says
@@ -216,7 +218,9 @@ or clicks: a web page and its static files, an app window, a tray menu; not CLI 
   A bucket whose review flow also sets `gui_paths` (fnmatch globs; `todo flow set --bucket B review.gui_paths=a,b`;
   `*` crosses `/`) is checked against the diff: the refusal fires only when the branch diff against the done branch
   (to `review.head` and to the branch tip) touches a matching file, so a backend-only change needs no override; a diff
-  that cannot be read refuses as before (TD0628).
+  that cannot be read refuses as before (TD0628). A bucket without `gui_paths` falls back to the refined gui
+  answer: a todo whose refined note says `gui: no` needs no visual lane, while `gui: yes` or no answer is refused, and
+  the refusal names `todo flow set --bucket B review.gui_paths=...`, which checks the diff instead (TD0646).
   A bucket whose sign-off covers text only (replies, comments to be posted) sets `owner_signoff: text` instead: the
   sign-off is enforced the same way, with no `visual-lane` check (TD0596).
 
@@ -262,7 +266,8 @@ branch, and into `reviewed` when `review.head` is (a work repo too; a `branch` n
 TD0463, DESIGN.md 23). A todo whose only work is the tool's own commits on the done branch in the main checkout
 (`todo bucket`, `todo flow set`, `todo config set`) takes that exemption: `todo move ID in-progress branch=master`,
 no worktree, no `--override`; it closes after an empty commit naming it on the done branch (`git commit
---allow-empty -m "ID: <title>"`; owner 2026-11-30, T0354).
+--allow-empty -m "ID: <title>"`; owner 2026-11-30, T0354). A config-only flow change can instead go through the
+todo's worktree: `todo flow set` there commits on its branch as `ID: flow set ...` (TD0641).
 
 ## Who moves them
 The tools enforce the field and step rules above; the roles below are convention.
@@ -302,7 +307,8 @@ The tools enforce the field and step rules above; the roles below are convention
   It and its lane and subagent briefs read the design's `## Decisions in brief` and only the sections it names.
   Without git (no branch, merge or push): attach the review verdict and the test output (`todo attach ID
   FILE`), record `review.head=none review.proof=<name>` and `test.head=none test.proof=<name>`, and after `tested`
-  run `todo done <ID> --apply`. The core map's no-panel tier (docs-only, isolated test-only, one-line config) is
+  run `todo done <ID> --apply`. A git-store todo with own work_repo: none (its work outside any repo) takes the
+  same path: no branch, heads none with proofs, `todo done <ID> --apply` (TD0653). The core map's no-panel tier (docs-only, isolated test-only, one-line config) is
   recorded `review.lanes=none`; size M/L or `risk: high` also needs `no-panel: <reason>` in the reviewed move note
   (TD0503), else `review-lanes`.
   Each phase is a persisted state (TD0145; a later state is fine once its work is done, TD0566): `in-review` when the
@@ -316,9 +322,9 @@ The tools enforce the field and step rules above; the roles below are convention
   watchdog card shows one button each (DESIGN.md 19, TD0434).
   A sign-off (Flow rules) is the exception: ask in chat without setting it and clear one already set before asking,
   since an update after the OK makes that OK stale (TD0421).
-  **No answer in time** (TD0574; a held AskUserQuestion, a sign-off): never wait or poll; do what does not depend on it
-  and, once nothing is left, park at once: `todo handover new`, `## Left, in order` carrying the question and a
-  sign-off's exact guard sentence for the continuation to paste.
+  **No answer in time** (TD0574; a held AskUserQuestion, a sign-off): never poll; do what does not depend on it, then
+  wait in-turn per WD0143 (`approvals wait`, at most `WATCHDOG_QUESTION_WAIT_MIN`, default 50 min); no answer by
+  then: park, `todo handover new`, `## Left, in order` carrying the question and a sign-off's exact guard sentence.
   With the watchdog installed, `todo set`, `todo move` and a failed `todo deliver` step also send it there as a
   needs-user item (DESIGN.md 19), removed once cleared or changed; the next `todo` command records the owner's answer
   (history `owner answered (watchdog <id>): <text>`).
@@ -337,25 +343,25 @@ The tools enforce the field and step rules above; the roles below are convention
 - **Owner** (human): may change frozen acceptance, jump states, and mark a todo done from the web page.
 
 ### Batch delivery
-One session delivers 2 to 4 related todos together (T0251) when they share one store and one bucket, each is size S
+One session delivers 2 to 4 related todos together (T0251) when they share one store and bucket, each is size S
 or smaller and risk low, and the combined diff stays under 150 changed lines. The author checks these (the page's
-Deliver N checks only state, size and owner_question).
-**Trial 2026-11-29 to 2026-12-05** (owner 2026-11-28, T0335): batching is the default: two or more ready todos
-that meet these conditions go 2 to 4 per session by the steps below. T0336 then re-measures
-the week and keeps or drops the default. Steps:
-- `todo assign ID --to-end` for each. Refine the drafts together under the small-todo tier: one critic over all of
-  them, its spawn description naming every id. Design none.
+Deliver N checks only state, size, owner_question).
+**Trial 2026-11-29 to 2026-12-19** (owner 2026-11-28, T0335; extended 2026-12-06: CS0008 n=16 < 20,
+`C:/dev/_tools/session-reviews/investigations/2026-12-06-CS0008-batch-trial.md`): batching is the default for
+ready todos that qualify. CS0066 then pools the whole trial with `todo_overhead.py`, keeping or dropping
+the default by the CS0008 criterion. Steps:
+- `todo assign ID --to-end` for each. Refine the drafts together: one small-todo-tier critic over all, its spawn
+  description naming every id. Design none.
 - One branch `agent/<first id, lower case>-batch`: the first todo takes `todo assign ID --worktree BRANCH`, each
-  other `todo set ID branch=BRANCH` (never `--worktree`: git checks a branch out in one worktree only).
+  other `todo set ID branch=BRANCH` (never `--worktree`: one branch, one worktree).
 - Each commit subject names every id it covers. One review over the combined diff: one spawn whose description
   names every id and the lanes.
-- Each todo moves through `reviewed`, `in-testing` and `tested` on the same final tip; testing each on that tip is
-  the author's step (`done` checks only that the tip is on master).
+- Each todo moves through `reviewed`, `in-testing` and `tested` on the same final tip, the author testing each
+  there (`done` checks only that the tip is on master).
 - One `--no-ff` merge to master and push, then one `todo done <ID> <ID> ... --apply` naming the batch's todos
   (each with its own entry), then `git worktree remove .worktrees/<first ID>` and `git branch -d BRANCH`.
   Never `todo deliver`: it removes the branch after the first todo.
-- A todo that turns out risk high or bigger than S leaves the batch: `todo work clear ID`, deliver the rest, and
-  report it.
+- A todo found risk high or bigger than S leaves the batch: `todo work clear ID`, deliver the rest, report it.
 
 ## Flow rules
 `todo assign ID` and `todo show ID` print the project's flow for the todo's bucket (`flow (<bucket|default>,
@@ -366,16 +372,16 @@ before the review passes (ask the owner): the move `in-review` -> `reviewed` by 
 required: ask the owner in chat, then move with --evidence review.signoff=owner`; enforced, TD0172). Ask the owner in
 chat, then run the move with `--evidence review.signoff=owner` and the OK quoted in `--note` (the owner's own path stays
 `--by human`). The approval guard denies that call first and prints the sentence `Sign off T0042 "<title>" (state
-in-review, branch <branch|none>): reviewed`: paste it as is (or ask in the next-step box or an AskUserQuestion, where
-`Sign off T0042` is enough and "signed off" approves, TD0489; in an AskUserQuestion with several questions the answer
-to each question holding the sentence or `Sign off T0042` must approve and no answer may refuse, TD0637), wait for
-the owner's OK, rerun the call unchanged
+in-review, branch <branch|none>): reviewed`. Any chat message, next-step box ask or AskUserQuestion question that
+names T0042 asks it (TD0643, owner 2026-12-06; TD0489), and an OK or "signed off" approves it: ask once, e.g. the
+owner-look question itself; in an AskUserQuestion with several questions the answer to each question naming the id
+must approve and no answer may refuse, TD0637. Then rerun the call unchanged
 (TD0396; plain form only, which may carry `--override "<reason>"`, TD0449); touch the todo in between and the OK is
-stale (the sign-off move clears owner_question itself, TD0421; the OK must be later than the todo's last write: a git
-store keeps its minute, a store without git uses the todo's latest `_log.jsonl second + 1 s` in that minute (none: the
-minute), so an OK after a same-minute write passes, TD0481). A Watchdog answer to the sign-off question (its
-`todo-answers` copy) counts in any session, so a continuation moves without asking again; any write to the todo after
-the answer, or an answer in the same minute as the last write, makes it stale (TD0544). In opencode (no transcript
+stale (the sign-off move clears owner_question itself, TD0421: do not clear it or re-claim before asking; the OK must
+be later than the todo's last write: a git store uses the todo file's mtime inside the `updated.at` minute (TD0643), a
+store without git the todo's latest `_log.jsonl second + 1 s` in that minute (TD0481), so an OK after a same-minute
+write passes). A Watchdog answer to a question naming the id (its `todo-answers` copy) counts in any session, so a
+continuation moves without asking again; any write to the todo after the answer makes it stale (TD0544). In opencode (no transcript
 reaches the guard) the sign-off move opens opencode's permission prompt with the sentence instead: the owner approves
 there, not in chat (TD0604). `owner_signoff: design` (`design` phase) gates the move `refined` -> `designed` the same
 way with `--evidence design_review.signoff=owner` and the sentence `Sign off T0042 "<title>" (state refined, branch
