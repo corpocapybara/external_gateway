@@ -14,7 +14,6 @@ none
 
 ## P2
 
-- EG0087 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0088 · draft · cli-tools · S — egw: one test entrypoint that writes a report the CentrumDowodzenia hub can read
 
 ## P3
