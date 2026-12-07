@@ -31,6 +31,8 @@ agent-keys.txt
 # Runtime artifacts
 *.log
 feedback.log
+# test report the test entrypoint writes (go run ./cmd/tools/gotest2junit; EG0088)
+/.test-results/
 
 # Config (use config.example/ as template)
 # Every live per-workspace config + operation catalog is ignored generically:

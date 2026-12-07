@@ -1,0 +1,6 @@
+{"ImportPath":"fixture/broken [fixture/broken.test]","Action":"build-output","Output":"# fixture/broken [fixture/broken.test]\n"}
+{"ImportPath":"fixture/broken [fixture/broken.test]","Action":"build-output","Output":"broken\\broken_test.go:5:33: undefined: undefinedFunc\n"}
+{"ImportPath":"fixture/broken [fixture/broken.test]","Action":"build-fail"}
+{"Time":"2026-12-07T16:18:17.3849027+01:00","Action":"start","Package":"fixture/broken"}
+{"Time":"2026-12-07T16:18:17.3849027+01:00","Action":"output","Package":"fixture/broken","Output":"FAIL\tfixture/broken [build failed]\n"}
+{"Time":"2026-12-07T16:18:17.3849027+01:00","Action":"fail","Package":"fixture/broken","Elapsed":0,"FailedBuild":"fixture/broken [fixture/broken.test]"}

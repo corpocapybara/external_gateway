@@ -62,6 +62,6 @@ Accepted by the owner on 2026-11-30 (EG0078), not fixed:
 
 ## Checks
 
-- Unit and integration tests: `go test ./internal/connectors/uonet ./internal/connectors/sessioncache`, `go test ./internal/server -run Uonet`. They run against an httptest TLS server standing in for every `*.edu.test` host; the real upstream is not called.
+- Unit and integration tests: `go run ./cmd/tools/gotest2junit ./internal/connectors/uonet ./internal/connectors/sessioncache`, `go run ./cmd/tools/gotest2junit -run Uonet ./internal/server`. They run against an httptest TLS server standing in for every `*.edu.test` host; the real upstream is not called.
 - e2e (live, one login, no retry on a refusal): the owner sets the password secret, the branch build is deployed with `deploy/update.ps1` from a checkout holding the workspace `config.*.yaml` and `operations.*.yaml`, then `uonet.students`, `uonet.grades`, `uonet.timetable`, `uonet.messages` and `uonet.message` are called on the workspace port with its agent token.
 - The `X-V-*` headers and the `VParam` token of the web app are not sent (calls succeed without them); if Vulcan starts requiring them, that is a follow-up.

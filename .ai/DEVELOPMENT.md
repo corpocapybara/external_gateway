@@ -15,7 +15,7 @@ Builds produce statically-linked `.exe` files in the project root. Go modules ar
 
 `deploy\update.ps1` rebuilds `egw.exe` (`-GoExe` overrides the Go path; a build error stops it before any service is touched), copies it + configs + operations to `C:\Program Files\external_gateway\` and restarts every workspace's service. **Must run as Administrator.**
 
-The `egw.exe` copy retries for up to 30 s while the file is still locked (the SCM can report a service Stopped before its process lets go of the image). If anything between stopping the services and starting them fails (a stop timeout, the lock outlasting the retry, a config copy), the script starts again the gateways that were running before the deploy and then exits non-zero. They come back on the old `egw.exe`, or with a partly copied config set when a config copy failed; rerun the deploy once the cause is fixed. Helpers and their tests: `deploy/deploylib.ps1`, `go test ./deploy/`.
+The `egw.exe` copy retries for up to 30 s while the file is still locked (the SCM can report a service Stopped before its process lets go of the image). If anything between stopping the services and starting them fails (a stop timeout, the lock outlasting the retry, a config copy), the script starts again the gateways that were running before the deploy and then exits non-zero. They come back on the old `egw.exe`, or with a partly copied config set when a config copy failed; rerun the deploy once the cause is fixed. Helpers and their tests: `deploy/deploylib.ps1`, `go run ./cmd/tools/gotest2junit ./deploy/`.
 
 The script does NOT patch configs — all config values are the source of truth in the repo.
 
@@ -74,20 +74,23 @@ running `egw-<ws>` services.
 
 ## Running tests
 
+Every run goes through the test entrypoint `go run ./cmd/tools/gotest2junit <go test args>` (AGENTS.md "Running
+the tests"), which writes `.test-results/junit.xml` for the CentrumDowodzenia hub; plain `go test` writes no report.
+
 **Affected subset.** For a changed package, test it and every package whose `Deps`, `TestImports` or
 `XTestImports` contain it (set `$p` to the changed package's import path):
 
 ```powershell
-$p = 'github.com/external_gateway/internal/config'; go test -count=1 (go list -f '{{.ImportPath}} {{join .Deps " "}} {{join .TestImports " "}} {{join .XTestImports " "}}' ./... | Where-Object { " $_ " -match " $([regex]::Escape($p)) " } | ForEach-Object { ($_ -split ' ')[0] })
+$p = 'github.com/external_gateway/internal/config'; go run ./cmd/tools/gotest2junit -count=1 (go list -f '{{.ImportPath}} {{join .Deps " "}} {{join .TestImports " "}} {{join .XTestImports " "}}' ./... | Where-Object { " $_ " -match " $([regex]::Escape($p)) " } | ForEach-Object { ($_ -split ' ')[0] })
 ```
 
 It misses a package whose test imports a helper package that in turn imports the changed one (test imports'
 own deps are not listed); add such a package by hand.
 
-**Speed tiers.** `go test -short ./...` is the fast tier. The slow tier is the tests that spawn git or PowerShell
-(leakcheck's repo tests, `internal/server`'s `gitRepo` feedback tests, localservice's PANGP adapter check): each
-package's `skipSlow` test helper skips them with a "slow tier" message under `-short`. The pre-merge run is
-without `-short`.
+**Speed tiers.** `go run ./cmd/tools/gotest2junit -short ./...` is the fast tier. The slow tier is the tests
+that spawn git, PowerShell or go (leakcheck's repo tests, `internal/server`'s `gitRepo` feedback tests,
+localservice's PANGP adapter check, gotest2junit's fixture runs): each package's `skipSlow` test helper skips
+them with a "slow tier" message under `-short`. The pre-merge run is without `-short`.
 
 ## Testing operations
 
