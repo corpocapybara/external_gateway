@@ -18,7 +18,7 @@ none
 
 ## P3
 
-none
+- EG0090 · draft · docs · S — PITFALLS: delivering a shared-rule sync breaks the .ai/shared hard links
 
 ## Externally blocked
 
