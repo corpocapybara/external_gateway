@@ -122,9 +122,9 @@ The read-only enforcement in `postgres/connector.go` uses `\b` word-boundary reg
 
 ### Shared rule files are hard links into the kit
 
-`.ai/shared/rules/*.md` in the main checkout are hard links into `C:/dev/shared/claude-shared/ai/rules/`, shared by many repos. A kit edit therefore shows up here at once as uncommitted changes, and a rule sync just commits that text. Observed when delivering EG0087 (2026-12-07):
+`.ai/shared/rules/*.md` in the main checkout are hard links into `C:/dev/shared/claude-shared/ai/rules/`, shared by many repos. While linked, a kit edit shows up here at once as uncommitted changes, and a rule sync just commits that text. Observed when delivering EG0087 (2026-12-07):
 - `git merge --no-ff` was refused ("local changes would be overwritten") because the main checkout already had the kit text as edits, even though the content was identical. The merge was built without touching the working tree instead: `git merge-tree --write-tree master <branch>`, then `git commit-tree <tree> -p master -p <branch>`, `git update-ref refs/heads/master`, and `git reset -q`.
-- After delivery, both files had a link count of 1, so their links were broken. Which step broke them was not pinned down. The suspects are the reset or merge, `todo done`, and the worktree removal. The shared rule (TD0293) says any merge, checkout or editor save that rewrites the file breaks its link.
+- After delivery, both `todo.md` and `review-lanes.md` had a link count of 1, so their links were broken. Which step broke them was not pinned down. The suspects are the reset or merge, `todo done`, and the worktree removal. The shared rule (TD0293) says any merge, checkout or editor save that rewrites the file breaks its link.
 
 Check after every delivery that touches these files: `fsutil hardlink list <repo>\.ai\shared\rules\todo.md` (and `review-lanes.md`, `core.md`) should list many repos, not one. To fix, confirm the content matches the kit byte for byte (`cmp`). Then delete the repo copy and re-link it with `New-Item -ItemType HardLink -Path <repo file> -Target C:\dev\shared\claude-shared\ai\rules\<file>`. Git shows no change, because the content is identical.
 
