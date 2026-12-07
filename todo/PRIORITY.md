@@ -18,7 +18,7 @@ none
 
 ## P3
 
-- EG0091 · draft · docs · S — PITFALLS: name the refused git merge as what breaks the .ai/shared hard links
+none
 
 ## Externally blocked
 
