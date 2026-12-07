@@ -37,18 +37,22 @@ $headers   = @{ Authorization = "Bearer $adminTok" }
 # Check the admin token first.
 Invoke-RestMethod -Uri "$admin/secrets/status?workspace=$workspace&check=0" -Headers $headers | Out-Null
 
-$sec = Read-Host -AsSecureString "Gmail App Password"
-$pw  = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
-$pw  = $pw -replace '\s', ''
-if ($pw.Length -ne 16) { throw "expected 16 characters, got $($pw.Length)" }
-$json = @{ workspace = $workspace; name = "gmail"; value = $pw } | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Post -Uri "$admin/secrets" -Body $json -ContentType "application/json" -Headers $headers | Out-Null
-Remove-Variable pw, json, sec
-Write-Host "stored $workspace/gmail"
+$sec  = Read-Host -AsSecureString "Gmail App Password"
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+try {
+  $pw = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) -replace '\s', ''
+  if ($pw.Length -ne 16) { throw "expected 16 characters, got $($pw.Length)" }
+  $json = @{ workspace = $workspace; name = "gmail"; value = $pw } | ConvertTo-Json -Compress
+  Invoke-RestMethod -Method Post -Uri "$admin/secrets" -Body $json -ContentType "application/json" -Headers $headers | Out-Null
+  Write-Host "stored $workspace/gmail"
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+  Remove-Variable pw, json, sec -ErrorAction SilentlyContinue
+}
 ```
 
 `egw-admin.exe -workspace <ws> -name gmail -token <admin token> -admin http://127.0.0.1:<port>/admin` with no
-`-value` reads the password from stdin instead.
+`-value` reads the password from stdin instead; it trims only the ends, so type it without the inner spaces.
 
 The `user` field in `config.<ws>.yaml` must be set to your full Gmail address
 (e.g. `yourname@gmail.com`), and the `gmail` site must not carry `disabled: true`: a disabled site refuses every
@@ -64,7 +68,9 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:<port>/admin/diag" -Header
 
 Expected, one object per environment: `{"prod":{"imap_login":"ok","secret_resolved":true,"smtp_login":"ok"}}`.
 Gmail uses basic auth, so there are no OAuth refresh fields. `imap_error` / `smtp_error` carry the server's text
-(never the password); `AUTHENTICATIONFAILED` means a wrong or revoked App Password, or IMAP is off (below).
+(never the password); an `imap_login` failure usually means a wrong or revoked App Password (see Known issues).
+Diag ignores `disabled: true`, so a passing diag does not prove the site is enabled: call `gmail.list_mailboxes`
+with an agent token for that.
 
 ## Known issues
 
