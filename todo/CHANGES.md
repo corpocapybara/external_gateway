@@ -6,3 +6,4 @@
 - 2026-12-04 EG0085 slack.file_content serves images (png/jpeg/gif/webp) and PDF as base64 with an encoding field; new op field slack_file_max_bytes (default 1 MB, max 10 MB)
 - 2026-12-04 EG0086 Example slack.messages returns files[] metadata and legacy attachments[] (unfurl/bot card) text
 - 2026-12-04 EG0081 postgres.exec: one DELETE/UPDATE with WHERE on dev/stg, row cap, preview; env_scope constraint; int params refuse fractions
+- 2026-12-07 EG0089 Gmail enabled for a workspace (list_mailboxes, search, read, send); docs/GMAIL.md gains a no-echo App Password store script, a Verify step and the search criteria note
