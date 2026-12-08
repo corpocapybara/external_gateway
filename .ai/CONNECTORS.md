@@ -40,6 +40,7 @@ In `server.go`, the operation-execution path routes to the appropriate connector
 "jira-worklog"  → executeJiraWorklog          (Tempo API worklogs + Polish working-hours norm)
 "jira-move"     → executeJiraMove             (Jira Cloud bulk move: jira.convert_subtask, EG0080)
 "uonet"         → executeUonetConnector       → uonet package (Vulcan UONET+ e-diary, read-only)
+"outlook-calendar" → executeOutlookCalendar   (Microsoft Graph calendars: list, idempotent create, delete by key, EG0094)
 ```
 
 `"form-session"` also goes to `executeHttpConnector` (EG0042): it logs in with
@@ -72,7 +73,7 @@ sets `MaxBodyBytes`; a larger body fails with "response exceeds N bytes". Redire
 
 ### Response shaping (wired)
 
-If an operation defines `response.allow_fields`, the server shapes the success body of every connector with `shapeResponse` (`internal/server/server.go`, using `ResponseShaper` from `internal/redact/hook.go`): the JSON body is unmarshalled, filtered to only the allowed fields (dot-notation and `[]` array paths), and re-marshalled. A top-level array is shaped element by element, dropping non-object items. Error bodies (upstream status >= 400 or a connector error) and non-JSON bodies pass through unchanged. http-rest, form-session and email shape inside the connector; postgres, local-service, jira-worklog, jira-move, mcp and uonet are shaped by `connectorDispatch.exec` (`shape` entries in `internal/server/dispatch.go`, EG0051). executeOp wraps only a JSON object; any other body, such as a shaped top-level array from mcp, reaches the agent as `upstream_body`.
+If an operation defines `response.allow_fields`, the server shapes the success body of every connector with `shapeResponse` (`internal/server/server.go`, using `ResponseShaper` from `internal/redact/hook.go`): the JSON body is unmarshalled, filtered to only the allowed fields (dot-notation and `[]` array paths), and re-marshalled. A top-level array is shaped element by element, dropping non-object items. Error bodies (upstream status >= 400 or a connector error) and non-JSON bodies pass through unchanged. http-rest, form-session and email shape inside the connector; postgres, local-service, jira-worklog, jira-move, mcp, uonet and outlook-calendar are shaped by `connectorDispatch.exec` (`shape` entries in `internal/server/dispatch.go`, EG0051). executeOp wraps only a JSON object; any other body, such as a shaped top-level array from mcp, reaches the agent as `upstream_body`.
 
 ### Cross-tenant isolation
 
@@ -168,6 +169,15 @@ Read-only access to the Vulcan UONET+ e-diary (edu.gdansk.pl), EG0077 (design `d
 - **Sessions**: `uonet.NewSessions()` is a `sessioncache.Cache[*uonet.Session]` (one session per workspace, site, env; 60 s backoff after a refused login; cleared on `/admin/reload` and secret writes next to `formSessions`). `uonet.Run` re-logs in once on an expired session (3xx, 401 or HTML answer) and retries once.
 - **Children**: the five `idBiezacy*` cookies are dropped by the jar and added per request from the chosen child (`student` param, else the first child with a school diary).
 - **Tests**: `internal/connectors/uonet` runs one httptest TLS server routed by Host under `*.edu.test` (`Options.Transport`); `internal/server/uonet_test.go` uses `Server.uonetOpts`.
+
+## Outlook calendar connector (`outlook-calendar`)
+
+Outlook.com calendars through Microsoft Graph, EG0094 (design `docs/design/EG0094-outlook-calendar.md`, user docs `docs/OUTLOOK_CALENDAR.md`). Executor `executeOutlookCalendar` (`internal/server/outlook_calendar.go`), dispatch `pickEnv: true, shape: true`; load check `checkOutlookCalendar` (`internal/policy/outlook_calendar.go`): action in `path`, a patterned required `key`, and `event_delete` declares only `env`, `calendar_id`, `calendar_name`, `key`.
+
+- **graphClient**: bearer from `secret_ref`; a 401 calls `refreshOAuthToken`, re-resolves the secret and retries once (the http-rest refresh block is gated to http-rest); a second 401 starts the cooldown. Paging follows `@odata.nextLink` only under `base_url`, at most 10 pages.
+- **Idempotency**: key lookup by egw's extended property (rechecked byte for byte), then POST, under `Server.calendarLocks` (per workspace+calendar+key; `calendarLockHook` is the test seam). Delete removes only events with that property and key; 404 counts as deleted.
+- `executeOp` extends the write deadline for this connector (2 min), as for jira-move.
+- **Tests**: `internal/server/outlook_calendar_test.go` (Graph stub + `newCredHarness`).
 
 ## Adding a new connector
 

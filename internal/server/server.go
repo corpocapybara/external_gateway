@@ -92,6 +92,11 @@ type Server struct {
 	// set Transport so the fake *.edu.test hosts reach an httptest server).
 	uonetSessions *sessioncache.Cache[*uonet.Session]
 	uonetOpts     uonet.Options
+	// outlook-calendar ops (EG0094): event create and delete run under a per
+	// workspace+calendar+key lock; calendarLockHook (tests only) runs when a
+	// caller finds that lock held, just before it waits.
+	calendarLocks    keyLocks
+	calendarLockHook func(key string)
 	// metrics counts op requests since start for GET /admin/metrics (EG0066);
 	// a Server field, not runtimeState, so a reload keeps the counters.
 	metrics *metrics.Collector
@@ -615,6 +620,11 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 	var responseBody []byte
 	var err error
 
+	if op.Connector == "outlook-calendar" {
+		// Calendar list, lock wait, key lookup and POST can outlast the 30 s
+		// WriteTimeout (EG0094 D11).
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(outlookCalendarWriteLimit))
+	}
 	if op.Connector == "jira-move" {
 		// The bulk-move wait (up to jiraMoveWaitLimit) outlasts the server's 30 s
 		// WriteTimeout; extend this response's deadline so the answer still

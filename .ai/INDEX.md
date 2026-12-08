@@ -19,6 +19,7 @@ Lazy-load by reading the file relevant to your task.
 | `../docs/HOTMAIL.md` | Hotmail/Outlook.com XOAUTH2 — Entra app, device-code tokens, config, known issues |
 | `../docs/GDOCS.md` | Google Docs OAuth — token acquisition, operations, caveats |
 | `../docs/ONEDRIVE.md` | OneDrive / Microsoft Graph OAuth — token acquisition, operations, caveats |
+| `../docs/OUTLOOK_CALENDAR.md` | Outlook.com calendar (Graph) — device-code sign-in, config, three ops, idempotent create by key, delete scope |
 | `../docs/CLOCKIFY.md` | Clockify time tracking — all operations with examples |
 | `../docs/UONET.md` | UONET+ e-diary (edu.gdansk.pl) — site config, password secret, nine read ops, read-flag side effect, e2e |
 | `../docs/WORKLOG.md` | Jira worklogs (Tempo) — period reports vs Polish working-hours norm, writes, activity map |
