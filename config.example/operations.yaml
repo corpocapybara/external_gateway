@@ -1663,13 +1663,13 @@ operations:
   # event_delete removes only events egw created with that key.
   outlook.calendars:
     connector: outlook-calendar
-    site: outlook-calendar
+    site: outlook
     method: GET
     path: calendars
 
   outlook.event_create:
     connector: outlook-calendar
-    site: outlook-calendar
+    site: outlook
     method: POST
     path: event_create
     params:
@@ -1712,7 +1712,7 @@ operations:
 
   outlook.event_delete:
     connector: outlook-calendar
-    site: outlook-calendar
+    site: outlook
     method: DELETE
     path: event_delete
     params:

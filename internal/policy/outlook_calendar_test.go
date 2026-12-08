@@ -53,7 +53,7 @@ func TestOutlookExampleConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(cfg), "outlook-calendar:") {
-		t.Error("config.example/config.yaml has no outlook-calendar site")
+	if !strings.Contains(string(cfg), "# outlook:") {
+		t.Error("config.example/config.yaml has no outlook site")
 	}
 }
