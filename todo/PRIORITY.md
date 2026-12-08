@@ -10,7 +10,7 @@ none
 
 ## P1
 
-- EG0095 · reviewed · connectors · S — uonet: 409 on a stale cached session is not treated as expired, egw never logs in again
+none
 
 ## P2
 
