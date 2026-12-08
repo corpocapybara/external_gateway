@@ -92,6 +92,10 @@ type graphClient struct {
 	base      string // base_url without a trailing slash
 	baseURL   *url.URL
 	token     string
+	// timeZone, when set, asks Graph for event times in it (Prefer: outlook.timezone),
+	// so a lookup hit reports start/end like the create reply instead of in UTC.
+	// Only a value validated by outlookTZRe (no quotes) is set here.
+	timeZone string
 }
 
 func (s *Server) newGraphClient(ws *config.Workspace, op *policy.Operation, params map[string]interface{}, workspace string) (*graphClient, error) {
@@ -136,6 +140,9 @@ func (c *graphClient) send(method, target string, body []byte) (*connectors.Resp
 	headers := map[string]string{"Accept": "application/json", "Authorization": "Bearer " + c.token}
 	if body != nil {
 		headers["Content-Type"] = "application/json"
+	}
+	if c.timeZone != "" {
+		headers["Prefer"] = `outlook.timezone="` + c.timeZone + `"`
 	}
 	return c.s.httpClient.Execute(context.Background(), &connectors.Request{
 		Method: method, Path: target, Headers: headers, Body: body, Insecure: c.env.InsecureSkipVerify,
@@ -498,6 +505,7 @@ func (s *Server) outlookEventCreate(ws *config.Workspace, op *policy.Operation, 
 	if err != nil {
 		return nil, err
 	}
+	c.timeZone = start.TimeZone // validated by outlookEventTimes
 	calID, err := c.resolveCalendar(params)
 	if err != nil {
 		return nil, err
