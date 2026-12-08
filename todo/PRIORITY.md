@@ -10,7 +10,7 @@ none
 
 ## P1
 
-none
+- EG0094 · draft · connectors · M — Outlook.com calendar connector (Microsoft Graph): list calendars and create events
 
 ## P2
 
