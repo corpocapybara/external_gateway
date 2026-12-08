@@ -155,6 +155,17 @@ workspaces:
       #       base_url: https://uonetplus.edu.gdansk.pl/gdansk   # portal host + symbol (first path segment)
       #       user: <vulcan-login>
       #       secret_ref: secret://<ws>/uonet                    # login password, set by the owner only
+      # outlook:                   # outlook-calendar connector: Outlook.com calendar via Microsoft Graph (docs/OUTLOOK_CALENDAR.md)
+      #   environments:
+      #     prod:
+      #       base_url: https://graph.microsoft.com/v1.0
+      #       auth:
+      #         type: bearer
+      #       secret_ref: secret://<ws>/outlook-calendar           # access token, rewritten by egw on refresh
+      #       oauth:
+      #         token_url: https://login.microsoftonline.com/consumers/oauth2/v2.0/token
+      #         client_id: <application-client-id>               # public client: no client_secret_ref
+      #         refresh_secret_ref: secret://<ws>/outlook-calendar-refresh
     policy:
       jira_projects:
         - PROJ1

@@ -483,6 +483,13 @@ is, including custom fields that hold an issue key (Epic Link, Parent Link), `fi
 issue-type ids; Jira's own permissions are the only guard there (accepted residual risk of pinning keys, not
 field names). The `jira.create` / `jira.edit` rows in the globex/acme tables below describe their own op files.
 
+### outlook.* (connector `outlook-calendar`, EG0094)
+Three ops on an `outlook` site (Microsoft Graph, bearer + `oauth`): `outlook.calendars` (list), `outlook.event_create`
+(idempotent per calendar on `key`) and `outlook.event_delete` (by `key`, only events egw created). The action is
+`path`; `checkOutlookCalendar` refuses an unknown action, a create or delete without a required patterned `key`, and
+a delete declaring any param beyond `env`, `calendar_id`, `calendar_name`, `key`. Params, replies and the sign-in:
+`docs/OUTLOOK_CALENDAR.md`.
+
 ### jira.convert_subtask (connector `jira-move`, EG0080)
 Jira Cloud refuses an edit of a sub-task's `issuetype` to a standard type (400 "The issue type selected is
 invalid"); only the bulk move API converts it. The op does the whole conversion in one call, on the `jira` site's
