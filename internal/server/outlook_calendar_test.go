@@ -40,6 +40,7 @@ type graphStub struct {
 	deletes int
 	reqs    []string // "METHOD path?query" of every request
 	auths   []string
+	prefers []string // Prefer header of every request
 	// reject answers 401 to the first request it returns true for (then clears itself unless sticky).
 	reject       func(r *http.Request) bool
 	rejectSticky bool
@@ -82,6 +83,7 @@ func (g *graphStub) serve(w http.ResponseWriter, r *http.Request) {
 	g.reqs = append(g.reqs, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
 	auth := r.Header.Get("Authorization")
 	g.auths = append(g.auths, auth)
+	g.prefers = append(g.prefers, r.Header.Get("Prefer"))
 	ok := strings.HasPrefix(auth, "Bearer ") && g.valid[strings.TrimPrefix(auth, "Bearer ")]
 	if ok && g.reject != nil && g.reject(r) {
 		ok = false
@@ -317,6 +319,30 @@ func TestOutlookEventCreateIdempotent(t *testing.T) {
 	if reqs := g.requests(); reqs[0] != "GET /v1.0/me/calendars/CAL1/events?"+wantQ {
 		t.Fatalf("lookup request = %s", reqs[0])
 	}
+	// Every create request asks for times in the event's zone, so a lookup hit
+	// is not reported in UTC (default zone here; an explicit one below).
+	g.mu.Lock()
+	prefers := append([]string(nil), g.prefers...)
+	g.mu.Unlock()
+	for i, p := range prefers {
+		if p != `outlook.timezone="Europe/Warsaw"` {
+			t.Fatalf("request %d Prefer = %q, want outlook.timezone=\"Europe/Warsaw\"", i, p)
+		}
+	}
+
+	t.Run("lookup asks for the caller's time_zone", func(t *testing.T) {
+		g.mu.Lock()
+		n := len(g.prefers)
+		g.mu.Unlock()
+		code, m, raw := h.call(t, "outlook.event_create", strings.Replace(createBody, `"subject"`, `"time_zone":"America/New_York","subject"`, 1))
+		wantCreated(t, code, m, raw, false)
+		g.mu.Lock()
+		got := g.prefers[n]
+		g.mu.Unlock()
+		if got != `outlook.timezone="America/New_York"` {
+			t.Fatalf("lookup Prefer = %q", got)
+		}
+	})
 
 	t.Run("hit on lookup page 2", func(t *testing.T) {
 		g.mu.Lock()
