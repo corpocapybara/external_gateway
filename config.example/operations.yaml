@@ -1657,3 +1657,72 @@ operations:
         type: string
         required: true
         pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+
+  # === Outlook.com calendar (Microsoft Graph, EG0094, docs/OUTLOOK_CALENDAR.md) ===
+  # The action is the path. event_create is idempotent per calendar on `key`;
+  # event_delete removes only events egw created with that key.
+  outlook.calendars:
+    connector: outlook-calendar
+    site: outlook
+    method: GET
+    path: calendars
+
+  outlook.event_create:
+    connector: outlook-calendar
+    site: outlook
+    method: POST
+    path: event_create
+    params:
+      key:
+        type: string
+        required: true
+        pattern: '^[A-Za-z0-9._:-]{1,128}$'
+      calendar_id:
+        type: string
+        pattern: '^[A-Za-z0-9_=+-]{1,512}$'
+      calendar_name:
+        type: string
+        maxlen: 255
+      subject:
+        type: string
+        required: true
+        maxlen: 255
+      location:
+        type: string
+        maxlen: 255
+      body:
+        type: string
+        maxlen: 8000
+      time_zone:
+        type: string
+        pattern: '^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$'
+        default: Europe/Warsaw
+      start:
+        type: string
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$'
+      end:
+        type: string
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?$'
+      date:
+        type: string
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      end_date:
+        type: string
+        pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+
+  outlook.event_delete:
+    connector: outlook-calendar
+    site: outlook
+    method: DELETE
+    path: event_delete
+    params:
+      key:
+        type: string
+        required: true
+        pattern: '^[A-Za-z0-9._:-]{1,128}$'
+      calendar_id:
+        type: string
+        pattern: '^[A-Za-z0-9_=+-]{1,512}$'
+      calendar_name:
+        type: string
+        maxlen: 255
