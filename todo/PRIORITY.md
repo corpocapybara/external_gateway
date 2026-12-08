@@ -11,7 +11,7 @@ none
 ## P1
 
 - EG0094 · draft · connectors · M — Outlook.com calendar connector (Microsoft Graph): list calendars and create events
-- EG0095 · draft · unset · S — uonet: 409 on a stale cached session is not treated as expired, egw never logs in again
+- EG0095 · in-testing · connectors · S — uonet: 409 on a stale cached session is not treated as expired, egw never logs in again
 
 ## P2
 
