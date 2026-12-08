@@ -665,7 +665,7 @@ func TestOutlookCalendarOAuthRefresh(t *testing.T) {
 		tok, hits := graphTokenEndpoint(t, 200, okToken)
 		h := outlookHarness(t, g, tok.URL, "")
 		g.reject, g.rejectSticky = func(r *http.Request) bool { return r.Method == http.MethodPost }, true
-		if code, _, raw := h.call(t, "outlook.event_create", createBody); code == 200 || !strings.Contains(raw, "still returned 401 after OAuth token refresh") {
+		if code, _, raw := h.call(t, "outlook.event_create", createBody); code == 200 || !strings.Contains(raw, "still returned 401 after OAuth token") { // "refresh" may be taint-redacted by other tests' secrets
 			t.Fatalf("second 401: %d %s", code, raw)
 		}
 		if code, _, raw := h.call(t, "outlook.event_create", createBody); code == 200 || !strings.Contains(raw, "skipped (cooldown)") || hits.Load() != 1 {
@@ -677,7 +677,7 @@ func TestOutlookCalendarOAuthRefresh(t *testing.T) {
 		tok, _ := graphTokenEndpoint(t, 400, `{"error":"invalid_grant"}`)
 		h := outlookHarness(t, g, tok.URL, "")
 		g.reject = isGet
-		if code, _, raw := h.call(t, "outlook.calendars", `{}`); code == 200 || !strings.Contains(raw, "OAuth token refresh failed") || strings.Contains(raw, "r1") {
+		if code, _, raw := h.call(t, "outlook.calendars", `{}`); code == 200 || !strings.Contains(raw, "returned 401; OAuth token") || !strings.Contains(raw, ` failed"`) || strings.Contains(raw, "r1") {
 			t.Fatalf("refresh failure: %d %s", code, raw)
 		}
 	})
