@@ -310,7 +310,10 @@ func (c *graphClient) lookup(calID, key string) ([]outlookEvent, error) {
 		if err := json.Unmarshal(r, &ev); err != nil {
 			return nil, fmt.Errorf("graph event lookup returned an unreadable event: %w", err)
 		}
-		if ev.ID != "" && ev.hasKey(key) {
+		if ev.hasKey(key) {
+			if err := graphIDSafe(ev.ID); err != nil {
+				return nil, err
+			}
 			hits = append(hits, ev)
 		}
 	}
@@ -346,7 +349,7 @@ func (c *graphClient) resolveCalendar(params map[string]interface{}) (string, er
 	case 0:
 		return "", fmt.Errorf("no calendar named %q", name)
 	case 1:
-		return found[0], nil
+		return found[0], graphIDSafe(found[0])
 	default:
 		return "", fmt.Errorf("%d calendars named %q; use calendar_id", len(found), name)
 	}
@@ -362,10 +365,21 @@ func checkOutlookTarget(params map[string]interface{}) (string, error) {
 	if id := strParam(params, "calendar_id"); id != "" && !outlookCalIDRe.MatchString(id) {
 		return "", fmt.Errorf("calendar_id must match %s", outlookCalIDRe)
 	}
-	if (strParam(params, "calendar_id") == "") == (strParam(params, "calendar_name") == "") {
-		return "", errors.New("pass exactly one of calendar_id or calendar_name")
-	}
 	return key, nil
+}
+
+// graphIDSafe rejects an id from a Graph reply that would change the URL path
+// it is put into (".", ".."; PathEscape keeps them as they are).
+func graphIDSafe(id string) error {
+	if id == "" || id == "." || id == ".." {
+		return fmt.Errorf("graph returned an unusable id %q", id)
+	}
+	return nil
+}
+
+// calendarLockKey is the per-key lock of create and delete.
+func calendarLockKey(workspace, calID, key string) string {
+	return workspace + "\x00" + calID + "\x00" + key
 }
 
 // outlookEventTimes turns the timed (start, end) or all-day (date, end_date)
@@ -488,7 +502,7 @@ func (s *Server) outlookEventCreate(ws *config.Workspace, op *policy.Operation, 
 	if err != nil {
 		return nil, err
 	}
-	unlock := s.calendarLocks.acquire(workspace+"\x00"+calID+"\x00"+key, s.calendarLockHook)
+	unlock := s.calendarLocks.acquire(calendarLockKey(workspace, calID, key), s.calendarLockHook)
 	defer unlock()
 	hits, err := c.lookup(calID, key)
 	if err != nil {
@@ -498,11 +512,11 @@ func (s *Server) outlookEventCreate(ws *config.Workspace, op *policy.Operation, 
 		return map[string]interface{}{"created": false, "event": hits[0].reply()}, nil
 	}
 	ev := map[string]interface{}{
-		"subject":  subject,
-		"body":     map[string]string{"contentType": "text", "content": strParam(params, "body")},
-		"start":    start,
-		"end":      end,
-		"isAllDay": allDay,
+		"subject":                       subject,
+		"body":                          map[string]string{"contentType": "text", "content": strParam(params, "body")},
+		"start":                         start,
+		"end":                           end,
+		"isAllDay":                      allDay,
 		"singleValueExtendedProperties": []map[string]string{{"id": outlookKeyPropID, "value": key}},
 	}
 	if loc := strParam(params, "location"); loc != "" {
@@ -531,7 +545,7 @@ func (s *Server) outlookEventDelete(ws *config.Workspace, op *policy.Operation, 
 	if err != nil {
 		return nil, err
 	}
-	unlock := s.calendarLocks.acquire(workspace+"\x00"+calID+"\x00"+key, s.calendarLockHook)
+	unlock := s.calendarLocks.acquire(calendarLockKey(workspace, calID, key), s.calendarLockHook)
 	defer unlock()
 	hits, err := c.lookup(calID, key)
 	if err != nil {

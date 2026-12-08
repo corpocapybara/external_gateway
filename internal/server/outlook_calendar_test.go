@@ -44,13 +44,13 @@ type graphStub struct {
 	reject       func(r *http.Request) bool
 	rejectSticky bool
 	// onPost runs before a POST is stored (may block); postStatus/postBody replace the 201 reply after storing.
-	onPost     func()
-	postStatus int
-	postHijack bool
-	postEmpty  bool
-	lookupErr  int    // status for every lookup GET
-	deleteErr  map[string]int // event id -> status for its DELETE
-	foreignNext string // nextLink for page 1 of the next lookup or list
+	onPost      func()
+	postStatus  int
+	postHijack  bool
+	postEmpty   bool
+	lookupErr   int            // status for every lookup GET
+	deleteErr   map[string]int // event id -> status for its DELETE
+	foreignNext string         // nextLink for page 1 of the next lookup or list
 }
 
 func newGraphStub(t *testing.T) *graphStub {
@@ -457,8 +457,8 @@ func TestOutlookCalendarSelect(t *testing.T) {
 		t.Fatalf("event not created in the named calendar CAL2")
 	}
 	for sel, want := range map[string]string{
-		`"calendar_name":"school",`:                       `no calendar named \"school\"`,
-		`"calendar_name":"Dup",`:                          `2 calendars named \"Dup\"; use calendar_id`,
+		`"calendar_name":"school",`:                      `no calendar named \"school\"`,
+		`"calendar_name":"Dup",`:                         `2 calendars named \"Dup\"; use calendar_id`,
 		`"calendar_name":"School","calendar_id":"CAL2",`: "pass exactly one of calendar_id or calendar_name",
 		``: "pass exactly one of calendar_id or calendar_name",
 	} {
@@ -638,6 +638,15 @@ func TestOutlookCalendarOAuthRefresh(t *testing.T) {
 			if code != 200 || hits.Load() != 1 {
 				t.Fatalf("%d %s; token endpoint hits %d, want success after one refresh", code, raw, hits.Load())
 			}
+			// The retry carried the refreshed token, and both new secrets were stored.
+			g.mu.Lock()
+			last := g.auths[len(g.auths)-1]
+			g.mu.Unlock()
+			acc, _ := h.store.Resolve("w", "outlook-calendar")
+			ref, _ := h.store.Resolve("w", "outlook-calendar-refresh")
+			if last != "Bearer new-access" || string(acc) != "new-access" || string(ref) != "r2-rotated" {
+				t.Fatalf("after refresh: last auth %q, stored access %q, refresh %q", last, acc, ref)
+			}
 			if st.name == "list page 2" {
 				reqs := g.requests()
 				if !strings.Contains(reqs[1], "skip=1") || reqs[1] != reqs[2] {
@@ -701,6 +710,14 @@ func TestOutlookCalendarGates(t *testing.T) {
 	h.s.ServeHTTP(w, r)
 	if w.Code != 200 || len(g.requests()) != 0 || hits.Load() != 0 {
 		t.Fatalf("dry run: %d %s; graph requests %v, token hits %d", w.Code, w.Body.String(), g.requests(), hits.Load())
+	}
+	// Dry-run applies the ops file's param checks: a quote in key is refused.
+	r = httptest.NewRequest(http.MethodPost, "/v1/workspaces/w/op/outlook.event_create?dry_run=true", strings.NewReader(strings.Replace(createBody, "msg-1", "a'b", 1)))
+	r.Header.Set("Authorization", "Bearer "+credAgentTok)
+	w = httptest.NewRecorder()
+	h.s.ServeHTTP(w, r)
+	if w.Code != 403 || !strings.Contains(w.Body.String(), `"validation"`) || len(g.requests()) != 0 {
+		t.Fatalf("dry run with a bad key: %d %s", w.Code, w.Body.String())
 	}
 	// The audit record of a real create keeps the key. audit.Init is process-global
 	// (first call wins), so its dir may be an earlier test's removed TempDir.

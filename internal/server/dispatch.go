@@ -39,11 +39,11 @@ var connectorDispatches = map[string]connectorDispatch{
 		body, err := s.executeLocalServiceConnector(ws, op, params)
 		return 200, body, err
 	}},
-	"mcp":          {pickEnv: true, shape: true, run: (*Server).executeMcpConnector},
-	"email":        {pickEnv: true, run: (*Server).executeEmailConnector},
-	"jira-worklog": {pickEnv: true, shape: true, run: (*Server).executeJiraWorklog},
-	"jira-move":    {pickEnv: true, shape: true, run: (*Server).executeJiraMove},
-	"uonet":        {pickEnv: true, shape: true, run: (*Server).executeUonetConnector},
+	"mcp":              {pickEnv: true, shape: true, run: (*Server).executeMcpConnector},
+	"email":            {pickEnv: true, run: (*Server).executeEmailConnector},
+	"jira-worklog":     {pickEnv: true, shape: true, run: (*Server).executeJiraWorklog},
+	"jira-move":        {pickEnv: true, shape: true, run: (*Server).executeJiraMove},
+	"uonet":            {pickEnv: true, shape: true, run: (*Server).executeUonetConnector},
 	"outlook-calendar": {pickEnv: true, shape: true, run: (*Server).executeOutlookCalendar},
 }
 
