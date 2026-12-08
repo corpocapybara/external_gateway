@@ -503,6 +503,10 @@ func (s *Session) call(ctx context.Context, ep endpoint, query url.Values, body 
 	switch {
 	case resp.StatusCode >= 300 && resp.StatusCode < 400, resp.StatusCode == http.StatusUnauthorized:
 		return nil, ErrSessionExpired
+	case resp.StatusCode == http.StatusConflict && ep.module == moduleMessages:
+		// The messages host answers a stale (long idle) session with 409; a
+		// new login cures it (EG0095).
+		return nil, ErrSessionExpired
 	case resp.StatusCode >= 400:
 		return nil, fmt.Errorf("uonet: status %d from %s", resp.StatusCode, u.Hostname())
 	}

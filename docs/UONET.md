@@ -50,7 +50,7 @@ Only `uonet.students` has `response.allow_fields`; the other ops return the upst
 
 ## Errors
 
-A student-module `success: false` answer, malformed JSON, HTML from the messages module, an upstream 4xx/5xx or a response over 8 MiB is an error (`"status":"error"` with the reason, the feedback message when the upstream gave one), never data. An expired session (a redirect, a 401 or an HTML answer) at least 60 s old is logged in again once and the call retried once. A session under 60 s old, or one this call just logged in, that is answered as expired is not logged in again: the call fails with `uonet session expired within 60 s of its login; no new login until it is 60 s old` and the session stays cached, so a site that answers every call that way costs one login a minute, not one per call (EG0078).
+A student-module `success: false` answer, malformed JSON, HTML from the messages module, an upstream 4xx/5xx or a response over 8 MiB is an error (`"status":"error"` with the reason, the feedback message when the upstream gave one), never data. An expired session (a redirect, a 401, an HTML answer, or a 409 from the messages module, which the messages host answers to a long-idle session, EG0095) at least 60 s old is logged in again once and the call retried once. A session under 60 s old, or one this call just logged in, that is answered as expired is not logged in again: the call fails with `uonet session expired within 60 s of its login; no new login until it is 60 s old` and the session stays cached, so a site that answers every call that way costs one login a minute, not one per call (EG0078).
 
 ## Known limits
 
