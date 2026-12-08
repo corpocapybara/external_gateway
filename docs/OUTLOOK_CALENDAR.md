@@ -103,7 +103,8 @@ Param rules (in the ops file and rechecked by the connector):
 
 egw stores `key` on the event in its own single-value extended property
 (`String {f844ddb7-fb76-48ce-a530-a450b2ce4221} Name egwKey`). `event_create` first looks the key up in that
-calendar: a hit returns `created:false` with the existing event and creates nothing. Lookup and create run under an
+calendar: a hit returns `created:false` with the existing event and creates nothing, its `start`/`end` in the call's
+`time_zone` (egw sends `Prefer: outlook.timezone`; without it Graph answers in UTC). Lookup and create run under an
 in-process lock per workspace, calendar and key, so two concurrent calls with one key create one event. The key is
 unique per calendar, compared byte for byte. If the create errors after Graph may have stored the event (5xx, a
 dropped connection, an unreadable reply), the error says so: call again with the same key.
