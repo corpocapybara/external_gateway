@@ -385,6 +385,8 @@ func TestRelogin(t *testing.T) {
 		},
 		"401":  func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) },
 		"html": func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "\xef\xbb\xbf  <html>sign in</html>") },
+		// Messages module only (EG0095); a student 409 is a plain error (TestUpstreamFailures).
+		"409": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusConflict) },
 	}
 	for _, mod := range []struct {
 		name, action string
@@ -395,6 +397,9 @@ func TestRelogin(t *testing.T) {
 		{"messages", "mailboxes", nil, "uonetplus-wiadomosciplus.edu.test", "api/Skrzynki"},
 	} {
 		for kind, answer := range expired {
+			if kind == "409" && mod.name == "student" {
+				continue
+			}
 			for _, failures := range []int{1, 2} {
 				t.Run(fmt.Sprintf("%s %s x%d", mod.name, kind, failures), func(t *testing.T) {
 					f := newFake(t)
@@ -576,6 +581,8 @@ func TestUpstreamFailures(t *testing.T) {
 		{"student 500", "timetable", nil, func(w http.ResponseWriter) { w.WriteHeader(500) }, "status 500", 1},
 		{"student 403", "timetable", nil, func(w http.ResponseWriter) { w.WriteHeader(403) }, "status 403", 1},
 		{"student 404", "timetable", nil, func(w http.ResponseWriter) { w.WriteHeader(404) }, "status 404", 1},
+		{"student 409", "timetable", nil, func(w http.ResponseWriter) { w.WriteHeader(409) }, "status 409", 1},
+		{"messages 409", "mailboxes", nil, func(w http.ResponseWriter) { w.WriteHeader(409) }, "expired within 60 s of its login", 1},
 		{"messages HTML", "mailboxes", nil, func(w http.ResponseWriter) { fmt.Fprint(w, "<html>Error</html>") }, "expired within 60 s of its login", 1},
 		{"messages 500", "mailboxes", nil, func(w http.ResponseWriter) { w.WriteHeader(502) }, "status 502", 1},
 		{"messages malformed", "messages", nil, func(w http.ResponseWriter) { fmt.Fprint(w, `[{"a":`) }, "not valid JSON", 1},
