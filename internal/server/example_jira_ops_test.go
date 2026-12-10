@@ -70,7 +70,7 @@ func TestExampleJiraOps(t *testing.T) {
 		return r
 	}
 
-	ops := []string{"jira.create", "jira.edit", "jira.link", "jira.link_delete", "jira.versions", "jira.editmeta", "jira.issue"}
+	ops := []string{"jira.create", "jira.edit", "jira.link", "jira.link_delete", "jira.versions", "jira.editmeta", "jira.issue", "jira.attachments"}
 	cfg := &config.Config{
 		Workspaces: map[string]config.Workspace{"acme": {
 			Policy: config.WorkspacePolicy{JiraProjects: []string{"ACME"}},
@@ -140,6 +140,23 @@ func TestExampleJiraOps(t *testing.T) {
 			}},
 		{name: "editmeta", op: "jira.editmeta", body: `{"key":"ACME-1"}`, handler: ok200,
 			want: []exReq{{"GET", "/rest/api/3/issue/ACME-1/editmeta", "", ""}}},
+		{name: "attachments", op: "jira.attachments", body: `{"key":"ACME-1"}`,
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(`{"id":"10100","key":"ACME-1","self":"http://x","fields":{"attachment":[{"id":"501","self":"http://x/501","filename":"a.png","size":12,"mimeType":"image/png","created":"2026-12-01T10:00:00.000+0100","content":"http://x/c/501","author":{"displayName":"N"}}]}}`))
+			},
+			want: []exReq{{"GET", "/rest/api/3/issue/ACME-1", "fields=attachment", ""}},
+			check: func(t *testing.T, out map[string]interface{}) {
+				// Metadata only: id, filename, size, mimeType, created; no download URL, self or author.
+				att, _ := out["fields"].(map[string]interface{})["attachment"].([]interface{})
+				if len(att) != 1 {
+					t.Fatalf("jira.attachments answer = %v", out)
+				}
+				a := att[0].(map[string]interface{})
+				if a["id"] != "501" || a["filename"] != "a.png" || a["size"] != float64(12) || a["mimeType"] != "image/png" ||
+					a["created"] == nil || a["content"] != nil || a["self"] != nil || a["author"] != nil || out["self"] != nil {
+					t.Errorf("attachment shaping = %v", out)
+				}
+			}},
 		{name: "issue", op: "jira.issue", body: `{"key":"ACME-1"}`,
 			handler: func(w http.ResponseWriter, r *http.Request) {
 				w.Write([]byte(`{"id":"10100","key":"ACME-1","self":"http://x/10100","fields":{"summary":"s","status":{"name":"Open","id":"1"}}}`))
