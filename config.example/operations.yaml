@@ -181,6 +181,30 @@ operations:
         projects: $workspace.jira_projects
         issue_keys: [key]
 
+  # Lists one issue's attachments, metadata only (read-only): pass an `id` to jira.attachment_content
+  # (same key) to get its content. The download URLs (`content`, `self`) are not returned.
+  jira.attachments:
+    connector: http-rest
+    site: jira
+    method: GET
+    path: /rest/api/3/issue/{key}?fields=attachment
+    params:
+      key:
+        type: string
+        required: true
+    constraints:
+      - type: jira_key_scope
+        projects: $workspace.jira_projects
+        issue_keys: [key]
+    response:
+      allow_fields:
+        - key
+        - fields.attachment[].id
+        - fields.attachment[].filename
+        - fields.attachment[].size
+        - fields.attachment[].mimeType
+        - fields.attachment[].created
+
   # Reads one issue; `id` is the numeric issue id other APIs want (e.g. a bulk move's parent).
   jira.issue:
     connector: http-rest

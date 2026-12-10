@@ -472,6 +472,7 @@ globex/acme tables below describe their own (older) op files, which are unchange
 | jira.versions | GET `/rest/api/3/project/{project}/versions` | `project` (enum from `jira_projects`) | returns id, name, released, archived, releaseDate |
 | jira.editmeta | GET `/rest/api/3/issue/{key}/editmeta` | `key` | `key` in scope |
 | jira.attachment_content | `jira_attachment_content` handler, Cloud (EG0082) | `key`, and `id` or `filename` (a media node's `alt`) | `key` in scope; 10 MB cap; see Jira attachment content |
+| jira.attachments | GET `/rest/api/3/issue/{key}?fields=attachment` (read-only) | `key` | `key` in scope; returns `key` and `fields.attachment[]` with `id`, `filename`, `size`, `mimeType`, `created` (no download URL); feed `id` to jira.attachment_content |
 | jira.issue | GET `/rest/api/3/issue/{key}` | `key` | `key` in scope; returns `key`, numeric `id`, summary, status, type, parent key, fixVersions names |
 | jira.convert_subtask | connector `jira-move` (**write**, below) | `key` (sub-task), `parent` (epic) | both keys in scope; same project; type checks |
 
