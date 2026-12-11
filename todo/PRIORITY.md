@@ -6,7 +6,7 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P0
 
-none
+- EG0097 · draft · connectors · M — GDocs & GSheets
 
 ## P1
 
