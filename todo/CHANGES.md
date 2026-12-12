@@ -8,3 +8,4 @@
 - 2026-12-04 EG0081 postgres.exec: one DELETE/UPDATE with WHERE on dev/stg, row cap, preview; env_scope constraint; int params refuse fractions
 - 2026-12-07 EG0089 Gmail enabled for a workspace (list_mailboxes, search, read, send); docs/GMAIL.md gains a no-echo App Password store script, a Verify step and the search criteria note
 - 2026-12-09 EG0095 uonet: a 409 from the messages host on a long-idle session now triggers one re-login instead of failing every call until restart
+- 2026-12-12 EG0099 Google Sheets ops gsheets.list/get/read/update/append on a gsheets site sharing the gdocs OAuth tokens; new array param type
