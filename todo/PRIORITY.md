@@ -17,6 +17,7 @@ same commit as the todo change (todo rules, section "Without the tool").
 ## P2
 
 - EG0096 · draft · unset · S — Apply ToDo tool changes to this repo's docs
+- EG0102 · draft · connectors · S — gdocs.list and gdocs.search ops get Google HTML 400
 
 ## P3
 
