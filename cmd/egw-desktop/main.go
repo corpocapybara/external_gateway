@@ -42,6 +42,9 @@ type app struct {
 	checking    bool
 	rechecking  map[string]int
 	onChange    func()
+	// consents are the pending Google consents per workspace, from the 30 s poll (EG0100).
+	consents       map[string][]consentRow
+	consentPolling bool
 }
 
 type instanceFile struct {
@@ -106,6 +109,7 @@ func main() {
 
 	go func() { log.Fatal(a.serve(l)) }()
 	go a.checkLoop()
+	go a.consentLoop()
 	if !*tray {
 		go a.openUI()
 	}
