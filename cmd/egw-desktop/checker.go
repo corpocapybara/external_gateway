@@ -32,6 +32,8 @@ type todoAction struct {
 	WS     string `json:"ws,omitempty"`
 	Secret string `json:"secret,omitempty"`
 	Arg    string `json:"arg,omitempty"`
+	Site   string `json:"site,omitempty"`
+	Env    string `json:"env,omitempty"`
 }
 
 type todo struct {
@@ -241,12 +243,19 @@ func (a *app) todos() []todo {
 		results[k] = v
 	}
 	warnDays := a.settings.ExpiryWarnDays
+	consents := make(map[string][]consentRow, len(a.consents))
+	for k, v := range a.consents {
+		consents[k] = v
+	}
 	a.mu.Unlock()
+	now := time.Now()
 
 	var out []todo
 	add := func(t todo) { out = append(out, t) }
 
 	for _, ws := range a.workspaceNames() {
+		// First, and before the no-result skip: a pending sign-in is time-bound (EG0100 D4).
+		out = append(out, consentTodos(ws, consents[ws], now)...)
 		r := results[ws]
 		if r == nil {
 			continue
