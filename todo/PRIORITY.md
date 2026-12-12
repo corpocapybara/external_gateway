@@ -10,13 +10,13 @@ none
 
 ## P1
 
-- EG0099 · draft · connectors · M — GSheets operations
 - EG0100 · draft · cli-tools · M — egw-desktop: show pending Google OAuth consent
 - EG0101 · draft · connectors · S — uonet: expose which pupil a Vulcan message is for
 
 ## P2
 
 - EG0096 · draft · unset · S — Apply ToDo tool changes to this repo's docs
+- EG0099 · draft · connectors · M — GSheets operations
 
 ## P3
 
