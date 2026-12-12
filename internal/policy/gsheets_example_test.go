@@ -36,7 +36,7 @@ func TestGsheetsExampleOps(t *testing.T) {
 		if d, _ := op.Params["valueInputOption"].Default.(string); d != "RAW" {
 			t.Errorf("%s: valueInputOption default %q, want RAW", id, d)
 		}
-		if v.Type != "array" || !v.Required || v.MaxItems != 500 {
+		if v.Type != "array" || !v.Rows || !v.Required || v.MaxItems != 500 {
 			t.Errorf("%s: values def %+v", id, v)
 		}
 	}
@@ -86,7 +86,7 @@ func TestGsheetsExampleOps(t *testing.T) {
 }
 
 func TestArrayParamValidation(t *testing.T) {
-	op := &Operation{Params: map[string]ParamDef{"values": {Type: "array", MaxItems: 2}}}
+	op := &Operation{Params: map[string]ParamDef{"values": {Type: "array", MaxItems: 2}, "rows": {Type: "array", Rows: true, MaxItems: 2}}}
 	reg := &OperationRegistry{}
 	cases := []struct {
 		name string
@@ -100,6 +100,29 @@ func TestArrayParamValidation(t *testing.T) {
 	}
 	for _, c := range cases {
 		err := reg.ValidateParams(op, map[string]interface{}{"values": c.val}, nil)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err=%v, want ok=%v", c.name, err, c.ok)
+		}
+	}
+}
+
+func TestRowsParamValidation(t *testing.T) {
+	op := &Operation{Params: map[string]ParamDef{"v": {Type: "array", Rows: true, MaxItems: 2}}}
+	reg := &OperationRegistry{}
+	cases := []struct {
+		name string
+		val  interface{}
+		ok   bool
+	}{
+		{"scalars", []interface{}{[]interface{}{"a", 1.0, true, nil}[:2]}, true},
+		{"empty", []interface{}{}, true},
+		{"flat row", []interface{}{"a"}, false},
+		{"object cell", []interface{}{[]interface{}{map[string]interface{}{"a": 1.0}}}, false},
+		{"nested cell", []interface{}{[]interface{}{[]interface{}{1.0}}}, false},
+		{"too wide", []interface{}{[]interface{}{"a", "b", "c"}}, false},
+	}
+	for _, c := range cases {
+		err := reg.ValidateParams(op, map[string]interface{}{"v": c.val}, nil)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err=%v, want ok=%v", c.name, err, c.ok)
 		}
