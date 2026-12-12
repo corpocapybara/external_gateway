@@ -39,12 +39,14 @@ All ops are `connector: uonet`, `site: uonet`, take `env` (required, as the emai
 | `uonet.exams` | `student`, `date` | `Sprawdziany.mvc/Get` for the week and school year |
 | `uonet.homework` | `student`, `date` | `Homework.mvc/Get` for the week and school year |
 | `uonet.mailboxes` | | `api/Skrzynki` |
-| `uonet.messages` | `last_id` (integer, default 0), `page_size` (1..100, default 50) | `api/Odebrane`, the inbox list |
-| `uonet.message` | `api_global_key` (GUID from the list) | `api/WiadomoscSzczegoly`, full text |
+| `uonet.messages` | `last_id` (integer, default 0), `page_size` (1..100, default 50) | `api/Odebrane`, the inbox list; each item gets `pupil` (below) |
+| `uonet.message` | `api_global_key` (GUID from the list) | `api/Skrzynki`, then `api/WiadomoscSzczegoly`, full text; gets `pupils` (below) |
 
-Only `uonet.students` has `response.allow_fields`; the other ops return the upstream data as is, on purpose: the e-diary payloads vary. `page_size` is limited to 1..100 by policy validation (`min`/`max` in the op), and the connector checks it again.
+Only `uonet.students` has `response.allow_fields`; the other ops return the upstream data as is, on purpose: the e-diary payloads vary (only `pupil` and `pupils` are added to messages, below). `page_size` is limited to 1..100 by policy validation (`min`/`max` in the op), and the connector checks it again.
 
 `date` is `YYYY-MM-DD` on any weekday, default today in Europe/Warsaw; the week is sent as its Monday. The school year is the child's `DziennikRokSzkolny`. The action is the op's `path` (a fixed table in the connector); no path or host value from an agent reaches the upstream.
+
+**Which pupil a message is for (EG0101, design `docs/design/EG0101-uonet-message-pupil.md`).** A parent account has one mailbox per child; `uonet.mailboxes` lists them, each `nazwa` formatted `<parent first last> - R - <pupil surname> <pupil first name> - (<school>)`. Every `uonet.messages` item carries `skrzynka`, the `nazwa` of the mailbox it arrived in, and the gateway adds `pupil`: the third ` - ` part of `skrzynka`, trimmed, verbatim as Vulcan writes it (surname first, e.g. `Kowalska Anna`; a school part holding ` - ` does not shift it). No `pupil` when `skrzynka` is missing, not a string, has fewer than 4 parts or a blank third part, or when the item already has a `pupil` key; other fields are passed through with their values and order. A message sent to several children is listed once, under one mailbox only, so `pupil` then names one of them. `uonet.message` first reads `api/Skrzynki` (a failure there is the call's error, and the message is not opened), then the detail, and adds `pupils`: the pupil parts of the detail's `odbiorcy` entries that are one of the account's own mailboxes, in `odbiorcy` order (other recipients, non-string entries and names without a pupil part are skipped); no such entry, or no `odbiorcy` array, means no `pupils`. Match a pupil to a child by mailbox, not by `uonet.students`: that op masks the names of a child without a school diary (`X****`, `IdDziennik` 0).
 
 **Side effect:** reading an unread message with `uonet.message` may mark it read on Vulcan's side (owner accepted this, 2026-11-28). Use `uonet.messages` (list) when that matters.
 
@@ -64,4 +66,5 @@ Accepted by the owner on 2026-11-30 (EG0078), not fixed:
 
 - Unit and integration tests: `go run ./cmd/tools/gotest2junit ./internal/connectors/uonet ./internal/connectors/sessioncache`, `go run ./cmd/tools/gotest2junit -run Uonet ./internal/server`. They run against an httptest TLS server standing in for every `*.edu.test` host; the real upstream is not called.
 - e2e (live, one login, no retry on a refusal): the owner sets the password secret, the branch build is deployed with `deploy/update.ps1` from a checkout holding the workspace `config.*.yaml` and `operations.*.yaml`, then `uonet.students`, `uonet.grades`, `uonet.timetable`, `uonet.messages` and `uonet.message` are called on the workspace port with its agent token.
+- e2e for `pupil`/`pupils` (EG0101): call `uonet.mailboxes`, then `uonet.messages` (page with `last_id` until both children's mailboxes are seen) and check that every item whose `skrzynka` is a mailbox `nazwa` has `pupil` equal to its third ` - ` part; then call `uonet.message` only with an `apiGlobalKey` of a list item with `przeczytana: true` (no read side effect) and check `pupils`. If no list item shows `przeczytana`, stop and ask the owner instead of opening an unread message.
 - The `X-V-*` headers and the `VParam` token of the web app are not sent (calls succeed without them); if Vulcan starts requiring them, that is a follow-up.
