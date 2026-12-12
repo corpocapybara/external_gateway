@@ -10,7 +10,7 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P1
 
-none
+- EG0099 · draft · connectors · M — GSheets operations
 
 ## P2
 
