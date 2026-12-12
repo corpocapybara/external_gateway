@@ -104,6 +104,9 @@ func TestOpRequests(t *testing.T) {
 			if _, ok := res[key]; !ok {
 				t.Errorf("result %s has no %q", out, key)
 			}
+			if tc.action == "message" {
+				assertBoxesBeforeDetail(t, f) // EG0101 D4
+			}
 		})
 	}
 
