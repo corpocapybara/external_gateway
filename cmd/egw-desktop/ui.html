@@ -191,7 +191,7 @@ function render() {
 }
 
 const sevBadge = { bad: ['b-bad', 'Problem'], warn: ['b-warn', 'Attention'], info: ['b-idle', 'Info'] };
-const actionLabel = { secret: 'Fix secret', service: 'Start service', 'enable-admin': 'Enable admin API', publish: 'Publish', deploy: 'Deploy build', open: 'Open' };
+const actionLabel = { secret: 'Fix secret', service: 'Start service', 'enable-admin': 'Enable admin API', publish: 'Publish', deploy: 'Deploy build', open: 'Open', 'google-signin': 'Sign in to Google' };
 function renderTodo() {
   const ov = state.ov, todos = ov.todos || [];
   let html = '';
@@ -224,6 +224,13 @@ async function doTodo(i, btn) {
     case 'enable-admin': return regenerateAdmin(a.ws, btn);
     case 'publish': return publish(a.ws, a.arg === 'restart', btn);
     case 'deploy': return deploy(btn);
+    case 'google-signin': {
+      const done = busy(btn, 'Opening...');
+      try { await api('/api/oauth-consent/open', { ws: a.ws, site: a.site, env: a.env }); toast('Opened Google sign-in in your browser', 'info'); }
+      catch (e) { toast(e.message, 'bad'); }
+      finally { done(); }
+      return;
+    }
     default: selectTab(a.ws || 'todo');
   }
 }

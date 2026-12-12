@@ -127,8 +127,8 @@ func openWindow(u string) {
 
 // openUnelevated asks Explorer (which runs unelevated) to open the URL, so the browser
 // does not inherit this process's admin token.
-func openUnelevated(u string) {
-	exec.Command("explorer.exe", u).Start()
+func openUnelevated(u string) error {
+	return exec.Command("explorer.exe", u).Start()
 }
 
 var instanceMutex windows.Handle
