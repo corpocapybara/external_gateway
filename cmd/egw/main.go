@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/external_gateway/internal/admintoken"
 	"github.com/external_gateway/internal/audit"
 	"github.com/external_gateway/internal/config"
 	"github.com/external_gateway/internal/policy"
@@ -200,6 +201,9 @@ func setup(cfg *config.Config, opsPath_ string, port_ int, logger zerolog.Logger
 	}
 	reg.TunnelChecker = newTunnelChecker(cfg)
 
+	if err := admintoken.Ensure(); err != nil {
+		logger.Warn().Err(err).Msg("admin machine token file not available")
+	}
 	srv := server.New(cfg, reg, opsPath_, logger)
 	// Let /admin/reload rebuild the tunnel checker for the freshly-loaded config;
 	// without this the reloaded registry has a nil checker and every tunnel-gated

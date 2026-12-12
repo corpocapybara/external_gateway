@@ -91,7 +91,19 @@ With `egw-admin.exe`, pass the same token via `-token` (it sets the `Authorizati
 .\egw-admin.exe -workspace acme -name gitlab -value "glpat-xxx" -admin http://127.0.0.1:<port>/admin -token $adminToken
 ```
 
-If `admin_token_sha256` is empty or unset, every admin call fails with `401 unauthorized` (fail-closed since commit `cf41f75`, `authenticateAdmin` in `internal/server/server.go`). Set it before using `egw-admin`.
+### Machine admin token (no setup)
+
+On start the gateway ensures `%ProgramFiles%\external_gateway\admin-token` (`internal/admintoken`; fixed path, no
+environment override): a random 64-hex token in a file created with a protected DACL (SYSTEM + Administrators only)
+set atomically, written via temp file + rename. The file is trusted only when it and its directory are owned by
+SYSTEM, Administrators or TrustedInstaller, it is not a reparse point and its content is well-formed; otherwise
+`Read` ignores it and `Ensure` replaces it (or refuses when the directory is untrusted). Never move it to
+`%ProgramData%`: normal users can create entries there and plant a token. The admin API accepts it next to
+`admin_token_sha256`. `egw-admin` without `-token` uses `EGW_ADMIN_TOKEN`, else this file, so from an elevated shell
+it just works; a non-elevated shell gets "cannot read admin token file", and a missing file "no admin token".
+
+With neither `admin_token_sha256` nor the token file, every admin call fails with `401 unauthorized` (fail-closed since
+commit `cf41f75`, `authenticateAdmin` in `internal/server/server.go`).
 
 ## Deleting secrets
 

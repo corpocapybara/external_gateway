@@ -30,6 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/external_gateway/internal/admintoken"
 	"github.com/external_gateway/internal/audit"
 	"github.com/external_gateway/internal/config"
 	"github.com/external_gateway/internal/connectors"
@@ -2616,21 +2617,25 @@ func (s *Server) authenticate(r *http.Request) string {
 }
 
 func (s *Server) authenticateAdmin(r *http.Request) bool {
-	adminSHA := s.cfg().AdminTokenSHA
-	if adminSHA == "" {
-		// Fail closed: admin endpoints stay disabled until an admin token is
-		// configured. Previously this returned true, leaving /admin/* — secret
-		// set/delete, diag, reload — open to any caller when the token was unset.
-		return false
-	}
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, "Bearer ") {
 		return false
 	}
 	token := strings.TrimPrefix(auth, "Bearer ")
+	if token == "" {
+		return false
+	}
 	h := sha256.Sum256([]byte(token))
 	got := hex.EncodeToString(h[:])
-	return subtle.ConstantTimeCompare([]byte(got), []byte(adminSHA)) == 1
+	// Fail closed: with neither an admin_token_sha256 nor a machine token file, no token matches.
+	if adminSHA := s.cfg().AdminTokenSHA; adminSHA != "" && subtle.ConstantTimeCompare([]byte(got), []byte(adminSHA)) == 1 {
+		return true
+	}
+	// Machine token: a file only Administrators and SYSTEM can read, created by the gateway on first start.
+	if mt, err := admintoken.Read(); err == nil && mt != "" {
+		return subtle.ConstantTimeCompare([]byte(token), []byte(mt)) == 1
+	}
+	return false
 }
 
 func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operation, params map[string]interface{}, workspace string) (int, []byte, error) {

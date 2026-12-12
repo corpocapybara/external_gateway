@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/external_gateway/internal/admintoken"
 )
 
 var (
@@ -18,7 +20,7 @@ var (
 	value     = flag.String("value", "", "Secret value (reads stdin if empty)")
 	action    = flag.String("action", "set", "Action: set, delete")
 	adminAddr = flag.String("admin", "http://127.0.0.1:8443/admin", "Admin API address")
-	token     = flag.String("token", "", "Admin bearer token (required if admin_token_sha256 is configured)")
+	token     = flag.String("token", "", "Admin bearer token (default: EGW_ADMIN_TOKEN, else the Administrators-only machine token file)")
 )
 
 // newAdminRequest builds a request to the admin API, attaching the bearer
@@ -30,9 +32,20 @@ func newAdminRequest(method, url string, body []byte) (*http.Request, error) {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if *token != "" {
-		req.Header.Set("Authorization", "Bearer "+*token)
+	tok := *token
+	if tok == "" {
+		tok = strings.TrimSpace(os.Getenv("EGW_ADMIN_TOKEN"))
 	}
+	if tok == "" {
+		tok, err = admintoken.Read()
+		if err != nil {
+			return nil, fmt.Errorf("cannot read admin token file %s (run from an elevated Administrator shell): %w", admintoken.Path(), err)
+		}
+	}
+	if tok == "" {
+		return nil, fmt.Errorf("no admin token: %s is missing or not trusted (start the gateway service once to create it), or pass -token", admintoken.Path())
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
 	return req, nil
 }
 
