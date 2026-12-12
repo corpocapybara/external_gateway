@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/external_gateway/internal/config"
@@ -159,6 +160,10 @@ func (a *app) openConsent(ws, site, env string) error {
 	a.mu.Unlock()
 	if u == "" {
 		return fmt.Errorf("no pending Google sign-in for %s %s/%s", ws, site, env)
+	}
+	// Explorer runs whatever it is handed: only an https web address goes there.
+	if p, err := url.Parse(u); err != nil || p.Scheme != "https" || p.Host == "" {
+		return fmt.Errorf("the gateway's sign-in link for %s %s/%s is not an https address", ws, site, env)
 	}
 	return openURL(u)
 }

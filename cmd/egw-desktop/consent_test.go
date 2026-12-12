@@ -132,6 +132,16 @@ func TestConsentOpen(t *testing.T) {
 	if len(opened) != 1 {
 		t.Fatalf("unknown triples opened %v", opened)
 	}
+	for _, bad := range []string{"file:///C:/Windows/System32/calc.exe", "calc:", "C:/Windows/notepad.exe", "http://accounts.example/auth", "https://"} {
+		a.consents["w"] = []consentRow{{Site: "gdocs", Env: "prod", ConsentURL: bad}}
+		if err := a.openConsent("w", "gdocs", "prod"); err == nil {
+			t.Errorf("%q opened", bad)
+		}
+	}
+	if len(opened) != 1 {
+		t.Fatalf("non-https URLs reached openURL: %v", opened)
+	}
+	a.consents["w"] = []consentRow{{Site: "gdocs", Env: "prod", ConsentURL: "https://held"}}
 	fail = errors.New("explorer failed")
 	if err := a.openConsent("w", "gdocs", "prod"); err == nil || err.Error() != "explorer failed" {
 		t.Fatalf("open failure = %v", err)
