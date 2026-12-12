@@ -93,6 +93,11 @@ consent once in a browser and it keeps the tokens fresh from then on.
 - The link lives 10 minutes and works once; repeated calls meanwhile return the same link.
   A gateway restart or `/admin/reload` drops it (the next call makes a new one).
 - The consent URL is never written to the audit log or the gateway log.
+- The owner also sees it without the agent: `GET /admin/oauth/consents?workspace=<ws>` (admin token)
+  lists the live, unused consents (`workspace`, `site`, `env`, `consent_url`, `expires_at`), and the
+  desktop app (`ExternalGateway.exe`) polls it every 30 s and shows each as a To-do item "Sign in to
+  Google: <site>/<env>" with a Windows notification; its **Sign in to Google** button opens the link
+  in the default browser (EG0100). Sites sharing one access secret share one consent and one item.
 
 ### Option 1: Manual OAuth flow with refresh token
 
