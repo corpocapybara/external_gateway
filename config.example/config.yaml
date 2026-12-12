@@ -273,6 +273,23 @@ workspaces:
                 - https://www.googleapis.com/auth/documents
                 - https://www.googleapis.com/auth/drive.metadata.readonly
                 - https://www.googleapis.com/auth/spreadsheets
+      # Drive API (gdocs.list, gdocs.search; EG0102): Drive lives on www.googleapis.com, not
+      # docs.googleapis.com. Same secret_ref and oauth block as gdocs, so both sites share one
+      # token pair and one pending consent.
+      gdrive:
+        environments:
+          prod:
+            base_url: https://www.googleapis.com
+            auth:
+              type: bearer
+            secret_ref: secret://initech/gdocs
+            oauth:
+              client_json_ref: secret://initech/gclientsecret
+              refresh_secret_ref: secret://initech/gdocs-refresh
+              scopes:
+                - https://www.googleapis.com/auth/documents
+                - https://www.googleapis.com/auth/drive.metadata.readonly
+                - https://www.googleapis.com/auth/spreadsheets
     policy:
       github_repos:
         - ""  # Set to actual repos
