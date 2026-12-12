@@ -240,6 +240,32 @@ func TestOAuthCrossWorkspaceSecretNotWritten(t *testing.T) {
 	if v, _ := h.store.Resolve("other", "api"); string(v) != "theirs" || h.stored(t, "api-refresh") != "r1" || te.calls.Load() != 0 {
 		t.Fatalf("callback wrote: other/api %q, refresh %q, token calls %d", v, h.stored(t, "api-refresh"), te.calls.Load())
 	}
+
+	// A foreign refresh_secret_ref: neither the refresh (rotation write) nor the callback writes it.
+	t.Run("foreign refresh_secret_ref", func(t *testing.T) {
+		env := h.s.cfg().Workspaces["w"].Sites["api"].Environments["prod"]
+		oa := *env.OAuth
+		oa.RefreshSecretRef = "secret://other/api-refresh"
+		env.OAuth = &oa
+		h.store.Set("other", "api-refresh", []byte("their-r"))
+		if res := h.s.refreshOAuthToken(&env, "w", "old"); res.outcome == refreshRetry {
+			t.Fatal("refresh with a foreign refresh_secret_ref succeeded")
+		}
+		p := &pendingConsent{workspace: "w", secretRef: "secret://w/api", refreshRef: "secret://other/api-refresh", creds: creds,
+			verifier: "v", redirectURI: "http://127.0.0.1:1/oauth/callback"}
+		if err := h.s.exchangeConsentCode(p, "code"); err == nil {
+			t.Fatal("callback exchange into a foreign refresh_secret_ref succeeded")
+		}
+		if v, _ := h.store.Resolve("other", "api-refresh"); string(v) != "their-r" || h.stored(t, "api") != "old" || te.calls.Load() != 0 {
+			t.Fatalf("wrote: other/api-refresh %q, access %q, token calls %d", v, h.stored(t, "api"), te.calls.Load())
+		}
+		// And no consent listener is opened for such an env.
+		h.s.consents.listen = func() (net.Listener, error) { t.Fatal("listener opened"); return nil, nil }
+		cerr, ok := h.s.startConsent(&env, "w", "api", "prod").(*oauthConsentError)
+		if !ok || cerr.URL != "" || !strings.Contains(cerr.Detail, "outside workspace") {
+			t.Fatalf("startConsent = %+v", cerr)
+		}
+	})
 }
 
 func TestOAuthClientJSONRefresh(t *testing.T) {
@@ -357,10 +383,13 @@ func TestOAuthMissingAccessTokenRefreshesFirst(t *testing.T) {
 		te := newTokenEndpoint(t, 0)
 		h := apiHarness(t, u, te.srv.URL)
 		h.store.Delete("w", "api")
+		waiting := make(chan struct{}, 1)
+		hook := func() { waiting <- struct{}{} }
+		h.s.oauthLockHook.Store(&hook)
 		h.s.oauthRefreshMu.Lock()
 		done := make(chan error, 1)
 		go func() { done <- h.callAPI() }()
-		time.Sleep(100 * time.Millisecond)
+		<-waiting // the call is about to wait for the lock, its access token still missing
 		if err := secrets.GetResolver().Set("w", "api", []byte("new")); err != nil {
 			t.Fatal(err)
 		}
@@ -385,6 +414,8 @@ func TestOAuthConsentStart(t *testing.T) {
 	h := jsonHarness(t, u, te, "")
 	h.store.Delete("w", "api")
 	h.store.Delete("w", "api-refresh")
+	var logBuf bytes.Buffer
+	h.s.logger = zerolog.New(&logBuf)
 	// An earlier test's t.TempDir may already be gone: recreate the shared audit dir.
 	if err := os.MkdirAll(audit.GetLogger().Dir(), 0700); err != nil {
 		t.Fatal(err)
@@ -420,6 +451,14 @@ func TestOAuthConsentStart(t *testing.T) {
 			if bytes.Contains(b, []byte(s)) {
 				t.Fatalf("audit file %s contains %q", f, s)
 			}
+		}
+	}
+	if !strings.Contains(logBuf.String(), "OAuth consent started") {
+		t.Fatalf("log lacks the consent start line:\n%s", logBuf.String())
+	}
+	for _, s := range []string{q.Get("state"), q.Get("code_challenge"), "accounts.example"} {
+		if strings.Contains(logBuf.String(), s) {
+			t.Fatalf("log contains %q:\n%s", s, logBuf.String())
 		}
 	}
 
@@ -530,6 +569,11 @@ func TestOAuthConsentCallback(t *testing.T) {
 	h.store.Delete("w", "api")
 	h.store.Delete("w", "api-refresh")
 	cu := h.consentURL(t)
+	key := cooldownKey("w", h.envPtr())
+	h.s.oauthCooldown.start(key, h.s.oauthCooldown.generation(), time.Hour)
+	if !h.s.oauthCooldown.cooling(key) {
+		t.Fatal("setup: no cooldown")
+	}
 	state := cu.Query().Get("state")
 	code, page := cbGet(t, callbackURL(cu, url.Values{"state": {state}, "code": {"auth-code-xyz"}}))
 	if code != 200 || !strings.Contains(page, "Signed in") || strings.Contains(page, state) || strings.Contains(page, "auth-code-xyz") {
@@ -544,6 +588,9 @@ func TestOAuthConsentCallback(t *testing.T) {
 	if h.stored(t, "api") != "new" || h.stored(t, "api-refresh") != "r9" {
 		t.Fatalf("stored access %q refresh %q", h.stored(t, "api"), h.stored(t, "api-refresh"))
 	}
+	if h.s.oauthCooldown.cooling(key) {
+		t.Fatal("cooldown not cleared by the consent")
+	}
 	waitClosed(t, listenerAddr(cu))
 	if err := h.callAPI(); err != nil {
 		t.Fatalf("op after consent: %v", err)
@@ -557,13 +604,16 @@ func TestOAuthConsentCallbackLock(t *testing.T) {
 	h.store.Delete("w", "api")
 	h.store.Delete("w", "api-refresh")
 	cu := h.consentURL(t)
+	waiting := make(chan struct{}, 1)
+	hook := func() { waiting <- struct{}{} }
+	h.s.oauthLockHook.Store(&hook)
 	h.s.oauthRefreshMu.Lock()
 	done := make(chan int, 1)
 	go func() {
 		c, _ := cbGet(t, callbackURL(cu, url.Values{"state": {cu.Query().Get("state")}, "code": {"c"}}))
 		done <- c
 	}()
-	time.Sleep(150 * time.Millisecond)
+	<-waiting // the exchange is about to take the lock the test holds
 	if n := te.calls.Load(); n != 0 {
 		h.s.oauthRefreshMu.Unlock()
 		t.Fatalf("token calls = %d while oauthRefreshMu is held, want 0", n)
@@ -580,6 +630,7 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 		q         func(state string) url.Values
 		answer    func(w http.ResponseWriter, _ url.Values)
 		keepsOpen bool
+		want      int
 	}
 	noRefresh := func(w http.ResponseWriter, _ url.Values) { w.Write([]byte(`{"access_token":"a-only"}`)) }
 	bad := func(w http.ResponseWriter, _ url.Values) {
@@ -587,12 +638,12 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 		w.Write([]byte(`{"error":"invalid_grant"}`))
 	}
 	for _, c := range []tc{
-		{"wrong state", func(string) url.Values { return url.Values{"state": {"nope"}, "code": {"c"}} }, nil, true},
-		{"missing state", func(string) url.Values { return url.Values{"code": {"c"}} }, nil, true},
-		{"error with wrong state", func(string) url.Values { return url.Values{"state": {"nope"}, "error": {"access_denied"}} }, nil, true},
-		{"access_denied", func(s string) url.Values { return url.Values{"state": {s}, "error": {"access_denied"}} }, nil, false},
-		{"exchange 400", func(s string) url.Values { return url.Values{"state": {s}, "code": {"c"}} }, bad, false},
-		{"no refresh_token", func(s string) url.Values { return url.Values{"state": {s}, "code": {"c"}} }, noRefresh, false},
+		{"wrong state", func(string) url.Values { return url.Values{"state": {"nope"}, "code": {"c"}} }, nil, true, 400},
+		{"missing state", func(string) url.Values { return url.Values{"code": {"c"}} }, nil, true, 400},
+		{"error with wrong state", func(string) url.Values { return url.Values{"state": {"nope"}, "error": {"access_denied"}} }, nil, true, 400},
+		{"access_denied", func(s string) url.Values { return url.Values{"state": {s}, "error": {"access_denied"}} }, nil, false, 400},
+		{"exchange 400", func(s string) url.Values { return url.Values{"state": {s}, "code": {"c"}} }, bad, false, 502},
+		{"no refresh_token", func(s string) url.Values { return url.Values{"state": {s}, "code": {"c"}} }, noRefresh, false, 502},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			u := newAPIUpstream(t, "new")
@@ -604,7 +655,7 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 			cu := h.consentURL(t)
 			state := cu.Query().Get("state")
 			code, page := cbGet(t, callbackURL(cu, c.q(state)))
-			if code < 400 || strings.Contains(page, state) {
+			if code != c.want || strings.Contains(page, state) {
 				t.Fatalf("callback = %d %q", code, page)
 			}
 			if h.has("api") || h.has("api-refresh") {
@@ -638,12 +689,16 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 		if code, _ := cbGet(t, "http://"+ru.Host+"/other"); code != 404 {
 			t.Fatalf("other path = %d, want 404", code)
 		}
-		// Hold the lock so the first (valid) callback is mid-exchange while the replay arrives.
+		// Hold the lock so the first (valid) callback is mid-exchange (state already
+		// marked used) while the replay arrives.
+		waiting := make(chan struct{}, 1)
+		hook := func() { waiting <- struct{}{} }
+		h.s.oauthLockHook.Store(&hook)
 		h.s.oauthRefreshMu.Lock()
 		done := make(chan int, 1)
 		q := url.Values{"state": {cu.Query().Get("state")}, "code": {"c"}}
 		go func() { c, _ := cbGet(t, callbackURL(cu, q)); done <- c }()
-		time.Sleep(100 * time.Millisecond)
+		<-waiting
 		code, _ := cbGet(t, callbackURL(cu, q))
 		h.s.oauthRefreshMu.Unlock()
 		if code != 400 {

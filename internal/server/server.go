@@ -80,6 +80,9 @@ type Server struct {
 	oauthCooldown  *oauthCooldown
 	// consents are the pending owner OAuth consents (EG0097), dropped on reload.
 	consents *consentStore
+	// oauthLockHook, when set (tests only), runs just before a refresh or a
+	// consent exchange takes oauthRefreshMu.
+	oauthLockHook atomic.Pointer[func()]
 	// emailRootCAs verifies IMAP/SMTP certificates; nil (system roots) in
 	// production, set only by package-server tests.
 	emailRootCAs *x509.CertPool
@@ -1743,6 +1746,9 @@ type refreshResult struct {
 func (s *Server) refreshOAuthToken(env *config.Environment, workspace, usedToken string) refreshResult {
 	// Serialize refreshes so two concurrent 401s don't each spend (and race on
 	// storing) a rotating refresh token.
+	if hook := s.oauthLockHook.Load(); hook != nil {
+		(*hook)()
+	}
 	s.oauthRefreshMu.Lock()
 	defer s.oauthRefreshMu.Unlock()
 	// Read after the lock: a call that waited across an admin clear uses the new
