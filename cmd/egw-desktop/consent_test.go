@@ -123,7 +123,7 @@ func TestConsentExplorerCmdLine(t *testing.T) {
 	if err != nil || line != `explorer.exe "https://accounts.google.com/o/oauth2/auth?a=1&scope=x,y"` {
 		t.Fatalf("line %q err %v", line, err)
 	}
-	for _, bad := range []string{`https://x/" /select,C:\`, "https://x/\r\n"} {
+	for _, bad := range []string{`https://x/" /select,C:\`, "https://x/\r\n", "https://x/\r", "https://x/\n", `https://x/\`} {
 		if _, err := explorerCmdLine(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}

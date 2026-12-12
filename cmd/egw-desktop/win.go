@@ -141,8 +141,8 @@ func openUnelevated(u string) error {
 // `=` or `,` in its query as its own switches and opens a folder instead (EG0100
 // run-app check). A quote in u cannot be passed through, so it is refused.
 func explorerCmdLine(u string) (string, error) {
-	if strings.ContainsAny(u, "\"\r\n") {
-		return "", fmt.Errorf("cannot open a URL containing a quote or line break")
+	if strings.ContainsAny(u, "\"\r\n") || strings.HasSuffix(u, `\`) {
+		return "", fmt.Errorf("cannot open a URL containing a quote or line break or ending in a backslash")
 	}
 	return `explorer.exe "` + u + `"`, nil
 }
