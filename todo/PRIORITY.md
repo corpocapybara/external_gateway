@@ -10,7 +10,7 @@ none
 
 ## P1
 
-- EG0101 · in-testing · connectors · M — uonet: expose which pupil a Vulcan message is for
+- EG0101 · tested · connectors · M — uonet: expose which pupil a Vulcan message is for
 
 ## P2
 
