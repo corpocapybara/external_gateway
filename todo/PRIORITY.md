@@ -6,12 +6,12 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P0
 
-- EG0097 · tested · connectors · M — Google OAuth: consent and token caching from client-secret JSON
+none
 
 ## P1
 
-- EG0099 · draft · connectors · M — GSheets operations · blocked by EG0097
-- EG0100 · draft · cli-tools · M — egw-desktop: show pending Google OAuth consent · blocked by EG0097
+- EG0099 · draft · connectors · M — GSheets operations
+- EG0100 · draft · cli-tools · M — egw-desktop: show pending Google OAuth consent
 - EG0101 · draft · connectors · S — uonet: expose which pupil a Vulcan message is for
 
 ## P2
