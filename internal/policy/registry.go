@@ -76,6 +76,11 @@ type ParamDef struct {
 	MaxLen   int    `yaml:"maxlen"`
 	Pattern  string `yaml:"pattern"`
 	Keys     []string `yaml:"keys"`
+	// MaxItems caps a param of type array (0 = no cap).
+	MaxItems int `yaml:"max_items"`
+	// Rows (array params): every item must itself be an array of scalar cells
+	// (string, number, bool or null), at most MaxItems cells wide when MaxItems > 0.
+	Rows bool `yaml:"rows"`
 	Default  interface{}
 	// MultiSegment lets a raw {param} path value contain "/" (e.g. a GitHub file
 	// path or a branch name like feature/x). Off by default: "/" and "%" are
@@ -616,6 +621,32 @@ func (r *OperationRegistry) ValidateParams(op *Operation, params map[string]inte
 				for k := range m {
 					if !containsString(def.Keys, k) {
 						return fmt.Errorf("parameter %s has key %q, allowed keys are %v", name, k, def.Keys)
+					}
+				}
+			}
+		case "array":
+			a, ok := val.([]interface{})
+			if !ok {
+				return fmt.Errorf("parameter %s must be a JSON array", name)
+			}
+			if def.MaxItems > 0 && len(a) > def.MaxItems {
+				return fmt.Errorf("parameter %s exceeds max %d items", name, def.MaxItems)
+			}
+			if def.Rows {
+				for i, row := range a {
+					cells, ok := row.([]interface{})
+					if !ok {
+						return fmt.Errorf("parameter %s item %d must be an array of cells", name, i)
+					}
+					if def.MaxItems > 0 && len(cells) > def.MaxItems {
+						return fmt.Errorf("parameter %s item %d exceeds max %d cells", name, i, def.MaxItems)
+					}
+					for _, c := range cells {
+						switch c.(type) {
+						case string, float64, bool, nil:
+						default:
+							return fmt.Errorf("parameter %s item %d: cells must be strings, numbers, booleans or null", name, i)
+						}
 					}
 				}
 			}
