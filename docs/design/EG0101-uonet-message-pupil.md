@@ -21,8 +21,8 @@
 
 ## Anchors
 
-- `internal/connectors/uonet/session.go`: `Session.Do` (detail pre-fetch), `wrapMessages`, new funcs `pupilOf`, `addPupil`, `addPupils`; `endpoints` entries `mailboxes`, `message`.
-- `internal/connectors/uonet/ops_test.go`: new `TestMessagesPupil`.
+- `internal/connectors/uonet/session.go`: `Session.Do` (detail pre-fetch), `wrapMessages`, new funcs `pupilOf`, `spliceField`, `addPupil`, `ownMailboxes`, `addPupils`; `endpoints` entries `mailboxes`, `message`.
+- `internal/connectors/uonet/pupil_test.go` (new file): `TestMessagesPupil`, `assertBoxesBeforeDetail`; `internal/connectors/uonet/ops_test.go`: `TestOpRequests` (order assertion).
 - `internal/connectors/uonet/fake_test.go`: `fake.dataHook`, `fake.serveMessagesData`.
 - `docs/UONET.md`: sections "Operations" and "Checks".
 

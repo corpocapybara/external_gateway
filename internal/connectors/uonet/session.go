@@ -387,12 +387,22 @@ func (s *Session) Do(ctx context.Context, action string, params map[string]inter
 	if err != nil {
 		return nil, fmt.Errorf("uonet %s: %w", action, err)
 	}
+	var own map[string]bool
+	if action == "message" {
+		// The account's mailboxes first, so a failure leaves the message
+		// unopened (no read side effect) (EG0101 D4).
+		boxes, err := s.call(ctx, endpoints["mailboxes"], nil, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		own = ownMailboxes(boxes)
+	}
 	raw, err := s.call(ctx, a.ep, q, body, a.child)
 	if err != nil {
 		return nil, err
 	}
 	if a.ep.module == moduleMessages {
-		return wrapMessages(action, raw)
+		return wrapMessages(action, raw, own)
 	}
 	data, err := unwrapEnvelope(action, raw)
 	if err != nil {
@@ -401,9 +411,18 @@ func (s *Session) Do(ctx context.Context, action string, params map[string]inter
 	return json.Marshal(map[string]any{"data": json.RawMessage(data)})
 }
 
-func wrapMessages(action string, raw []byte) ([]byte, error) {
+// wrapMessages wraps a messages-module answer under its result key; list items
+// get "pupil" and a detail gets "pupils" (own: the account's mailbox names) after
+// the empty-response check (EG0101 D1).
+func wrapMessages(action string, raw []byte, own map[string]bool) ([]byte, error) {
 	if string(raw) == "null" {
 		return nil, fmt.Errorf("uonet %s: empty response", action)
+	}
+	switch action {
+	case "messages":
+		raw = addPupil(raw)
+	case "message":
+		raw = addPupils(raw, own)
 	}
 	return json.Marshal(map[string]any{resultKey[action]: json.RawMessage(raw)})
 }
@@ -525,4 +544,121 @@ func (s *Session) call(ctx context.Context, ep endpoint, query url.Values, body 
 		return nil, fmt.Errorf("uonet: response from %s is not valid JSON", u.Hostname())
 	}
 	return raw, nil
+}
+
+// pupilOf returns the pupil part of a Vulcan mailbox name
+// "<parent> - R - <pupil surname> <first name> - (<school>)": the third
+// " - " part, trimmed, verbatim (EG0101 D2). Fewer than 4 parts or a blank
+// third part: false.
+func pupilOf(s string) (string, bool) {
+	parts := strings.Split(s, " - ")
+	if len(parts) < 4 {
+		return "", false
+	}
+	p := strings.TrimSpace(parts[2])
+	return p, p != ""
+}
+
+// spliceField appends "key":value before the closing brace of a JSON object
+// held in obj, so its other fields keep their bytes and order (EG0101 D3).
+// obj must be a non-empty object.
+func spliceField(obj json.RawMessage, key string, value []byte) json.RawMessage {
+	b := bytes.TrimRight(obj, " \t\r\n")
+	out := make([]byte, 0, len(b)+len(key)+len(value)+4)
+	out = append(out, b[:len(b)-1]...)
+	out = append(out, ',', '"')
+	out = append(out, key...)
+	out = append(out, '"', ':')
+	out = append(out, value...)
+	return append(out, '}')
+}
+
+// addPupil adds "pupil" to each api/Odebrane item whose "skrzynka" names a
+// pupil; anything it does not understand is returned unchanged (EG0101 D3, D5).
+func addPupil(raw []byte) []byte {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil || items == nil {
+		return raw
+	}
+	changed := false
+	for i, it := range items {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(it, &obj) != nil || obj == nil {
+			continue
+		}
+		if _, has := obj["pupil"]; has {
+			continue
+		}
+		var box string
+		if json.Unmarshal(obj["skrzynka"], &box) != nil {
+			continue
+		}
+		p, ok := pupilOf(box)
+		if !ok {
+			continue
+		}
+		v, _ := json.Marshal(p) // a string always marshals
+		items[i] = spliceField(it, "pupil", v)
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	out := []byte{'['}
+	for i, it := range items {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = append(out, it...)
+	}
+	return append(out, ']')
+}
+
+// ownMailboxes reads the api/Skrzynki answer into the set of mailbox names;
+// a body it cannot read gives an empty set, never an error (EG0101 D4).
+func ownMailboxes(raw []byte) map[string]bool {
+	own := map[string]bool{}
+	var boxes []map[string]json.RawMessage
+	if json.Unmarshal(raw, &boxes) != nil {
+		return own
+	}
+	for _, b := range boxes {
+		var name string
+		if json.Unmarshal(b["nazwa"], &name) == nil {
+			own[name] = true
+		}
+	}
+	return own
+}
+
+// addPupils adds "pupils" to an api/WiadomoscSzczegoly object: the pupil part
+// of each "odbiorcy" entry that is one of the account's own mailboxes, in
+// order; otherwise the detail is returned unchanged (EG0101 D4, D5).
+func addPupils(raw []byte, own map[string]bool) []byte {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return raw
+	}
+	if _, has := obj["pupils"]; has {
+		return raw
+	}
+	var recipients []json.RawMessage
+	if json.Unmarshal(obj["odbiorcy"], &recipients) != nil {
+		return raw
+	}
+	pupils := []string{}
+	for _, r := range recipients {
+		var name string
+		if json.Unmarshal(r, &name) != nil || !own[name] {
+			continue
+		}
+		if p, ok := pupilOf(name); ok {
+			pupils = append(pupils, p)
+		}
+	}
+	if len(pupils) == 0 {
+		return raw
+	}
+	v, _ := json.Marshal(pupils) // a []string always marshals
+	return spliceField(bytes.TrimSpace(raw), "pupils", v)
 }
