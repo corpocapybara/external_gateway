@@ -154,6 +154,8 @@ func TestMessagesPupil(t *testing.T) {
 			`{"odbiorcy":[` + q(boxOther) + `,` + q(boxAnna) + `],"pupils":["Kowalska Anna"]}`},
 		{"non-string and blank entries skipped, duplicates kept", own, `{"odbiorcy":[1,` + q(boxAnna) + `,null,` + q(boxBlank) + `,` + q(boxAnna) + `]}`,
 			`{"odbiorcy":[1,` + q(boxAnna) + `,null,` + q(boxBlank) + `,` + q(boxAnna) + `],"pupils":["Kowalska Anna","Kowalska Anna"]}`},
+		{"trailing whitespace", own, "{\"odbiorcy\":[" + q(boxAnna) + "]}\n ",
+			`{"odbiorcy":[` + q(boxAnna) + `],"pupils":["Kowalska Anna"]}`},
 		{"no own recipient", own, `{"odbiorcy":[` + q(boxOther) + `]}`, ""},
 		{"odbiorcy missing", own, `{"temat":"t"}`, ""},
 		{"odbiorcy not an array", own, `{"odbiorcy":` + q(boxAnna) + `}`, ""},

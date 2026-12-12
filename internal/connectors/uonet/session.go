@@ -427,7 +427,6 @@ func wrapMessages(action string, raw []byte, own map[string]bool) ([]byte, error
 	return json.Marshal(map[string]any{resultKey[action]: json.RawMessage(raw)})
 }
 
-
 // unwrapEnvelope reads {"data","success","feedback"} (D9).
 func unwrapEnvelope(action string, raw []byte) (json.RawMessage, error) {
 	var env struct {
@@ -598,10 +597,7 @@ func addPupil(raw []byte) []byte {
 		if !ok {
 			continue
 		}
-		v, err := json.Marshal(p)
-		if err != nil {
-			continue
-		}
+		v, _ := json.Marshal(p) // a string always marshals
 		items[i] = spliceField(it, "pupil", v)
 		changed = true
 	}
@@ -663,9 +659,6 @@ func addPupils(raw []byte, own map[string]bool) []byte {
 	if len(pupils) == 0 {
 		return raw
 	}
-	v, err := json.Marshal(pupils)
-	if err != nil {
-		return raw
-	}
+	v, _ := json.Marshal(pupils) // a []string always marshals
 	return spliceField(bytes.TrimSpace(raw), "pupils", v)
 }
