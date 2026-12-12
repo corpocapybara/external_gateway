@@ -128,3 +128,21 @@ func TestRowsParamValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestGsheetsRejectsBadSpreadsheetID(t *testing.T) {
+	reg, err := NewRegistry("../../config.example/operations.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, _ := reg.Get("gsheets.read")
+	ok := map[string]interface{}{"spreadsheetId": "1pSNzJZiC0yD-vayiYfX3C2Y_Aav1xL6CG7dFUG4cSRA", "range": "A1:B2"}
+	if err := reg.ValidateParams(op, ok, nil); err != nil {
+		t.Fatalf("good id refused: %v", err)
+	}
+	for _, bad := range []string{"abc123:batchUpdate", "..", "a/b/c/d/e/f/g/h", "short"} {
+		ok["spreadsheetId"] = bad
+		if err := reg.ValidateParams(op, ok, nil); err == nil {
+			t.Errorf("spreadsheetId %q accepted", bad)
+		}
+	}
+}
