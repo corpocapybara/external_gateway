@@ -57,7 +57,7 @@ It runs `go test -json` with the arguments given (flags before the package patte
 .\egw-admin.exe -workspace acme -name gitlab -value "glpat-xxx"
 ```
 
-If `admin_token_sha256` is configured, append `-token <admintoken>`.
+Run it from an elevated shell: it then reads the gateway's Administrators-only machine token file and needs no `-token` (`.ai/SECRETS.md` "Machine admin token"). Add `-admin http://127.0.0.1:<port>/admin` for a non-default port.
 
 ## Slack
 
