@@ -12,6 +12,7 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 - EG0099 · draft · connectors · M — GSheets operations · blocked by EG0097
 - EG0100 · draft · cli-tools · M — egw-desktop: show pending Google OAuth consent · blocked by EG0097
+- EG0101 · draft · connectors · S — uonet: expose which pupil a Vulcan message is for
 
 ## P2
 
