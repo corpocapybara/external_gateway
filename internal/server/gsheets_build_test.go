@@ -11,15 +11,21 @@ import (
 func TestGsheetsPathAndBody(t *testing.T) {
 	defs := map[string]policy.ParamDef{"spreadsheetId": {Type: "string"}, "range": {Type: "string"}}
 	params := map[string]interface{}{"spreadsheetId": "abc123", "range": "My Sheet!A1:B2"}
-	got, err := expandPathTemplate("/v4/spreadsheets/{spreadsheetId}/values/{range|urlencode}:append?insertDataOption=INSERT_ROWS", nil, params, defs)
+	reg, err := policy.NewRegistry("../../config.example/operations.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, _ := reg.Get("gsheets.append")
+	upd, _ := reg.Get("gsheets.update")
+	got, err := expandPathTemplate(app.Path, nil, params, defs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := "/v4/spreadsheets/abc123/values/My%20Sheet%21A1:B2:append?insertDataOption=INSERT_ROWS"; got != want {
-		// url.PathEscape leaves "!" alone; accept either form.
-		if alt := "/v4/spreadsheets/abc123/values/My%20Sheet!A1:B2:append?insertDataOption=INSERT_ROWS"; got != alt {
-			t.Errorf("path %q", got)
-		}
+		t.Errorf("path %q, want %q", got, want)
+	}
+	if got, _ := expandPathTemplate(upd.Path, nil, params, defs); got != "/v4/spreadsheets/abc123/values/My%20Sheet%21A1:B2" {
+		t.Errorf("update path %q", got)
 	}
 	if _, err := expandPathTemplate("/v/{range|urlencode}", nil, map[string]interface{}{"range": ".."}, defs); err == nil {
 		t.Error(".. range accepted")
@@ -30,8 +36,8 @@ func TestGsheetsPathAndBody(t *testing.T) {
 
 	s := &Server{}
 	vals := []interface{}{[]interface{}{"a\"}],[", 1.0, true}}
-	body, err := s.buildBody(`{"range":"{{range}}","majorDimension":"ROWS","values":{{values}}}`,
-		map[string]interface{}{"range": `S"!A1`, "values": vals})
+	body, err := s.buildBody(upd.BodyTemplate,
+		map[string]interface{}{"range": "S\"!A1\n\\", "values": vals})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +45,10 @@ func TestGsheetsPathAndBody(t *testing.T) {
 	if err := json.Unmarshal(body, &m); err != nil {
 		t.Fatalf("body not JSON: %v: %s", err, body)
 	}
-	if m["range"] != `S"!A1` || len(m["values"].([]interface{})) != 1 {
+	if ab, _ := s.buildBody(app.BodyTemplate, map[string]interface{}{"values": vals}); json.Unmarshal(ab, &map[string]interface{}{}) != nil {
+		t.Errorf("append body not JSON: %s", ab)
+	}
+	if m["range"] != "S\"!A1\n\\" || len(m["values"].([]interface{})) != 1 {
 		t.Errorf("body %s", body)
 	}
 }

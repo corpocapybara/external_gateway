@@ -33,6 +33,9 @@ func TestGsheetsExampleOps(t *testing.T) {
 	for _, id := range []string{"gsheets.update", "gsheets.append"} {
 		op, _ := reg.Get(id)
 		v := op.Params["values"]
+		if d, _ := op.Params["valueInputOption"].Default.(string); d != "RAW" {
+			t.Errorf("%s: valueInputOption default %q, want RAW", id, d)
+		}
 		if v.Type != "array" || !v.Required || v.MaxItems != 500 {
 			t.Errorf("%s: values def %+v", id, v)
 		}

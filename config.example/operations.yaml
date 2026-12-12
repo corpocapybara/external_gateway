@@ -1911,7 +1911,7 @@ operations:
       valueInputOption:
         type: enum
         values: [USER_ENTERED, RAW]
-        default: USER_ENTERED
+        default: RAW
     body_template: |-
       {"range":"{{range}}","majorDimension":"ROWS","values":{{values}}}
     response:
@@ -1942,7 +1942,7 @@ operations:
       valueInputOption:
         type: enum
         values: [USER_ENTERED, RAW]
-        default: USER_ENTERED
+        default: RAW
     body_template: |-
       {"majorDimension":"ROWS","values":{{values}}}
     response:
