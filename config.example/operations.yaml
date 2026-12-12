@@ -1750,3 +1750,63 @@ operations:
       calendar_name:
         type: string
         maxlen: 255
+
+  # === Google Docs listing via the Drive API (EG0102, docs/GDOCS.md) ===
+  # Site gdrive (www.googleapis.com) shares the gdocs tokens; the Docs API has no list.
+  gdocs.list:
+    connector: http-rest
+    site: gdrive
+    method: GET
+    path: /drive/v3/files
+    params:
+      q:
+        type: string
+        default: "mimeType='application/vnd.google-apps.document' and trashed=false"
+      orderBy:
+        type: string
+        default: "modifiedTime desc"
+      pageSize:
+        type: int
+        max: 50
+        default: 20
+      pageToken:
+        type: string
+      fields:
+        type: string
+        default: "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime)"
+    response:
+      allow_fields:
+        - nextPageToken
+        - files[].id
+        - files[].name
+        - files[].mimeType
+        - files[].createdTime
+        - files[].modifiedTime
+
+  gdocs.search:
+    connector: http-rest
+    site: gdrive
+    method: GET
+    path: /drive/v3/files
+    params:
+      q:
+        type: string
+        default: "mimeType='application/vnd.google-apps.document'"
+      pageSize:
+        type: int
+        max: 100
+        default: 20
+      pageToken:
+        type: string
+      fields:
+        type: string
+        default: "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,owners(displayName))"
+    response:
+      allow_fields:
+        - nextPageToken
+        - files[].id
+        - files[].name
+        - files[].mimeType
+        - files[].createdTime
+        - files[].modifiedTime
+        - files[].owners[].displayName
