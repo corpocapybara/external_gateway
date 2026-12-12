@@ -6,7 +6,7 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P0
 
-- EG0097 · draft · connectors · L — Google OAuth: consent and token caching from client-secret JSON
+- EG0097 · draft · connectors · M — Google OAuth: consent and token caching from client-secret JSON
 
 ## P1
 
