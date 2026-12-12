@@ -4,6 +4,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,5 +150,65 @@ func TestConsentOpen(t *testing.T) {
 	fail = errors.New("explorer failed")
 	if err := a.openConsent("w", "gdocs", "prod"); err == nil || err.Error() != "explorer failed" {
 		t.Fatalf("open failure = %v", err)
+	}
+}
+
+// TestConsentPoll drives pollConsents against a fake gateway on the config's port:
+// rows held and onChange fired on a change, none on a repeat, dropped on a 404 and
+// when the gate closes (EG0100 acceptance 4).
+func TestConsentPoll(t *testing.T) {
+	status := 200
+	body := `{"consents":[{"workspace":"w","site":"gdocs","env":"prod","consent_url":"https://accounts.example/a","expires_at":"2099-01-01T00:00:00Z"}]}`
+	var asked []string
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			return
+		}
+		asked = append(asked, r.URL.RequestURI()+" "+r.Header.Get("Authorization"))
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	}))
+	defer gw.Close()
+	port := gw.Listener.Addr().(*net.TCPAddr).Port
+	build := t.TempDir()
+	cfgText := func(oauth string) string {
+		return fmt.Sprintf("server:\n  port: %d\nadmin_token_sha256: %s\nworkspaces:\n  w:\n    sites:\n      gdocs:\n        environments:\n          prod:\n"+
+			"            base_url: https://docs.googleapis.com\n            auth:\n              type: bearer\n            secret_ref: secret://w/gdocs\n%s",
+			port, sha256Hex("admintok"), oauth)
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(build, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("config.w.yaml", cfgText("            oauth:\n              client_json_ref: secret://w/gjson\n              refresh_secret_ref: secret://w/gdocs-refresh\n"))
+	write("agent-keys.txt", "--- Key : [W Admin] ---\n  Token: admintok\n")
+	changes := 0
+	a := &app{buildDir: build, installDir: t.TempDir(), dataDir: t.TempDir(), onChange: func() { changes++ }}
+
+	a.pollConsents()
+	if len(a.consents["w"]) != 1 || a.consents["w"][0].ConsentURL != "https://accounts.example/a" || changes != 1 {
+		t.Fatalf("first poll: consents %+v changes %d asked %v", a.consents, changes, asked)
+	}
+	if len(asked) != 1 || asked[0] != "/admin/oauth/consents?workspace=w Bearer admintok" {
+		t.Fatalf("gateway asked %v", asked)
+	}
+	a.pollConsents()
+	if changes != 1 {
+		t.Fatalf("an unchanged list fired onChange (%d)", changes)
+	}
+	status, body = 404, "unknown admin endpoint\n"
+	a.pollConsents()
+	if len(a.consents["w"]) != 0 || changes != 2 {
+		t.Fatalf("older gateway: consents %+v changes %d", a.consents, changes)
+	}
+	status, body = 200, `{"consents":[{"site":"gdocs","env":"prod","consent_url":"https://accounts.example/b","expires_at":"2099-01-01T00:00:00Z"}]}`
+	a.pollConsents()
+	n := len(asked)
+	write("config.w.yaml", cfgText("")) // no client_json_ref env: gate closed
+	a.pollConsents()
+	if len(a.consents["w"]) != 0 || len(asked) != n || changes != 4 {
+		t.Fatalf("gate closed: consents %+v asked %d->%d changes %d", a.consents, n, len(asked), changes)
 	}
 }

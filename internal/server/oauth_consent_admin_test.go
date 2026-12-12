@@ -62,7 +62,7 @@ func TestAdminOAuthConsents(t *testing.T) {
 			t.Fatalf("startConsent %s %s/%s = %+v", ws, site, envName, ce)
 		}
 	}
-	// One that expires: started 10 min before the others, so the listing at t0+5min is past its TTL.
+	// One that expires: started 5 min before the others, so the listing at t0+6min is 11 min after its start.
 	now = t0.Add(-5 * time.Minute)
 	start(consentEnv("w", "old"), "w", "old", "prod")
 	now = t0
@@ -78,7 +78,7 @@ func TestAdminOAuthConsents(t *testing.T) {
 		}
 	}
 	s.consents.mu.Unlock()
-	now = t0.Add(5 * time.Minute)
+	now = t0.Add(6 * time.Minute)
 
 	got := decodeConsents(t, adminDo(s, http.MethodGet, "/admin/oauth/consents?workspace=w", ""))
 	want := [][2]string{{"docs", "prod"}, {"docs", "test"}, {"sheets", "prod"}}
