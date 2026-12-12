@@ -256,6 +256,23 @@ workspaces:
               type: trello
             secret_ref: secret://initech/trello-key
             cookie_secret_ref: secret://initech/trello-token
+      # Google Docs with gateway-managed OAuth (EG0097, docs/GDOCS.md): the client JSON
+      # (a Desktop-app client) is stored once; with no tokens the first gdocs op answers
+      # 403 rule oauth_consent with a consent_url for the owner, then tokens refresh alone.
+      gdocs:
+        environments:
+          prod:
+            base_url: https://docs.googleapis.com
+            auth:
+              type: bearer
+            secret_ref: secret://initech/gdocs
+            oauth:
+              client_json_ref: secret://initech/gclientsecret
+              refresh_secret_ref: secret://initech/gdocs-refresh
+              scopes:
+                - https://www.googleapis.com/auth/documents
+                - https://www.googleapis.com/auth/drive.metadata.readonly
+                - https://www.googleapis.com/auth/spreadsheets
     policy:
       github_repos:
         - ""  # Set to actual repos

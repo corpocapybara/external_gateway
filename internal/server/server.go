@@ -78,6 +78,8 @@ type Server struct {
 	// oauthCooldown skips the token endpoint for an access token whose refresh
 	// failed or whose retry was still rejected (EG0044); cleared wherever creds is.
 	oauthCooldown  *oauthCooldown
+	// consents are the pending owner OAuth consents (EG0097), dropped on reload.
+	consents *consentStore
 	// emailRootCAs verifies IMAP/SMTP certificates; nil (system roots) in
 	// production, set only by package-server tests.
 	emailRootCAs *x509.CertPool
@@ -114,7 +116,8 @@ func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logg
 		opsPath:  opsPath,
 		creds:    newCredCache(),
 		oauthCooldown: newOAuthCooldown(),
-		formLogin:    formsession.NewConnector(),
+		consents:      newConsentStore(),
+		formLogin:   formsession.NewConnector(),
 		formSessions: formsession.NewSessions(),
 		uonetSessions: uonet.NewSessions(),
 		metrics:      metrics.New(),
@@ -639,6 +642,17 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 		deny("constraint", cd.Detail)
 		return
 	}
+	// EG0097 D6: the owner must consent; the URL goes to the agent, never to the audit.
+	var ce *oauthConsentError
+	if errors.As(err, &ce) {
+		s.metrics.Denied(workspace, opID)
+		var extra map[string]interface{}
+		if ce.URL != "" {
+			extra = map[string]interface{}{"consent_url": ce.URL}
+		}
+		s.writeDenyFields(w, r, agentID, workspace, opID, "oauth_consent", ce.Detail, extra)
+		return
+	}
 
 	latency := time.Since(start).Milliseconds()
 	if policy.IsPostgresExec(op) {
@@ -1013,6 +1027,15 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 		wsName, secretName := parseSecretRef(env.SecretRef)
 		if secret, err := secrets.ResolveWithWorkspaceCheck(wsName, secretName, workspace); err == nil {
 			headers["Authorization"] = "Bearer " + string(secret)
+		} else if op.Connector == "http-rest" && env.OAuth != nil && !isCrossTenant(err) {
+			// EG0097 D4: no access token yet (missing or empty): refresh, or ask the owner.
+			token, err := s.acquireAccessToken(env, workspace, op.Site, envName)
+			if err != nil {
+				return 0, nil, err
+			}
+			if token != "" {
+				headers["Authorization"] = "Bearer " + token
+			}
 		} else {
 			s.logger.Error().Err(err).Str("secret_ref", env.SecretRef).Msg("failed to resolve secret")
 		}
@@ -1117,8 +1140,18 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 	// use the refresh token to get a new access token, store it, and retry once.
 	if op.Connector == "http-rest" && resp.StatusCode == http.StatusUnauthorized && env.Auth.Type == "bearer" && env.OAuth != nil && env.SecretRef != "" {
 		s.logger.Info().Str("site", op.Site).Str("url", urlStr).Msg("received 401, attempting OAuth token refresh")
+		// A consent already pending: hand its URL back without the token endpoint (EG0097 D3).
+		if env.OAuth.ClientJSONRef != "" {
+			if cerr := s.consents.pendingErr(cooldownKey(workspace, env)); cerr != nil {
+				return 0, nil, cerr
+			}
+		}
 		// Cooling or failed: no retry, the first 401 goes back to the agent.
-		if res := s.refreshOAuthToken(env, workspace, strings.TrimPrefix(headers["Authorization"], "Bearer ")); res.outcome == refreshRetry {
+		res := s.refreshOAuthToken(env, workspace, strings.TrimPrefix(headers["Authorization"], "Bearer "))
+		if res.outcome == refreshConsent {
+			return 0, nil, s.startConsent(env, workspace, op.Site, envName)
+		}
+		if res.outcome == refreshRetry {
 			wsName, secretName := parseSecretRef(env.SecretRef)
 			if secret, err := secrets.ResolveWithWorkspaceCheck(wsName, secretName, workspace); err == nil {
 				headers["Authorization"] = "Bearer " + strings.TrimSpace(string(secret))
@@ -1653,7 +1686,48 @@ const (
 	refreshFailed  refreshOutcome = iota // the refresh failed (and started a cooldown): no retry; the zero value
 	refreshCooling                       // inside the cooldown window: no token call, no retry
 	refreshRetry                         // refreshed, or another call already did: retry with the stored token
+	refreshConsent                       // client-JSON env with no usable refresh token: ask the owner (EG0097 D3)
 )
+
+// acquireAccessToken gets an access token for an oauth env whose access secret is
+// missing or empty (EG0097 D4): a pending consent hands back its URL; a refresh
+// token is spent; a client-JSON env without one starts a consent. It returns ""
+// with no error when the env has neither (the call goes on without a bearer, as
+// before EG0097).
+func (s *Server) acquireAccessToken(env *config.Environment, workspace, site, envName string) (string, error) {
+	jsonEnv := env.OAuth.ClientJSONRef != ""
+	if jsonEnv {
+		if cerr := s.consents.pendingErr(cooldownKey(workspace, env)); cerr != nil {
+			return "", cerr
+		}
+	}
+	refWs, refName := parseSecretRef(env.OAuth.RefreshSecretRef)
+	if env.OAuth.RefreshSecretRef == "" {
+		if jsonEnv {
+			return "", s.startConsent(env, workspace, site, envName)
+		}
+		return "", nil
+	}
+	if _, err := secrets.ResolveWithWorkspaceCheck(refWs, refName, workspace); err != nil {
+		if jsonEnv && !isCrossTenant(err) {
+			return "", s.startConsent(env, workspace, site, envName)
+		}
+		return "", nil
+	}
+	switch s.refreshOAuthToken(env, workspace, "").outcome {
+	case refreshRetry:
+		wsName, secretName := parseSecretRef(env.SecretRef)
+		secret, err := secrets.ResolveWithWorkspaceCheck(wsName, secretName, workspace)
+		if err != nil {
+			return "", fmt.Errorf("oauth: access token refreshed but not readable: %w", err)
+		}
+		return strings.TrimSpace(string(secret)), nil
+	case refreshConsent:
+		return "", s.startConsent(env, workspace, site, envName)
+	default:
+		return "", errors.New("oauth: no access token and refresh failed")
+	}
+}
 
 // refreshResult carries the cooldown generation read when the refresh began; a
 // caller whose retry is still rejected hands it back to oauthCooldown.start
@@ -1688,6 +1762,16 @@ func (s *Server) refreshOAuthToken(env *config.Environment, workspace, usedToken
 		return refreshResult{refreshRetry, gen}
 	}
 
+	jsonEnv := env.OAuth.ClientJSONRef != ""
+	refWs, refName := parseSecretRef(env.OAuth.RefreshSecretRef)
+	refreshToken, refErr := secrets.ResolveWithWorkspaceCheck(refWs, refName, workspace)
+	// A client-JSON env with no refresh token needs the owner, whatever the
+	// cooldown says (EG0097 D3): checked before it, so a cooldown never hides a consent.
+	if refErr != nil && jsonEnv && !isCrossTenant(refErr) {
+		s.logger.Info().Str("secret_ref", env.SecretRef).Msg("OAuth refresh token missing; owner consent needed")
+		return refreshResult{refreshConsent, gen}
+	}
+
 	if s.oauthCooldown.cooling(key) {
 		s.logger.Info().Str("secret_ref", env.SecretRef).Msg("OAuth token refresh skipped (cooldown)")
 		return refreshResult{refreshCooling, gen}
@@ -1699,29 +1783,29 @@ func (s *Server) refreshOAuthToken(env *config.Environment, workspace, usedToken
 		return refreshResult{refreshFailed, gen}
 	}
 
-	refWs, refName := parseSecretRef(env.OAuth.RefreshSecretRef)
-	refreshToken, err := secrets.ResolveWithWorkspaceCheck(refWs, refName, workspace)
-	if err != nil {
-		s.logger.Error().Err(err).Msg("failed to resolve OAuth refresh token")
+	if refErr != nil {
+		s.logger.Error().Err(refErr).Msg("failed to resolve OAuth refresh token")
 		return fail()
 	}
-	var clientSecret string
-	if env.OAuth.ClientSecretRef != "" {
-		csWs, csName := parseSecretRef(env.OAuth.ClientSecretRef)
-		if cs, err := secrets.ResolveWithWorkspaceCheck(csWs, csName, workspace); err == nil {
-			clientSecret = strings.TrimSpace(string(cs))
-		}
+	if !sameWorkspaceRef(env.SecretRef, workspace) {
+		s.logger.Error().Str("secret_ref", env.SecretRef).Msg("OAuth access token ref is outside the workspace; not refreshing")
+		return fail()
+	}
+	creds, err := s.oauthClientCreds(env, workspace)
+	if err != nil {
+		s.logger.Error().Err(err).Str("secret_ref", env.SecretRef).Msg("OAuth client credentials unusable")
+		return fail()
 	}
 	form := url.Values{}
 	form.Set("grant_type", "refresh_token")
 	form.Set("refresh_token", strings.TrimSpace(string(refreshToken)))
-	form.Set("client_id", env.OAuth.ClientID)
-	if clientSecret != "" {
-		form.Set("client_secret", clientSecret)
+	form.Set("client_id", creds.ClientID)
+	if creds.ClientSecret != "" {
+		form.Set("client_secret", creds.ClientSecret)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	tokenReq, err := http.NewRequestWithContext(ctx, http.MethodPost, env.OAuth.TokenURL, strings.NewReader(form.Encode()))
+	tokenReq, err := http.NewRequestWithContext(ctx, http.MethodPost, creds.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		s.logger.Error().Err(err).Msg("building OAuth token refresh request")
 		return fail()
@@ -1730,13 +1814,20 @@ func (s *Server) refreshOAuthToken(env *config.Environment, workspace, usedToken
 	oauthClient := &http.Client{Timeout: 30 * time.Second}
 	tokenResp, err := oauthClient.Do(tokenReq)
 	if err != nil {
-		s.logger.Error().Err(err).Str("token_url", env.OAuth.TokenURL).Msg("OAuth token refresh request failed")
+		s.logger.Error().Err(err).Str("token_url", creds.TokenURL).Msg("OAuth token refresh request failed")
 		return fail()
 	}
 	defer tokenResp.Body.Close()
 	if tokenResp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(tokenResp.Body)
-		s.logger.Error().Int("status", tokenResp.StatusCode).Str("body", string(body)).Msg("OAuth token refresh returned non-200")
+		// Only the status and the OAuth error code: the body may echo secrets (EG0097 D3).
+		var oe struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(tokenResp.Body, 1<<16)).Decode(&oe)
+		s.logger.Error().Int("status", tokenResp.StatusCode).Str("error", oe.Error).Msg("OAuth token refresh returned non-200")
+		if jsonEnv && oe.Error == "invalid_grant" {
+			return refreshResult{refreshConsent, gen}
+		}
 		return fail()
 	}
 	var tokenData struct {
@@ -1758,7 +1849,7 @@ func (s *Server) refreshOAuthToken(env *config.Environment, workspace, usedToken
 	}
 	// Persist a rotated refresh token (Atlassian 3LO, Google offline invalidate the
 	// old one on use) so the next refresh doesn't present a dead token and wedge.
-	if rt := strings.TrimSpace(tokenData.RefreshToken); rt != "" && env.OAuth.RefreshSecretRef != "" {
+	if rt := strings.TrimSpace(tokenData.RefreshToken); rt != "" && env.OAuth.RefreshSecretRef != "" && sameWorkspaceRef(env.OAuth.RefreshSecretRef, workspace) {
 		if err := resolver.Set(refWs, refName, []byte(rt)); err != nil {
 			s.logger.Error().Err(err).Msg("failed to store rotated OAuth refresh token")
 		}
@@ -1977,17 +2068,27 @@ func editDistance(a, b string) int {
 }
 
 func (s *Server) writeDeny(w http.ResponseWriter, r *http.Request, agentID, workspace, opID, rule, detail string) {
+	s.writeDenyFields(w, r, agentID, workspace, opID, rule, detail, nil)
+}
+
+// writeDenyFields is writeDeny with extra response fields (EG0097: consent_url);
+// the audit row gets the rule and detail only.
+func (s *Server) writeDenyFields(w http.ResponseWriter, r *http.Request, agentID, workspace, opID, rule, detail string, extra map[string]interface{}) {
 	requestID := uuid.New().String()
 	s.auditLog.LogDeny(requestID, agentID, workspace, opID, rule, detail)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Request-ID", requestID)
 	w.WriteHeader(http.StatusForbidden)
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"error":   "denied",
-		"rule":    rule,
-		"detail":  detail,
-	})
+	body := map[string]interface{}{
+		"error":  "denied",
+		"rule":   rule,
+		"detail": detail,
+	}
+	for k, v := range extra {
+		body[k] = v
+	}
+	json.NewEncoder(w).Encode(body)
 }
 
 func (s *Server) handleHelp(w http.ResponseWriter, r *http.Request) {
@@ -2579,6 +2680,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		s.configChecksum.Store(checksum)
 		s.creds.clear()
 		s.oauthCooldown.clear()
+		s.consents.clear()
 		s.formSessions.Clear()
 		s.uonetSessions.Clear()
 		s.logger.Info().Str("checksum", checksum).Msg("config and ops hot-reloaded")

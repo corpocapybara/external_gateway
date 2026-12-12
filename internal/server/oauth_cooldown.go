@@ -81,6 +81,16 @@ func (c *oauthCooldown) start(key string, gen uint64, window time.Duration) {
 	c.until[key] = c.now().Add(window)
 }
 
+// forget drops key's window only (an owner consent stored fresh tokens, EG0097).
+func (c *oauthCooldown) forget(key string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	delete(c.until, key)
+	c.mu.Unlock()
+}
+
 // clear drops every window (a secret was set or deleted, or the config reloaded).
 func (c *oauthCooldown) clear() {
 	if c == nil {
