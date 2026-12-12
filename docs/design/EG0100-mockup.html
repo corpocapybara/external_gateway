@@ -30,7 +30,9 @@ button.btn { border: 1px solid var(--line); background: var(--panel); color: var
 .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .b-bad { background: var(--bad-bg); color: var(--bad); } .b-warn { background: var(--warn-bg); color: var(--warn); }
 .chip { display: inline-block; padding: 0 7px; border-radius: 4px; background: var(--code); font-size: 12px; margin: 1px 2px 1px 0; }
-.detail { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.detail { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-word; }
+button:disabled { opacity: .55; }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -2px; }
 .todo { display: flex; gap: 12px; align-items: flex-start; padding: 10px 4px; border-bottom: 1px solid var(--line); }
 .todo:last-child { border-bottom: 0; }
 .todo .body { flex: 1; min-width: 0; }
@@ -57,7 +59,7 @@ button.btn { border: 1px solid var(--line); background: var(--panel); color: var
   <button class="btn">Settings</button>
 </header>
 <nav class="tabs">
-  <button class="active">To-do <span class="count">2</span></button>
+  <button class="active">To-do <span class="count">3</span></button>
   <button><span class="dot bad"></span> acme</button>
   <button><span class="dot ok"></span> globex</button>
 </nav>
@@ -65,8 +67,12 @@ button.btn { border: 1px solid var(--line); background: var(--panel); color: var
   <div class="card">
     <div class="todo"><span class="badge b-bad">Problem</span>
       <div class="body"><span class="chip">acme</span> <strong>Sign in to Google: gdocs/prod</strong>
-        <div class="detail">An agent's operation is waiting for your Google sign-in. Open the link in a browser on this machine before 13:42 (8 min left); after that the agent's next call makes a new one.</div></div>
+        <div class="detail">An agent is waiting for your Google sign-in. Open External Gateway &gt; To-do and click Sign in to Google before 13:42.</div></div>
       <button class="btn primary">Sign in to Google</button></div>
+    <div class="todo"><span class="badge b-bad">Problem</span>
+      <div class="body"><span class="chip">acme</span> <strong>Sign in to Google: gcalendar/prod</strong>
+        <div class="detail">An agent is waiting for your Google sign-in. Open External Gateway &gt; To-do and click Sign in to Google before 13:47.</div></div>
+      <button class="btn primary" disabled><span class="spin"></span> Opening...</button></div>
     <div class="todo"><span class="badge b-warn">Attention</span>
       <div class="body"><span class="chip">globex</span> <strong>Secret gitlab expires in 7 days</strong>
         <div class="detail">expires 2026-12-19</div></div>
@@ -76,12 +82,12 @@ button.btn { border: 1px solid var(--line); background: var(--panel); color: var
     Actions marked for administrators ask for a UAC confirmation. Config: <code>C:\src\external_gateway</code>.</p>
 </main>
 </div>
-<div class="note">"Sign in to Google" asks the app to open the consent URL it holds for acme / gdocs / prod in the default browser, outside the app's own elevation. The row stays until the gateway drops the consent, normally within 30 s of the sign-in.</div>
+<div class="note">"Sign in to Google" asks the app to open the consent URL it holds for acme / gdocs / prod in the default browser, outside the app's own elevation. The row stays until the gateway drops the consent, normally within 30 s of the sign-in. The second row shows a second pending consent (another site with its own token) with its button busy right after a click (the app's existing <code>busy()</code> state); on success the app's usual corner toast says "Opened Google sign-in in your browser", on failure its error toast names the reason. The detail gives only the absolute expiry time, so a notification read later is not stale. Consent rows carry no "Disable site" button.</div>
 
 <h2>2. Windows notification for a newly listed consent (existing notifier, Notifications on)</h2>
 <div class="toast"><div class="app">External Gateway</div>
   <div class="t">acme: Sign in to Google: gdocs/prod</div>
-  <div>An agent's operation is waiting for your Google sign-in. Open the link in a browser on this machine before 13:42 (8 min left); after that the agent's next call makes a new one.</div></div>
+  <div>An agent is waiting for your Google sign-in. Open External Gateway &gt; To-do and click Sign in to Google before 13:42.</div></div>
 <div class="note">Same toast as every other new problem; two or more new items at once collapse into the usual "N new problems" toast. Clicking the toast does what it does today (nothing extra).</div>
 
 <h2>3. Tray</h2>
