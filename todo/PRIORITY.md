@@ -10,8 +10,8 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P1
 
-- EG0099 · draft · connectors · M — GSheets operations
-- EG0100 · draft · cli-tools · M — egw-desktop: show pending Google OAuth consent
+- EG0099 · draft · connectors · M — GSheets operations · blocked by EG0097
+- EG0100 · draft · cli-tools · M — egw-desktop: show pending Google OAuth consent · blocked by EG0097
 
 ## P2
 
