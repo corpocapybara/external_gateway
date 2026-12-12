@@ -18,7 +18,53 @@ Required OAuth scopes:
 
 ## Getting a token
 
-### Option 1: Full OAuth flow with refresh token (recommended for auto-refresh)
+### Recommended: sign-in from the client JSON (gateway-managed, EG0097)
+
+The gateway does the whole OAuth flow itself from your Google client-secret JSON; you
+consent once in a browser and it keeps the tokens fresh from then on.
+
+1. In Google Cloud Console create an **OAuth client ID** of type **Desktop app** (only
+   `installed` clients are supported; a `web` client JSON is refused) and download its JSON.
+2. Store the JSON as one secret:
+
+   ```powershell
+   .\egw-admin.exe -workspace <ws> -name gclientsecret -value (Get-Content -Raw client_secret.json)
+   ```
+
+3. Configure the site (no `client_id` or `token_url` needed; config values, when set, override the JSON):
+
+   ```yaml
+         gdocs:
+           environments:
+             prod:
+               base_url: https://docs.googleapis.com
+               auth:
+                 type: bearer
+               secret_ref: secret://<ws>/gdocs
+               oauth:
+                 client_json_ref: secret://<ws>/gclientsecret
+                 refresh_secret_ref: secret://<ws>/gdocs-refresh
+                 scopes:
+                   - https://www.googleapis.com/auth/documents
+                   - https://www.googleapis.com/auth/drive.metadata.readonly
+                   - https://www.googleapis.com/auth/spreadsheets
+   ```
+
+   `client_json_ref` needs `refresh_secret_ref` and at least one scope (refused at load otherwise).
+
+**What happens at op time:**
+- No access token but a refresh token: the gateway refreshes first and runs the op.
+- No refresh token (or Google answers `invalid_grant`, e.g. access revoked): the op answers
+  `403 {"error":"denied","rule":"oauth_consent","detail":...,"consent_url":"https://accounts.google.com/..."}`.
+  The agent hands `consent_url` to the owner, who opens it **in a browser on the gateway
+  machine** and approves. Google redirects to a loopback listener the gateway opened on
+  `http://127.0.0.1:<random port>/oauth/callback`; the gateway swaps the code (PKCE) and
+  stores the access and refresh tokens. The next op call just works.
+- The link lives 10 minutes and works once; repeated calls meanwhile return the same link.
+  A gateway restart or `/admin/reload` drops it (the next call makes a new one).
+- The consent URL is never written to the audit log or the gateway log.
+
+### Option 1: Manual OAuth flow with refresh token
 
 Use the Google OAuth 2.0 Playground with your own client credentials to get both an
 access token and a refresh token.
@@ -108,8 +154,6 @@ once — all transparently to the agent.
 
 > The gateway automatically overwrites `secret://<ws>/gdocs` with a fresh access token
 > on each refresh. The refresh token and client secret are read-only after setup.
-
-## Operations
 
 ## Operations
 
