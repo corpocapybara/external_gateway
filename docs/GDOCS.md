@@ -63,6 +63,21 @@ consent once in a browser and it keeps the tokens fresh from then on.
                    - https://www.googleapis.com/auth/documents
                    - https://www.googleapis.com/auth/drive.metadata.readonly
                    - https://www.googleapis.com/auth/spreadsheets
+         # Sheets API for gsheets.get/read/update/append (EG0099): same tokens, sheets host.
+         gsheets:
+           environments:
+             prod:
+               base_url: https://sheets.googleapis.com
+               auth:
+                 type: bearer
+               secret_ref: secret://<ws>/gdocs
+               oauth:   # copy of the gdocs oauth block above
+                 client_json_ref: secret://<ws>/gclientsecret
+                 refresh_secret_ref: secret://<ws>/gdocs-refresh
+                 scopes:
+                   - https://www.googleapis.com/auth/documents
+                   - https://www.googleapis.com/auth/drive.metadata.readonly
+                   - https://www.googleapis.com/auth/spreadsheets
    ```
 
    `client_json_ref` needs `refresh_secret_ref` and at least one scope (refused at load otherwise).
@@ -182,6 +197,27 @@ failed` instead of calling Google without a bearer.
 | `gdocs.read` | `gdocs` | GET | `/v1/documents/{documentId}` | Full document content + structure |
 | `gdocs.search` | `gdrive` | GET | `/drive/v3/files` | Files matching a Drive `q` query (default: all documents; max 100) |
 | `gdocs.create` | `gdocs` | POST | `/v1/documents` | Create a blank document with given title |
+
+## Sheets operations (EG0099)
+
+Enable the Google Sheets API in the Cloud project. The `spreadsheets` scope is part of the shared oauth block, so an existing consent covers it (a token granted before that scope was added needs a new consent).
+
+| Op | Site | Method | Path | Description |
+|----|------|--------|------|-------------|
+| `gsheets.list` | `gdrive` | GET | `/drive/v3/files` | Recent spreadsheets, newest first (`pageSize` 20 default, max 50; `pageToken`) |
+| `gsheets.get` | `gsheets` | GET | `/v4/spreadsheets/{spreadsheetId}` | Title and tabs (sheetId, title, index, grid size) |
+| `gsheets.read` | `gsheets` | GET | `/v4/spreadsheets/{spreadsheetId}/values/{range}` | Values of an A1 `range` (`majorDimension`, `valueRenderOption`) |
+| `gsheets.update` | `gsheets` | PUT | `/v4/spreadsheets/{spreadsheetId}/values/{range}` | Overwrite `range` with `values` (array of rows, max 500; `valueInputOption` USER_ENTERED default or RAW) |
+| `gsheets.append` | `gsheets` | POST | `/v4/spreadsheets/{spreadsheetId}/values/{range}:append` | Append `values` rows after the table found in `range` (INSERT_ROWS) |
+
+There is no clear/delete and no batch op: an agent can overwrite or add cells, not remove them.
+
+```powershell
+Invoke-RestMethod -Uri "$base/gsheets.read" -Method Post -ContentType "application/json" `
+  -Body '{"spreadsheetId":"1abc...","range":"Sheet1!A1:C5"}' -Headers @{"Authorization" = "Bearer $token"}
+Invoke-RestMethod -Uri "$base/gsheets.append" -Method Post -ContentType "application/json" `
+  -Body '{"spreadsheetId":"1abc...","range":"Sheet1!A1","values":[["a",1,"=A2*2"]]}' -Headers @{"Authorization" = "Bearer $token"}
+```
 
 ## Usage examples
 
