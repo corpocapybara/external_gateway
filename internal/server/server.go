@@ -392,6 +392,8 @@ func (s *Server) buildExample(workspace, opID string, params map[string]policy.P
 			val = "42"
 		case "object":
 			val = "@{}"
+		case "array":
+			val = "@()"
 		}
 		bodyParts = append(bodyParts, fmt.Sprintf(`%s=%s`, name, val))
 	}
