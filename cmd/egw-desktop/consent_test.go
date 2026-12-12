@@ -118,6 +118,18 @@ func TestConsentTodosFirstInWorkspace(t *testing.T) {
 	}
 }
 
+func TestConsentExplorerCmdLine(t *testing.T) {
+	line, err := explorerCmdLine("https://accounts.google.com/o/oauth2/auth?a=1&scope=x,y")
+	if err != nil || line != `explorer.exe "https://accounts.google.com/o/oauth2/auth?a=1&scope=x,y"` {
+		t.Fatalf("line %q err %v", line, err)
+	}
+	for _, bad := range []string{`https://x/" /select,C:\`, "https://x/\r\n"} {
+		if _, err := explorerCmdLine(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
 func TestConsentOpen(t *testing.T) {
 	var opened []string
 	var fail error

@@ -128,7 +128,23 @@ func openWindow(u string) {
 // openUnelevated asks Explorer (which runs unelevated) to open the URL, so the browser
 // does not inherit this process's admin token.
 func openUnelevated(u string) error {
-	return exec.Command("explorer.exe", u).Start()
+	line, err := explorerCmdLine(u)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command("explorer.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
+	return cmd.Start()
+}
+
+// explorerCmdLine quotes u for explorer.exe: unquoted, Explorer reads a URL with
+// `=` or `,` in its query as its own switches and opens a folder instead (EG0100
+// run-app check). A quote in u cannot be passed through, so it is refused.
+func explorerCmdLine(u string) (string, error) {
+	if strings.ContainsAny(u, "\"\r\n") {
+		return "", fmt.Errorf("cannot open a URL containing a quote or line break")
+	}
+	return `explorer.exe "` + u + `"`, nil
 }
 
 var instanceMutex windows.Handle
