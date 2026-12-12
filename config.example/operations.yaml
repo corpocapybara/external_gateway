@@ -1810,3 +1810,146 @@ operations:
         - files[].createdTime
         - files[].modifiedTime
         - files[].owners[].displayName
+
+  # Google Sheets (EG0099): gsheets.list runs on the gdrive site (Drive files.list),
+  # the rest on the gsheets site (sheets.googleapis.com); all share the gdocs tokens.
+  gsheets.list:
+    connector: http-rest
+    site: gdrive
+    method: GET
+    path: /drive/v3/files
+    params:
+      q:
+        type: string
+        default: "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"
+      orderBy:
+        type: string
+        default: "modifiedTime desc"
+      pageSize:
+        type: int
+        max: 50
+        default: 20
+      pageToken:
+        type: string
+      fields:
+        type: string
+        default: "nextPageToken,files(id,name,mimeType,createdTime,modifiedTime)"
+    response:
+      allow_fields:
+        - nextPageToken
+        - files[].id
+        - files[].name
+        - files[].mimeType
+        - files[].createdTime
+        - files[].modifiedTime
+
+  gsheets.get:
+    connector: http-rest
+    site: gsheets
+    method: GET
+    path: /v4/spreadsheets/{spreadsheetId}
+    params:
+      spreadsheetId:
+        type: string
+        required: true
+      fields:
+        type: string
+        default: "spreadsheetId,properties.title,sheets.properties(sheetId,title,index,gridProperties)"
+    response:
+      allow_fields:
+        - spreadsheetId
+        - properties.title
+        - sheets[].properties.sheetId
+        - sheets[].properties.title
+        - sheets[].properties.index
+        - sheets[].properties.gridProperties
+
+  gsheets.read:
+    connector: http-rest
+    site: gsheets
+    method: GET
+    path: /v4/spreadsheets/{spreadsheetId}/values/{range|urlencode}
+    params:
+      spreadsheetId:
+        type: string
+        required: true
+      range:
+        type: string
+        required: true
+        maxlen: 200
+      majorDimension:
+        type: enum
+        values: [ROWS, COLUMNS]
+        default: ROWS
+      valueRenderOption:
+        type: enum
+        values: [FORMATTED_VALUE, UNFORMATTED_VALUE, FORMULA]
+        default: FORMATTED_VALUE
+    response:
+      allow_fields:
+        - range
+        - majorDimension
+        - values
+
+  gsheets.update:
+    connector: http-rest
+    site: gsheets
+    method: PUT
+    path: /v4/spreadsheets/{spreadsheetId}/values/{range|urlencode}
+    params:
+      spreadsheetId:
+        type: string
+        required: true
+      range:
+        type: string
+        required: true
+        maxlen: 200
+      values:
+        type: array
+        required: true
+        max_items: 500
+      valueInputOption:
+        type: enum
+        values: [USER_ENTERED, RAW]
+        default: USER_ENTERED
+    body_template: |-
+      {"range":"{{range}}","majorDimension":"ROWS","values":{{values}}}
+    response:
+      allow_fields:
+        - spreadsheetId
+        - updatedRange
+        - updatedRows
+        - updatedColumns
+        - updatedCells
+
+  gsheets.append:
+    connector: http-rest
+    site: gsheets
+    method: POST
+    path: /v4/spreadsheets/{spreadsheetId}/values/{range|urlencode}:append?insertDataOption=INSERT_ROWS
+    params:
+      spreadsheetId:
+        type: string
+        required: true
+      range:
+        type: string
+        required: true
+        maxlen: 200
+      values:
+        type: array
+        required: true
+        max_items: 500
+      valueInputOption:
+        type: enum
+        values: [USER_ENTERED, RAW]
+        default: USER_ENTERED
+    body_template: |-
+      {"majorDimension":"ROWS","values":{{values}}}
+    response:
+      allow_fields:
+        - spreadsheetId
+        - tableRange
+        - updates.updatedRange
+        - updates.updatedRows
+        - updates.updatedColumns
+        - updates.updatedCells

@@ -1,0 +1,104 @@
+package policy
+
+import (
+	"os"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// EG0099: Sheets ops. gsheets.list rides the gdrive site; the rest run on the
+// gsheets site (sheets.googleapis.com), sharing the gdocs secret_ref and oauth block.
+func TestGsheetsExampleOps(t *testing.T) {
+	reg, err := NewRegistry("../../config.example/operations.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct{ site, method string }{
+		"gsheets.list":   {"gdrive", "GET"},
+		"gsheets.get":    {"gsheets", "GET"},
+		"gsheets.read":   {"gsheets", "GET"},
+		"gsheets.update": {"gsheets", "PUT"},
+		"gsheets.append": {"gsheets", "POST"},
+	}
+	for id, w := range want {
+		op, ok := reg.Get(id)
+		if !ok {
+			t.Fatalf("%s missing", id)
+		}
+		if op.Connector != "http-rest" || op.Site != w.site || op.Method != w.method {
+			t.Errorf("%s: %s %s %s", id, op.Connector, op.Site, op.Method)
+		}
+	}
+	for _, id := range []string{"gsheets.update", "gsheets.append"} {
+		op, _ := reg.Get(id)
+		v := op.Params["values"]
+		if v.Type != "array" || !v.Required || v.MaxItems != 500 {
+			t.Errorf("%s: values def %+v", id, v)
+		}
+	}
+
+	raw, err := os.ReadFile("../../config.example/config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Workspaces map[string]struct {
+			Sites map[string]struct {
+				Environments map[string]struct {
+					BaseURL   string `yaml:"base_url"`
+					SecretRef string `yaml:"secret_ref"`
+					OAuth     *struct {
+						ClientJSONRef    string   `yaml:"client_json_ref"`
+						RefreshSecretRef string   `yaml:"refresh_secret_ref"`
+						Scopes           []string `yaml:"scopes"`
+					} `yaml:"oauth"`
+				} `yaml:"environments"`
+			} `yaml:"sites"`
+		} `yaml:"workspaces"`
+	}
+	if err := yaml.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for ws, w := range cfg.Workspaces {
+		sh, ok := w.Sites["gsheets"]
+		if !ok {
+			continue
+		}
+		found = true
+		gd, gp := w.Sites["gdocs"].Environments["prod"], sh.Environments["prod"]
+		if gp.BaseURL != "https://sheets.googleapis.com" {
+			t.Errorf("%s gsheets base_url %q", ws, gp.BaseURL)
+		}
+		if gp.SecretRef == "" || gp.SecretRef != gd.SecretRef || gp.OAuth == nil || gd.OAuth == nil ||
+			gp.OAuth.RefreshSecretRef != gd.OAuth.RefreshSecretRef || gp.OAuth.ClientJSONRef != gd.OAuth.ClientJSONRef ||
+			len(gp.OAuth.Scopes) != len(gd.OAuth.Scopes) {
+			t.Errorf("%s: gsheets prod does not share the gdocs secret_ref and oauth block", ws)
+		}
+	}
+	if !found {
+		t.Error("config.example/config.yaml has no gsheets site")
+	}
+}
+
+func TestArrayParamValidation(t *testing.T) {
+	op := &Operation{Params: map[string]ParamDef{"values": {Type: "array", MaxItems: 2}}}
+	reg := &OperationRegistry{}
+	cases := []struct {
+		name string
+		val  interface{}
+		ok   bool
+	}{
+		{"rows", []interface{}{[]interface{}{"a"}}, true},
+		{"too many", []interface{}{1.0, 2.0, 3.0}, false},
+		{"string", `[["a"]]`, false},
+		{"object", map[string]interface{}{"a": 1.0}, false},
+	}
+	for _, c := range cases {
+		err := reg.ValidateParams(op, map[string]interface{}{"values": c.val}, nil)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err=%v, want ok=%v", c.name, err, c.ok)
+		}
+	}
+}

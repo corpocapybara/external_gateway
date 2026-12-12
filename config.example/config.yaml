@@ -290,6 +290,23 @@ workspaces:
                 - https://www.googleapis.com/auth/documents
                 - https://www.googleapis.com/auth/drive.metadata.readonly
                 - https://www.googleapis.com/auth/spreadsheets
+      # Sheets API (gsheets.get/read/update/append; EG0099): sheets.googleapis.com. Same
+      # secret_ref and oauth block as gdocs and gdrive (one token pair, one consent);
+      # the spreadsheets scope is already in the shared block.
+      gsheets:
+        environments:
+          prod:
+            base_url: https://sheets.googleapis.com
+            auth:
+              type: bearer
+            secret_ref: secret://initech/gdocs
+            oauth:
+              client_json_ref: secret://initech/gclientsecret
+              refresh_secret_ref: secret://initech/gdocs-refresh
+              scopes:
+                - https://www.googleapis.com/auth/documents
+                - https://www.googleapis.com/auth/drive.metadata.readonly
+                - https://www.googleapis.com/auth/spreadsheets
     policy:
       github_repos:
         - ""  # Set to actual repos

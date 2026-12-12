@@ -76,6 +76,8 @@ type ParamDef struct {
 	MaxLen   int    `yaml:"maxlen"`
 	Pattern  string `yaml:"pattern"`
 	Keys     []string `yaml:"keys"`
+	// MaxItems caps a param of type array (0 = no cap).
+	MaxItems int `yaml:"max_items"`
 	Default  interface{}
 	// MultiSegment lets a raw {param} path value contain "/" (e.g. a GitHub file
 	// path or a branch name like feature/x). Off by default: "/" and "%" are
@@ -618,6 +620,14 @@ func (r *OperationRegistry) ValidateParams(op *Operation, params map[string]inte
 						return fmt.Errorf("parameter %s has key %q, allowed keys are %v", name, k, def.Keys)
 					}
 				}
+			}
+		case "array":
+			a, ok := val.([]interface{})
+			if !ok {
+				return fmt.Errorf("parameter %s must be a JSON array", name)
+			}
+			if def.MaxItems > 0 && len(a) > def.MaxItems {
+				return fmt.Errorf("parameter %s exceeds max %d items", name, def.MaxItems)
 			}
 		case "int":
 			f, ok := val.(float64)
