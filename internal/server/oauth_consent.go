@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +42,8 @@ func (e *oauthConsentError) Error() string { return "oauth consent required: " +
 type pendingConsent struct {
 	key         string
 	workspace   string
+	site        string // site and env whose call started it (EG0100)
+	env         string
 	secretRef   string
 	refreshRef  string
 	creds       oauthClientCreds
@@ -124,6 +127,41 @@ func (c *consentStore) cancel(p *pendingConsent) {
 	go p.shutdown()
 }
 
+// consentInfo is one pending consent as GET /admin/oauth/consents lists it (EG0100 D1).
+type consentInfo struct {
+	Workspace  string `json:"workspace"`
+	Site       string `json:"site"`
+	Env        string `json:"env"`
+	ConsentURL string `json:"consent_url"`
+	ExpiresAt  string `json:"expires_at"`
+}
+
+// list returns workspace's live consents whose state is unused, sorted by site
+// then env; never nil (EG0100 D2). A used one is mid-exchange: its link is spent.
+func (c *consentStore) list(workspace string) []consentInfo {
+	out := make([]consentInfo, 0)
+	if c == nil {
+		return out
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sweepLocked()
+	for _, p := range c.pending {
+		if p.workspace != workspace || p.used {
+			continue
+		}
+		out = append(out, consentInfo{Workspace: p.workspace, Site: p.site, Env: p.env, ConsentURL: p.url,
+			ExpiresAt: p.created.Add(consentTTL).UTC().Format(time.RFC3339)})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Site != out[j].Site {
+			return out[i].Site < out[j].Site
+		}
+		return out[i].Env < out[j].Env
+	})
+	return out
+}
+
 // clear drops every pending consent (admin reload, D7).
 func (c *consentStore) clear() {
 	if c == nil {
@@ -203,7 +241,7 @@ func (s *Server) startConsent(env *config.Environment, workspace, site, envName 
 		sep = "&"
 	}
 	p := &pendingConsent{
-		key: key, workspace: workspace, secretRef: env.SecretRef, refreshRef: env.OAuth.RefreshSecretRef,
+		key: key, workspace: workspace, site: site, env: envName, secretRef: env.SecretRef, refreshRef: env.OAuth.RefreshSecretRef,
 		creds: creds, url: creds.AuthURL + sep + q.Encode(), state: state, verifier: verifier,
 		redirectURI: redirect, created: c.now(),
 	}

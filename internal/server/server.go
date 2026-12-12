@@ -2442,7 +2442,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 0 || parts[0] == "" {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
-			"endpoints": "POST /admin/secrets, GET /admin/secrets/status?workspace=, POST /admin/reload, POST /admin/diag, GET /admin/metrics",
+			"endpoints": "POST /admin/secrets, GET /admin/secrets/status?workspace=, POST /admin/reload, POST /admin/diag, GET /admin/metrics, GET /admin/oauth/consents?workspace=",
 		})
 		return
 	}
@@ -2698,9 +2698,37 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			"config_checksum": checksum,
 		})
 
+	case "oauth":
+		if len(parts) != 2 || parts[1] != "consents" {
+			http.Error(w, "unknown admin endpoint", http.StatusNotFound)
+			return
+		}
+		s.handleOAuthConsents(w, r)
+
 	default:
 		http.Error(w, "unknown admin endpoint", http.StatusNotFound)
 	}
+}
+
+// handleOAuthConsents lists a workspace's pending Google consents for the
+// desktop prompt (EG0100 D1): admin token, then method, then workspace.
+func (s *Server) handleOAuthConsents(w http.ResponseWriter, r *http.Request) {
+	if !s.authenticateAdmin(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET required", http.StatusMethodNotAllowed)
+		return
+	}
+	workspace := r.URL.Query().Get("workspace")
+	if workspace == "" || !secretIDRe.MatchString(workspace) {
+		http.Error(w, "workspace query param required: letters, digits, '_' and '-'", http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(map[string]interface{}{"consents": s.consents.list(workspace)})
 }
 
 func (s *Server) authenticate(r *http.Request) string {

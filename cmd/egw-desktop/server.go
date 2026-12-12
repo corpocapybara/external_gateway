@@ -54,6 +54,7 @@ func (a *app) serve(l net.Listener) error {
 		"/api/agent/regenerate":   a.apiAgentRegenerate,
 		"/api/agent/add":          a.apiAgentAdd,
 		"/api/settings":           a.apiSettings,
+		"/api/oauth-consent/open": a.apiConsentOpen,
 		"/api/open-window": func(*http.Request) (interface{}, error) {
 			go a.openUI()
 			return ok(), nil
