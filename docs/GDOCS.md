@@ -48,6 +48,21 @@ consent once in a browser and it keeps the tokens fresh from then on.
                    - https://www.googleapis.com/auth/documents
                    - https://www.googleapis.com/auth/drive.metadata.readonly
                    - https://www.googleapis.com/auth/spreadsheets
+         # Drive API for gdocs.list / gdocs.search: same tokens, other host.
+         gdrive:
+           environments:
+             prod:
+               base_url: https://www.googleapis.com
+               auth:
+                 type: bearer
+               secret_ref: secret://<ws>/gdocs
+               oauth:   # copy of the gdocs oauth block above
+                 client_json_ref: secret://<ws>/gclientsecret
+                 refresh_secret_ref: secret://<ws>/gdocs-refresh
+                 scopes:
+                   - https://www.googleapis.com/auth/documents
+                   - https://www.googleapis.com/auth/drive.metadata.readonly
+                   - https://www.googleapis.com/auth/spreadsheets
    ```
 
    `client_json_ref` needs `refresh_secret_ref` and at least one scope (refused at load otherwise).
@@ -161,12 +176,12 @@ failed` instead of calling Google without a bearer.
 
 ## Operations
 
-| Op | Method | Path | Description |
-|----|--------|------|-------------|
-| `gdocs.list` | GET | `/v1/documents` | List recent documents (paginated, 20 default) |
-| `gdocs.read` | GET | `/v1/documents/{documentId}` | Full document content + structure |
-| `gdocs.search` | GET | `/drive/v3/files?q=...` | Search documents by name/metadata (uses Drive API) |
-| `gdocs.create` | POST | `/v1/documents` | Create a blank document with given title |
+| Op | Site | Method | Path | Description |
+|----|------|--------|------|-------------|
+| `gdocs.list` | `gdrive` | GET | `/drive/v3/files` | Recent documents, newest first (`pageSize` 20 default, max 50; `pageToken`) |
+| `gdocs.read` | `gdocs` | GET | `/v1/documents/{documentId}` | Full document content + structure |
+| `gdocs.search` | `gdrive` | GET | `/drive/v3/files` | Files matching a Drive `q` query (default: all documents; max 100) |
+| `gdocs.create` | `gdocs` | POST | `/v1/documents` | Create a blank document with given title |
 
 ## Usage examples
 
@@ -186,7 +201,7 @@ Invoke-RestMethod -Uri "$base/gdocs.read" -Method Post `
 
 # Search by name
 Invoke-RestMethod -Uri "$base/gdocs.search" -Method Post `
-  -Body '{"q":"name contains \"quarterly\"","pageSize":10}' `
+  -Body '{"q":"name contains ''quarterly'' and mimeType=''application/vnd.google-apps.document''","pageSize":10}' `
   -ContentType "application/json" -Headers @{"Authorization" = "Bearer $token"}
 
 # Create a new document
@@ -198,9 +213,10 @@ Invoke-RestMethod -Uri "$base/gdocs.create" -Method Post `
 ## Caveats
 
 - **Token expires** — standard Google OAuth tokens last 1 hour. Configure `oauth` on the site environment for automatic refresh (see [Auto-refresh](#auto-refresh)); without it you must re-provision before expiry.
-- **Drive vs Docs API** — `gdocs.list` and `gdocs.search` use the Drive API (different
-  `base_url`), wired via explicit `/drive/v3/...` paths. The Docs API only supports
-  read-by-id and create.
+- **Drive vs Docs API** — the Docs API has no list or search; `gdocs.list` and `gdocs.search`
+  call Drive `files.list`, which lives on `www.googleapis.com`, so they run on the separate
+  `gdrive` site (same `secret_ref` and `oauth` block as `gdocs`, so one token pair and one
+  consent serve both). On `docs.googleapis.com` those paths get an HTML 400 page (EG0102).
 - **No update support** — `gdocs.update` is not implemented. The Docs API batchUpdate
   requires structured `requests` JSON (insert, delete, replaceAllText), which is complex
   to parameterize through the generic operation template. Add it if your agent can
