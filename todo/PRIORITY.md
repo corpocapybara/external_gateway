@@ -10,8 +10,8 @@ none
 
 ## P1
 
-- EG0100 · designed · cli-tools · M — egw-desktop: show pending Google OAuth consent
-- EG0101 · refined · connectors · M — uonet: expose which pupil a Vulcan message is for
+- EG0100 · in-review · cli-tools · M — egw-desktop: show pending Google OAuth consent
+- EG0101 · in-progress · connectors · M — uonet: expose which pupil a Vulcan message is for
 
 ## P2
 
