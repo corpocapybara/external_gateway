@@ -58,6 +58,18 @@ func (p *pendingConsent) close() {
 	p.closeOnce.Do(func() { p.srv.Close() })
 }
 
+// shutdown closes p's listener at once but lets a running handler (the
+// callback that ends p) finish writing its page first; Close after 5 s.
+func (p *pendingConsent) shutdown() {
+	p.closeOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if p.srv.Shutdown(ctx) != nil {
+			p.srv.Close()
+		}
+	})
+}
+
 // consentStore holds the pending consents, one per cooldownKey (workspace +
 // access secret ref), in memory only. Nil-safe like oauthCooldown.
 type consentStore struct {
@@ -101,14 +113,15 @@ func (c *consentStore) pendingErr(key string) error {
 }
 
 // cancel drops p if it is still the entry for its key (pointer identity, so a
-// late callback never removes a newer consent) and closes its listener.
+// late callback never removes a newer consent) and shuts its server down; it is
+// called from p's own callback, so the shutdown waits for that handler to return.
 func (c *consentStore) cancel(p *pendingConsent) {
 	c.mu.Lock()
 	if c.pending[p.key] == p {
 		delete(c.pending, p.key)
 	}
 	c.mu.Unlock()
-	go p.close() // after the handler's response is written
+	go p.shutdown()
 }
 
 // clear drops every pending consent (admin reload, D7).
@@ -152,6 +165,10 @@ func (s *Server) startConsent(env *config.Environment, workspace, site, envName 
 	}
 	if creds.AuthURL == "" {
 		return &oauthConsentError{Detail: "Google sign-in needed but the client JSON has no auth_uri"}
+	}
+	// The callback could never store the tokens: refuse before opening a listener.
+	if !sameWorkspaceRef(env.SecretRef, workspace) || !sameWorkspaceRef(env.OAuth.RefreshSecretRef, workspace) {
+		return &oauthConsentError{Detail: "Google sign-in needed but the token secret refs are outside workspace " + workspace}
 	}
 	key := cooldownKey(workspace, env)
 	c.mu.Lock()
@@ -230,7 +247,7 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request, p *pend
 	// Expire p itself without closing its server synchronously: this request runs on it.
 	if c.pending[p.key] == p && c.now().Sub(p.created) >= consentTTL {
 		delete(c.pending, p.key)
-		go p.close()
+		go p.shutdown()
 	}
 	live := c.pending[p.key] == p
 	stateOK := subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(p.state)) == 1
@@ -272,6 +289,9 @@ func (s *Server) exchangeConsentCode(p *pendingConsent, code string) error {
 	}
 	if !sameWorkspaceRef(p.secretRef, p.workspace) || !sameWorkspaceRef(p.refreshRef, p.workspace) {
 		return fmt.Errorf("token secret refs are outside workspace %s", p.workspace)
+	}
+	if hook := s.oauthLockHook.Load(); hook != nil {
+		(*hook)()
 	}
 	s.oauthRefreshMu.Lock()
 	defer s.oauthRefreshMu.Unlock()

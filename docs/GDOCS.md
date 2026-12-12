@@ -121,6 +121,10 @@ configuration. On a 401 response from Google, the gateway uses the refresh token
 obtain a new access token, stores it in Credential Manager, and retries the request
 once — all transparently to the agent.
 
+A missing or empty access-token secret is refreshed before the call (EG0097). When that
+refresh fails (or is in cooldown) the op fails with `oauth: no access token and refresh
+failed` instead of calling Google without a bearer.
+
 ### Config
 
 ```yaml

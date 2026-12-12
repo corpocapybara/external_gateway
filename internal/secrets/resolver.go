@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -226,9 +227,12 @@ func (t *TaintRegistry) RedactString(s string) string {
 	return string(t.Redact([]byte(s)))
 }
 
+// ErrCrossTenant is wrapped by ResolveWithWorkspaceCheck when a ref names another workspace.
+var ErrCrossTenant = errors.New("cross-tenant secret access denied")
+
 func ResolveWithWorkspaceCheck(workspace, name, requestWorkspace string) ([]byte, error) {
 	if workspace != requestWorkspace {
-		return nil, fmt.Errorf("cross-tenant secret access denied: %s/%s from workspace %s", workspace, name, requestWorkspace)
+		return nil, fmt.Errorf("%w: %s/%s from workspace %s", ErrCrossTenant, workspace, name, requestWorkspace)
 	}
 	return GetResolver().Resolve(workspace, name)
 }

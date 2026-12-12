@@ -89,6 +89,10 @@ The gateway can automatically refresh expired Microsoft Graph access tokens. On 
 response, the gateway uses the refresh token to obtain a new access token, stores it in
 Credential Manager, and retries the request once.
 
+A missing or empty access-token secret is refreshed before the call (EG0097). When that
+refresh fails (or is in cooldown) the op fails with `oauth: no access token and refresh
+failed` instead of calling Graph without a bearer.
+
 ### Config
 
 ```yaml

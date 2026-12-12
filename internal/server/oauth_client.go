@@ -96,5 +96,5 @@ func sameWorkspaceRef(ref, workspace string) bool {
 
 // isCrossTenant reports whether err is ResolveWithWorkspaceCheck's cross-workspace refusal.
 func isCrossTenant(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "cross-tenant secret access denied")
+	return errors.Is(err, secrets.ErrCrossTenant)
 }
