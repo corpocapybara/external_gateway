@@ -227,7 +227,11 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request, p *pend
 	c := s.consents
 	q := r.URL.Query()
 	c.mu.Lock()
-	c.sweepLocked()
+	// Expire p itself without closing its server synchronously: this request runs on it.
+	if c.pending[p.key] == p && c.now().Sub(p.created) >= consentTTL {
+		delete(c.pending, p.key)
+		go p.close()
+	}
 	live := c.pending[p.key] == p
 	stateOK := subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(p.state)) == 1
 	replay := p.used
