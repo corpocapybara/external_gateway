@@ -207,7 +207,7 @@ Enable the Google Sheets API in the Cloud project. The `spreadsheets` scope is p
 | `gsheets.list` | `gdrive` | GET | `/drive/v3/files` | Recent spreadsheets, newest first (`pageSize` 20 default, max 50; `pageToken`) |
 | `gsheets.get` | `gsheets` | GET | `/v4/spreadsheets/{spreadsheetId}` | Title and tabs (sheetId, title, index, grid size) |
 | `gsheets.read` | `gsheets` | GET | `/v4/spreadsheets/{spreadsheetId}/values/{range}` | Values of an A1 `range` (`majorDimension`, `valueRenderOption`) |
-| `gsheets.update` | `gsheets` | PUT | `/v4/spreadsheets/{spreadsheetId}/values/{range}` | Overwrite `range` with `values` (array of rows, max 500; `valueInputOption` USER_ENTERED default or RAW) |
+| `gsheets.update` | `gsheets` | PUT | `/v4/spreadsheets/{spreadsheetId}/values/{range}` | Overwrite `range` with `values` (array of rows, max 500; `valueInputOption` RAW default; USER_ENTERED parses formulas such as `=IMPORTDATA(url)`, so opt in only when needed) |
 | `gsheets.append` | `gsheets` | POST | `/v4/spreadsheets/{spreadsheetId}/values/{range}:append` | Append `values` rows after the table found in `range` (INSERT_ROWS) |
 
 There is no clear/delete and no batch op: an agent can overwrite or add cells, not remove them.
@@ -216,7 +216,7 @@ There is no clear/delete and no batch op: an agent can overwrite or add cells, n
 Invoke-RestMethod -Uri "$base/gsheets.read" -Method Post -ContentType "application/json" `
   -Body '{"spreadsheetId":"1abc...","range":"Sheet1!A1:C5"}' -Headers @{"Authorization" = "Bearer $token"}
 Invoke-RestMethod -Uri "$base/gsheets.append" -Method Post -ContentType "application/json" `
-  -Body '{"spreadsheetId":"1abc...","range":"Sheet1!A1","values":[["a",1,"=A2*2"]]}' -Headers @{"Authorization" = "Bearer $token"}
+  -Body '{"spreadsheetId":"1abc...","range":"Sheet1!A1","values":[["a",1,"text"]]}' -Headers @{"Authorization" = "Bearer $token"}
 ```
 
 ## Usage examples
