@@ -145,6 +145,12 @@ type OAuthRefreshConfig struct {
 	ClientID         string `yaml:"client_id"`
 	ClientSecretRef  string `yaml:"client_secret_ref"`
 	RefreshSecretRef string `yaml:"refresh_secret_ref"`
+	// ClientJSONRef names a Google client-secret JSON (an `installed` client) that
+	// supplies client_id, client_secret, token_uri and auth_uri; non-empty
+	// ClientID, TokenURL and ClientSecretRef override it. With it set, a site with
+	// no tokens gets an owner consent URL (EG0097). Scopes are what that consent asks for.
+	ClientJSONRef string   `yaml:"client_json_ref"`
+	Scopes        []string `yaml:"scopes"`
 	// RefreshCooldown is how long a rejected call skips the token endpoint after a
 	// failed refresh or a still-rejected retry (EG0044): nil = 5 min, 0 = off,
 	// negative is refused by Validate. A Go duration string ("5m").
@@ -314,10 +320,27 @@ func (c *Config) Validate() error {
 				if env.OAuth != nil && env.OAuth.RefreshCooldown != nil && *env.OAuth.RefreshCooldown < 0 {
 					return fmt.Errorf("workspace %s site %s env %s: oauth.refresh_cooldown %s is negative", wsName, siteName, envName, *env.OAuth.RefreshCooldown)
 				}
+				if env.OAuth != nil && env.OAuth.ClientJSONRef != "" {
+					if env.OAuth.RefreshSecretRef == "" {
+						return fmt.Errorf("workspace %s site %s env %s: oauth.client_json_ref needs refresh_secret_ref", wsName, siteName, envName)
+					}
+					if !hasNonEmpty(env.OAuth.Scopes) {
+						return fmt.Errorf("workspace %s site %s env %s: oauth.client_json_ref needs at least one scope", wsName, siteName, envName)
+					}
+				}
 			}
 		}
 	}
 	return nil
+}
+
+func hasNonEmpty(list []string) bool {
+	for _, s := range list {
+		if strings.TrimSpace(s) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *Workspace) HasOperation(op string) bool {
