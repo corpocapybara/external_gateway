@@ -2,6 +2,7 @@ package policy
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -28,7 +29,7 @@ func TestGdocsExampleOps(t *testing.T) {
 		if _, ok := op.Params["pageToken"]; !ok {
 			t.Errorf("%s: no pageToken param", id)
 		}
-		if d, _ := op.Params["fields"].Default.(string); d == "" || d[:14] != "nextPageToken," {
+		if d, _ := op.Params["fields"].Default.(string); !strings.HasPrefix(d, "nextPageToken,") {
 			t.Errorf("%s: fields default %q", id, d)
 		}
 	}
