@@ -16,7 +16,7 @@ none
 ## P2
 
 - EG0096 · draft · unset · S — Apply ToDo tool changes to this repo's docs
-- EG0099 · draft · connectors · M — GSheets operations
+- EG0099 · reviewed · connectors · M — GSheets operations
 
 ## P3
 
