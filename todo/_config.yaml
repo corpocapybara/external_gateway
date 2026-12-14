@@ -9,7 +9,7 @@ buckets:
   - {name: deploy, owns: "`deploy/*.ps1`, workspace provisioning", flow: {test: {tests: [scripted], note: "go test the changed packages and their importers (found by grep); a change no test covers adds one"}, review: {owner_signoff: review, note: "the owner looks at the review output before the review passes: ask in chat"}}}
   - {name: docs, owns: "`.ai/`, `README.md`, `SECURITY.md`, `CLAUDE.md`, `AGENTS.md`, `opencode.json`, `docs/design/`, `docs/archive/`, `docs/review/`, `handovers/`, `.gitattributes`, `.gitignore`", self_contained: true, flow: {test: {tests: [none], note: "no code: record none / no code changed in test.command and test.line"}}}
 review_lanes: [correctness, tests, scope, design, adversarial, visual]
-web: {port: 8768}
+web: {port: 8768, name: ExternalGateway}
 done_branch: master
 flow:
   test: {tests: [scripted, e2e], note: "go test only the changed packages and their importers (found by grep); e2e: a live op call through the running gateway, recorded as test.kind=e2e"}
