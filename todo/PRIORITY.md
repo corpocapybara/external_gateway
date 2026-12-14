@@ -14,7 +14,7 @@ none
 
 ## P2
 
-- EG0096 · reviewed · docs · S — Apply ToDo tool changes to this repo's docs
+- EG0096 · tested · docs · S — Apply ToDo tool changes to this repo's docs
 
 ## P3
 
