@@ -18,7 +18,7 @@ none
 
 ## P3
 
-none
+- EG0103 · draft · unset · M — AGENTS.md: pointer line for egw-admin tokens (.ai/SECRETS.md; never echo tokens)
 
 ## Externally blocked
 
