@@ -59,6 +59,8 @@ It runs `go test -json` with the arguments given (flags before the package patte
 
 Run it from an elevated shell: it then reads the gateway's Administrators-only machine token file and needs no `-token` (`.ai/SECRETS.md` "Machine admin token"). Add `-admin http://127.0.0.1:<port>/admin` for a non-default port.
 
+- egw-admin has no config file. Token order: `-token`, then `EGW_ADMIN_TOKEN`, then the machine token file (elevated only). Non-elevated: use the `[<WS> Admin]` entry in `agent-keys.txt`, whose SHA is that workspace's `admin_token_sha256` (`.ai/SECRETS.md`). Never echo or paste a token value into chat, logs or output.
+
 ## Slack
 
 Session token (`xoxc` + `xoxd` cookie) — not a bot/app. Use the provisioning tool only:
