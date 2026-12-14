@@ -14,7 +14,7 @@ none
 
 ## P2
 
-- EG0096 · draft · unset · S — Apply ToDo tool changes to this repo's docs
+- EG0096 · in-progress · docs · S — Apply ToDo tool changes to this repo's docs
 
 ## P3
 
