@@ -18,7 +18,7 @@ none
 
 ## P3
 
-- EG0103 · reviewed · docs · S — AGENTS.md: pointer line for egw-admin tokens (.ai/SECRETS.md; never echo tokens)
+- EG0103 · tested · docs · S — AGENTS.md: pointer line for egw-admin tokens (.ai/SECRETS.md; never echo tokens)
 
 ## Externally blocked
 
