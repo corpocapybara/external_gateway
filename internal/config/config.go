@@ -163,7 +163,11 @@ type WorkspacePolicy struct {
 	GitlabProjects    []string `yaml:"gitlab_projects"`
 	GithubRepos       []string `yaml:"github_repos"`
 	PgAllowedTables   []string `yaml:"pg_allowed_tables"`
-	SlackChannels     []string `yaml:"slack_channels"`
+	// PgAllowAllTables lets the read ops (postgres.query, .tables, .schema) read
+	// every table, ignoring pg_allowed_tables; postgres.exec still uses the list,
+	// and the read-only transaction, timeout and function denials stay.
+	PgAllowAllTables bool `yaml:"pg_allow_all_tables"`
+	SlackChannels   []string `yaml:"slack_channels"`
 	KibanaClusters    []string `yaml:"kibana_clusters"`
 	KibanaIndices     []string `yaml:"kibana_indices"`
 	ClockifyProjects  []string `yaml:"clockify_projects"`
@@ -172,6 +176,16 @@ type WorkspacePolicy struct {
 	EmailDeniedSenders    []string `yaml:"email_denied_senders"`
 	EmailDeniedMailboxes  []string `yaml:"email_denied_mailboxes"`
 	TrelloAllowedLists    []string `yaml:"trello_allowed_lists"`
+}
+
+// PgReadTables is the table allow-list for the postgres read ops: ["*"] when
+// pg_allow_all_tables is set, else pg_allowed_tables. "*" keeps the SQL walk
+// (and its function denials) running, unlike an empty list.
+func (p *WorkspacePolicy) PgReadTables() []string {
+	if p.PgAllowAllTables {
+		return []string{"*"}
+	}
+	return p.PgAllowedTables
 }
 
 // List returns the workspace allow-list named by a `$workspace.<name>` operation

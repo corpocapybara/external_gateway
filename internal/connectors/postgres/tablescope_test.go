@@ -13,6 +13,7 @@ func TestCheckTableScope(t *testing.T) {
 		{"allowed bare in public", []string{"users"}, "SELECT id FROM users", false},
 		{"schema wildcard", []string{"reporting.*"}, "SELECT * FROM reporting.daily", false},
 		{"star allows all", []string{"*"}, "SELECT * FROM anything.at_all", false},
+		{"star keeps function denial", []string{"*"}, "SELECT pg_sleep(10)", true},
 		{"disallowed catalog", []string{"public.users"}, "SELECT * FROM pg_catalog.pg_shadow", true},
 		{"disallowed bare", []string{"public.users"}, "SELECT * FROM secrets", true},
 		{"join one disallowed", []string{"public.a"}, "SELECT * FROM public.a a JOIN public.b b ON a.id = b.id", true},
