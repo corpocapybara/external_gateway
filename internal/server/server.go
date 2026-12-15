@@ -1540,7 +1540,7 @@ func (s *Server) executePostgresConnector(ws *config.Workspace, op *policy.Opera
 		}
 		schemaParam, _ := params["schema"].(string)
 		var err error
-		if describeSchema, err = pgDescribeSchema(ws.Policy.PgAllowedTables, db.Schema, schemaParam, describeTable); err != nil {
+		if describeSchema, err = pgDescribeSchema(ws.Policy.PgReadTables(), db.Schema, schemaParam, describeTable); err != nil {
 			return 0, nil, err
 		}
 	}
@@ -1568,7 +1568,7 @@ func (s *Server) executePostgresConnector(ws *config.Workspace, op *policy.Opera
 			return 0, nil, fmt.Errorf("sql parameter required")
 		}
 		// Restrict agent-supplied SQL to the workspace's allowed tables (if set).
-		pgConn.SetAllowedTables(ws.Policy.PgAllowedTables)
+		pgConn.SetAllowedTables(ws.Policy.PgReadTables())
 		result, err = pgConn.ExecuteQuery(context.Background(), sqlQuery)
 	case "tables":
 		// The internal catalog query is not agent SQL, so it runs unscoped; its
@@ -1576,7 +1576,7 @@ func (s *Server) executePostgresConnector(ws *config.Workspace, op *policy.Opera
 		schemaParam, _ := params["schema"].(string)
 		result, err = pgListTables(func(q string) (*postgres.QueryResult, error) {
 			return pgConn.ExecuteQuery(context.Background(), q)
-		}, ws.Policy.PgAllowedTables, db.Schema, schemaParam)
+		}, ws.Policy.PgReadTables(), db.Schema, schemaParam)
 	case "schema":
 		// Table and schema were checked against pg_allowed_tables before Connect.
 		result, err = pgConn.ExecuteQuery(context.Background(), describeColumnsSQL(describeSchema, describeTable))
