@@ -2815,6 +2815,17 @@ func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operatio
 			mailbox = "INBOX"
 		}
 		criteria, _ := params["criteria"].(string)
+		var text string
+		if v, present := params["text"]; present {
+			s, ok := v.(string)
+			if !ok {
+				return 0, nil, fmt.Errorf("text must be a string")
+			}
+			if err := email.ValidateSearchText(s); err != nil {
+				return 0, nil, err
+			}
+			text = s
+		}
 		since, err := parseEmailDate(params, "since")
 		if err != nil {
 			return 0, nil, err
@@ -2831,7 +2842,7 @@ func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operatio
 
 		var messages []map[string]interface{}
 		err = s.withEmail(env, workspace, func(cfg *email.Config) (err error) {
-			messages, err = s.emailConn.SearchDates(cfg, mailbox, criteria, since, before)
+			messages, err = s.emailConn.SearchWith(cfg, mailbox, email.SearchQuery{Criteria: criteria, Text: text, Since: since, Before: before})
 			return err
 		})
 		if err != nil {
