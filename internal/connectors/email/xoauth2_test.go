@@ -407,7 +407,7 @@ func TestSearchDatesRange(t *testing.T) {
 	if err != nil || len(plain) != 0 {
 		t.Fatalf("plain search sees only the newest 50: got %v, %v; want none", plain, err)
 	}
-	msgs, err := c.SearchDates(cfg, "INBOX", "", day(1), day(30))
+	msgs, err := c.SearchWith(cfg, "INBOX", SearchQuery{Since: day(1), Before: day(30)})
 	if err != nil {
 		t.Fatalf("SearchDates: %v", err)
 	}
@@ -418,11 +418,11 @@ func TestSearchDatesRange(t *testing.T) {
 	if strings.Join(got, ",") != "nov-6,nov-16" {
 		t.Fatalf("SearchDates(Nov) subjects = %v, want [nov-6 nov-16]", got)
 	}
-	msgs, err = c.SearchDates(cfg, "INBOX", "16", day(1), day(30))
+	msgs, err = c.SearchWith(cfg, "INBOX", SearchQuery{Criteria: "16", Since: day(1), Before: day(30)})
 	if err != nil || len(msgs) != 1 || msgs[0]["subject"] != "nov-16" {
 		t.Fatalf("SearchDates with criteria = %v, %v; want only nov-16", msgs, err)
 	}
-	msgs, err = c.SearchDates(cfg, "INBOX", "", day(20), day(25))
+	msgs, err = c.SearchWith(cfg, "INBOX", SearchQuery{Since: day(20), Before: day(25)})
 	if err != nil || len(msgs) != 0 {
 		t.Fatalf("empty range = %v, %v; want none", msgs, err)
 	}
