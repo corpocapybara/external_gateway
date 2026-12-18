@@ -162,7 +162,7 @@ role that grants `email.X` should grant `hotmail.X`.
 | Op | Params | Returns |
 |----|--------|---------|
 | `hotmail.list_mailboxes` | `env` | `mailboxes[].name` |
-| `hotmail.search` | `env`, `mailbox` (default `INBOX`), `criteria` (substring of subject/from) | the last 50 messages: `uid`, `subject`, `from`, `date`, `flags` |
+| `hotmail.search` | `env`, `mailbox` (default `INBOX`), `criteria` (substring of subject/from), `since` / `before` (`YYYY-MM-DD`, received date, `before` exclusive), `text` (server-side IMAP `TEXT` search, see [GMAIL.md](GMAIL.md#known-issues)) | the last 50 messages, or with `since`/`before`/`text` the newest 200 matches: `uid`, `subject`, `from`, `date`, `flags` |
 | `hotmail.read` | `env`, `mailbox`, `uid` (from search) | `uid`, `subject`, `from`, `to`, `date`, `body`, `flags` |
 | `hotmail.send` | `env`, `to` (one bare address), `subject`, `body` | `status`, `to` |
 

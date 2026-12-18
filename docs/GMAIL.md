@@ -82,6 +82,16 @@ with an agent token for that.
   subject, From and Sender of the mailbox's newest 50 messages (`internal/connectors/email`, `searchEntry`).
   `ALL` or `UNSEEN` therefore match nothing unless a subject or address contains that text; leave it empty for
   the newest 50.
+- `gmail.search` / `hotmail.search` `text` (EG0105) is the server-side search: the mail server runs one IMAP
+  `SEARCH TEXT "<text>"` (header or body) ANDed with `since`/`before`, and the newest 200 matches are listed
+  (`criteria` then still filters those rows by subject/From). Matching is the server's: RFC 3501 says a
+  case-insensitive substring, but Gmail and Outlook use their own search index (word/token matching; see the
+  live notes below). Refused before connecting: an empty or whitespace-only value, over 200 bytes, invalid UTF-8,
+  or any control character (CR, LF, TAB, ...); `"` and `\` are fine, non-ASCII is sent as UTF-8. A server that
+  refuses the SEARCH is an op error, never an empty list. Read-only: the mailbox is opened with EXAMINE.
+  Observed live (2026-12-18): Gmail found `text="43,99"` in receipt bodies but `text="43.99"` matched none of
+  them, so search the amount in the form the mail writes it; non-ASCII (`zamówienie`) works. Outlook matched a
+  body word case-insensitively inside a quoted-printable body.
 
 ## Email policy (whitelist/blacklist)
 

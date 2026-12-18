@@ -76,6 +76,11 @@ ENVELOPE, FLAGS, INTERNALDATE (no body section), so `\Seen` cannot be set.
 index. Plain `TEXT` keeps one code path for both servers and no Gmail query syntax to escape. The live check
 decides: if `TEXT "43,99"` misses uid 56026/56027, the gmail site switches to `X-GM-RAW "\"<text>\""` (a Gmail
 exact-phrase query) via a raw criteria field, gated on the `X-GM-EXT-1` capability, and this section is updated.
+**Live result 2026-12-18 (decided: plain TEXT, no X-GM-RAW).** On the gateway at the branch build, Gmail Trash
+2026-11-27..12-01 `text="43,99"` returned uid 55994, 56026, 56027; `text="43.99"` and a no-such text returned 0;
+`text="zamówienie"` (UTF-8 literal) returned the order and newsletter mails. Outlook INBOX 2026-12-10..18
+`text="Nominuj"` and `text="nominuj"` (a word only in a quoted-printable body) both returned uid 72599; a no-such
+text returned 0. A CR in `text` came back as the op error `text must not contain control character U+000D`.
 
 **D8 — yaml and server.** `text: {type: string, maxlen: 200}` on `hotmail.search`
 (`config.example/operations.globex.yaml`), `email.search` (`config.example/operations.yaml`), and `gmail.search` /
