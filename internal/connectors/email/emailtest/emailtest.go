@@ -114,6 +114,7 @@ type IMAPServer struct {
 	nextCalls  int
 	logins     [][2]string
 	fetchItems [][]imap.FetchItem
+	traffic    bytes.Buffer
 }
 
 // IMAPOptions configures StartIMAP.
@@ -121,6 +122,25 @@ type IMAPOptions struct {
 	TLS        *tls.Config // implicit TLS listener; nil = plain text, no STARTTLS, insecure auth allowed
 	ValidToken string      // the only XOAUTH2 token accepted
 	FailFetch  bool        // every message listing (FETCH, UID FETCH) answers NO
+	FailSearch bool        // every SEARCH / UID SEARCH answers NO
+}
+
+// Traffic returns the raw IMAP lines both ways so far (go-imap's server Debug
+// output), so tests can assert what went over the wire (EXAMINE, a quoted
+// SEARCH string).
+func (s *IMAPServer) Traffic() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.traffic.String()
+}
+
+// lockedTraffic serialises the server connections' Debug writes into traffic.
+type lockedTraffic struct{ s *IMAPServer }
+
+func (w lockedTraffic) Write(p []byte) (int, error) {
+	w.s.mu.Lock()
+	defer w.s.mu.Unlock()
+	return w.s.traffic.Write(p)
 }
 
 // IRs returns the XOAUTH2 initial responses received (one per AUTHENTICATE).
@@ -214,6 +234,14 @@ func (m fetchMailbox) ListMessages(uid bool, set *imap.SeqSet, items []imap.Fetc
 	return m.Mailbox.ListMessages(uid, set, items, ch)
 }
 
+// SearchMessages fails with FailSearch (go-imap answers the SEARCH with NO).
+func (m fetchMailbox) SearchMessages(uid bool, c *imap.SearchCriteria) ([]uint32, error) {
+	if m.s.opts.FailSearch {
+		return nil, errors.New("search refused by test server")
+	}
+	return m.Mailbox.SearchMessages(uid, c)
+}
+
 // xoauth2Server is one AUTHENTICATE XOAUTH2 exchange. go-imap's server passes
 // the SASL-IR on the first Next; after the error challenge it skips the
 // client's empty line and calls Next again with the same IR, so the second call
@@ -258,6 +286,7 @@ func StartIMAP(t testing.TB, opts IMAPOptions) *IMAPServer {
 	is := &IMAPServer{Backend: memory.New(), opts: opts}
 	srv := server.New(recordingBackend{is.Backend, is})
 	srv.ErrorLog = discardLog{}
+	srv.Debug = lockedTraffic{is}
 	srv.AllowInsecureAuth = opts.TLS == nil
 	srv.EnableAuth("XOAUTH2", func(conn server.Conn) sasl.Server {
 		return &xoauth2Server{s: is, conn: conn}
