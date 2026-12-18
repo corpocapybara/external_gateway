@@ -92,8 +92,8 @@ func (c *Connector) Search(cfg *Config, mailbox, criteria string) ([]map[string]
 	return c.SearchWith(cfg, mailbox, SearchQuery{Criteria: criteria})
 }
 
-// maxDateSearchResults caps a server-side search to its newest matches.
-const maxDateSearchResults = 200
+// maxSearchResults caps a server-side search to its newest matches.
+const maxSearchResults = 200
 
 // maxSearchTextBytes caps SearchQuery.Text (EG0105).
 const maxSearchTextBytes = 200
@@ -142,11 +142,13 @@ func ValidateSearchText(s string) error {
 
 // SearchWith lists the messages of mailbox that q selects. Without Text, Since
 // and Before it lists the newest 50 messages; otherwise the server runs one
-// SEARCH and the newest maxDateSearchResults matches are listed. A server that
+// SEARCH and the newest maxSearchResults matches are listed. A server that
 // refuses the SEARCH is an error, never an empty list. The mailbox is opened
 // read-only (EXAMINE) and only UID, ENVELOPE, FLAGS and INTERNALDATE are
 // fetched, so no flag changes.
 func (c *Connector) SearchWith(cfg *Config, mailbox string, q SearchQuery) ([]map[string]interface{}, error) {
+	// An empty Text means "no text search" here; the server refuses a present
+	// but empty `text` param before calling this.
 	if q.Text != "" {
 		if err := ValidateSearchText(q.Text); err != nil {
 			return nil, err
@@ -188,8 +190,8 @@ func (c *Connector) SearchWith(cfg *Config, mailbox string, q SearchQuery) ([]ma
 			return nil, nil
 		}
 		sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
-		if len(seqs) > maxDateSearchResults {
-			seqs = seqs[len(seqs)-maxDateSearchResults:]
+		if len(seqs) > maxSearchResults {
+			seqs = seqs[len(seqs)-maxSearchResults:]
 		}
 		seqset.AddNum(seqs...)
 	}

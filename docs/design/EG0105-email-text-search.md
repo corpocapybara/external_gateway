@@ -30,7 +30,7 @@ a server refusal is an error; read-only; server wiring passes it through; live e
 ## Anchors
 
 - `internal/connectors/email/connector.go`: `Connector.Search`, `Connector.SearchDates` (becomes `SearchWith`),
-  `searchEntry`, `maxDateSearchResults`; new `SearchQuery`, `ValidateSearchText`, `maxSearchTextBytes`.
+  `searchEntry`, `maxSearchResults`; new `SearchQuery`, `ValidateSearchText`, `maxSearchTextBytes`.
 - `internal/connectors/email/emailtest/emailtest.go`: `IMAPOptions` (new `FailSearch`), `fetchMailbox`
   (new `SearchMessages` override).
 - `internal/server/server.go`: `Server.executeEmailConnector`, its `case "search"`.
@@ -48,7 +48,7 @@ Gmail and Outlook apply their own search engines (word/token match), which the d
 
 **D2 — one SEARCH, newest 200.** `SearchCriteria{Since, Before, Text: []string{text}}` is sent as one command, so
 the server ANDs the keys. Any of `text`/`since`/`before` set takes the search path; the sequence numbers are
-sorted and the newest `maxDateSearchResults` (200) fetched. `criteria` filters the fetched rows as today. With
+sorted and the newest `maxSearchResults` (200) fetched. `criteria` filters the fetched rows as today. With
 none set the newest-50 path is unchanged (`SearchQuery.serverSide`: `Text != ""` joins the old
 `since`/`before` test).
 
