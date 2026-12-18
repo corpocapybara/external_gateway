@@ -15,7 +15,6 @@ none
 ## P2
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
-- EG0105 · tested · connectors · M — gmail/hotmail.search: server-side body text search (IMAP SEARCH TEXT)
 
 ## P3
 
