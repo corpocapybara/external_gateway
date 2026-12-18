@@ -626,3 +626,32 @@ the limit the move may still finish: check the issue in Jira before retrying.
 | slack.file | http-rest | slack | Slack file metadata + short preview (`files.info`, by file id `F…`) |
 | slack.file_content | http-rest | slack | Content of a Slack file by id (fetches `url_private` on files.slack.com): text as text, images and PDF as base64; cap `slack_file_max_bytes`, default 1 MB; op flag `slack_file_content` (EG0085) |
 | slack.send | http-rest | slack | Post a message (**write**) |
+
+### precheck: command
+A generic op-level precheck for any connector: the gateway runs an external executable before the op's request
+(after validation, constraints, defaults and the env/tunnel checks; dry-run skips it). The gateway knows nothing about
+what the command checks.
+
+```yaml
+jira.status:
+  precheck: command
+  precheck_command:
+    exe: C:/tools/gate.exe     # absolute path (checked at load; existence is not)
+    args: [--flag]             # optional, no shell is involved
+    timeout: 30s               # optional Go duration, 1s..120s, default 30s
+```
+
+Stdin is one JSON object: `{"workspace":"<ws>","op":"<op id>","env":"<resolved env or empty>","params":{...}}`
+(the agent's validated params; no secrets are passed). Stdout and stderr are each capped at 64 KB.
+
+| Outcome | Result |
+|---------|--------|
+| exit 0 | the op's request is sent |
+| exit 1 | 403 `constraint`; detail is the first stdout line (max 500 chars) or `denied by precheck command` |
+| any other exit, timeout, start error | 403 `constraint`, `precheck command failed: <reason>`; stderr is never echoed (fail closed) |
+
+Load errors: `precheck: command` without `precheck_command`, a missing or relative `exe`, a `timeout` outside
+1s..120s, or `precheck_command` without `precheck: command`.
+
+Security: the command runs as the gateway's service account (LocalSystem), so `exe` and any script it runs must not be
+writable by non-admins.

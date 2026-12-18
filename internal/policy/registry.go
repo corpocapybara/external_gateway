@@ -52,9 +52,12 @@ type Operation struct {
 	JiraAttachmentMaxBytes    int64       `yaml:"-"`
 	Constraints []map[string]interface{} `yaml:"constraints"`
 	// Precheck names a server-side check run before the op's request:
-	// "jira_issue_link" (scope both ends of an issue link by id) or
-	// "gitlab_own_note" (the MR note must be written by the token's own user).
+	// "jira_issue_link" (scope both ends of an issue link by id),
+	// "gitlab_own_note" (the MR note must be written by the token's own user) or
+	// "command" (an external executable decides, see PrecheckCommand).
 	Precheck string `yaml:"precheck"`
+	// PrecheckCommand is the executable run by precheck: command; refused otherwise.
+	PrecheckCommand *PrecheckCommandSpec `yaml:"precheck_command"`
 	Response    ResponsePolicy
 }
 

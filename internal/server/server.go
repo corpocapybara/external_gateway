@@ -625,6 +625,18 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 		return
 	}
 
+	if op.Precheck == policy.PrecheckCommand {
+		if err := runPrecheckCommand(r.Context(), ws, op, params, workspace); err != nil {
+			var cd *policy.ConstraintDenied
+			if errors.As(err, &cd) {
+				deny("constraint", cd.Detail)
+				return
+			}
+			deny("constraint", err.Error())
+			return
+		}
+	}
+
 	var upstreamStatus int
 	var responseBody []byte
 	var err error
