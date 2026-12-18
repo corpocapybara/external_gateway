@@ -30,7 +30,7 @@ a server refusal is an error; read-only; server wiring passes it through; live e
 ## Anchors
 
 - `internal/connectors/email/connector.go`: `Connector.Search`, `Connector.SearchDates` (becomes `SearchWith`),
-  `searchEntry`, `maxDateSearchResults`; new `SearchQuery`, `ValidateSearchText`, `maxSearchTextBytes`.
+  `searchEntry`, `maxSearchResults`; new `SearchQuery`, `ValidateSearchText`, `maxSearchTextBytes`.
 - `internal/connectors/email/emailtest/emailtest.go`: `IMAPOptions` (new `FailSearch`), `fetchMailbox`
   (new `SearchMessages` override).
 - `internal/server/server.go`: `Server.executeEmailConnector`, its `case "search"`.
@@ -48,8 +48,9 @@ Gmail and Outlook apply their own search engines (word/token match), which the d
 
 **D2 — one SEARCH, newest 200.** `SearchCriteria{Since, Before, Text: []string{text}}` is sent as one command, so
 the server ANDs the keys. Any of `text`/`since`/`before` set takes the search path; the sequence numbers are
-sorted and the newest `maxDateSearchResults` (200) fetched. `criteria` filters the fetched rows as today. With
-none set the newest-50 path is unchanged.
+sorted and the newest `maxSearchResults` (200) fetched. `criteria` filters the fetched rows as today. With
+none set the newest-50 path is unchanged (`SearchQuery.serverSide`: `Text != ""` joins the old
+`since`/`before` test).
 
 **D3 — `SearchWith(cfg, mailbox, SearchQuery)`.** `SearchQuery{Criteria, Text string; Since, Before time.Time}`
 replaces the growing positional list; callers: `server.go` `case "search"` and `TestSearchDatesRange` (grep
@@ -61,7 +62,8 @@ as Go escapes (`\n`, `\t`, `\x01`) that are not valid IMAP, and CR/LF could end 
 (`unicode.IsControl`, which covers C0, DEL and C1). Non-ASCII goes as a `{n}` literal, which can hold anything;
 go-imap sends `CHARSET UTF-8` (falling back to US-ASCII only on BADCHARSET). Invalid UTF-8 is refused. Blank
 (after `strings.TrimSpace`) is refused, since `TEXT ""` matches every mail. 200 bytes is ample for an amount, an
-order number or a phrase. The check runs first in `SearchWith`, before `dialImap`.
+order number or a phrase. The check runs first in `SearchWith`, before `dialImap`, for a non-empty `Text`.
+The value is never trimmed: `TrimSpace` only decides blankness, and leading or trailing spaces go to the server.
 
 **D5 — refusals are errors.** `imapClient.Search` returns the server's NO/BAD as an error; `SearchWith` wraps it as
 `searching <mailbox>: <err>` and the server returns it as an op error (as for date searches today). A server that
@@ -74,6 +76,11 @@ ENVELOPE, FLAGS, INTERNALDATE (no body section), so `\Seen` cannot be set.
 index. Plain `TEXT` keeps one code path for both servers and no Gmail query syntax to escape. The live check
 decides: if `TEXT "43,99"` misses uid 56026/56027, the gmail site switches to `X-GM-RAW "\"<text>\""` (a Gmail
 exact-phrase query) via a raw criteria field, gated on the `X-GM-EXT-1` capability, and this section is updated.
+**Live result 2026-12-18 (decided: plain TEXT, no X-GM-RAW).** On the gateway at the branch build, Gmail Trash
+2026-11-27..12-01 `text="43,99"` returned uid 55994, 56026, 56027; `text="43.99"` and a no-such text returned 0;
+`text="zamówienie"` (UTF-8 literal) returned the order and newsletter mails. Outlook INBOX 2026-12-10..18
+`text="Nominuj"` and `text="nominuj"` (a word only in a quoted-printable body) both returned uid 72599; a no-such
+text returned 0. A CR in `text` came back as the op error `text must not contain control character U+000D`.
 
 **D8 — yaml and server.** `text: {type: string, maxlen: 200}` on `hotmail.search`
 (`config.example/operations.globex.yaml`), `email.search` (`config.example/operations.yaml`), and `gmail.search` /
@@ -81,7 +88,12 @@ exact-phrase query) via a raw criteria field, gated on the `X-GM-EXT-1` capabili
 bytes, `internal/policy/registry.go`), so an agent sees the param in `/capabilities`. The two example ops also
 declare the `since`/`before` the code has read since EG0099-era date search (pattern `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`),
 a stale-example fix. The connector check stays the guarantee for every caller. In `case "search"` a present
-non-string `text` is an op error (`text must be a string`) instead of the `, _` type assertion that would drop it.
+`text` must be a string (`text must be a string`) and pass `ValidateSearchText`, so `text=""` is refused rather
+than read as absent; an absent `text` keeps today's behaviour. The registry already refuses undeclared params
+(`unknown parameter`) and checks declared types and `maxlen`, so the server check is a backstop for direct
+callers; `parseEmailDate`'s own `, _` on since/before is out of scope. `email.search` in
+`config.example/operations.globex.yaml` gets the same `text`/`since`/`before` lines, so every example email
+search op matches the code.
 
 **D9 — test server.** `emailtest.IMAPOptions.FailSearch` makes the `fetchMailbox` wrapper's `SearchMessages`
 return an error (go-imap answers it NO). `StartIMAP` sets `server.Debug` to a locked buffer and `IMAPServer.Traffic()`

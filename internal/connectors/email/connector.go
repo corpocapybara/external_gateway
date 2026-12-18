@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
@@ -88,17 +89,71 @@ func (c *Connector) ListMailboxes(cfg *Config) ([]map[string]interface{}, error)
 
 // Search lists the newest 50 messages of mailbox, filtered by criteria.
 func (c *Connector) Search(cfg *Config, mailbox, criteria string) ([]map[string]interface{}, error) {
-	return c.SearchDates(cfg, mailbox, criteria, time.Time{}, time.Time{})
+	return c.SearchWith(cfg, mailbox, SearchQuery{Criteria: criteria})
 }
 
-// maxDateSearchResults caps a date-range search to its newest matches.
-const maxDateSearchResults = 200
+// maxSearchResults caps a server-side search to its newest matches.
+const maxSearchResults = 200
 
-// SearchDates is Search with an optional IMAP date range: when since or before
-// is set, the server runs SEARCH SINCE/BEFORE (internal date, day granularity,
-// before is exclusive) and the newest maxDateSearchResults matches are listed
-// instead of the newest 50 messages. The mailbox is opened read-only (EXAMINE).
-func (c *Connector) SearchDates(cfg *Config, mailbox, criteria string, since, before time.Time) ([]map[string]interface{}, error) {
+// maxSearchTextBytes caps SearchQuery.Text (EG0105).
+const maxSearchTextBytes = 200
+
+// SearchQuery is what SearchWith lists. Criteria is a case-insensitive
+// substring filter on subject, From and Sender applied to the fetched rows.
+// Text, Since and Before go to the server as one IMAP SEARCH (ANDed): TEXT
+// matches header or body, Since/Before the internal date (day granularity,
+// Before exclusive).
+type SearchQuery struct {
+	Criteria      string
+	Text          string
+	Since, Before time.Time
+}
+
+// serverSide reports whether q needs an IMAP SEARCH instead of the newest-50 listing.
+func (q SearchQuery) serverSide() bool {
+	return q.Text != "" || !q.Since.IsZero() || !q.Before.IsZero()
+}
+
+// ValidateSearchText refuses a SearchQuery.Text that could not travel as one
+// IMAP search string or would match everything: blank, longer than
+// maxSearchTextBytes, invalid UTF-8, or holding any control character (CR and
+// LF would end the command; go-imap would write others as Go escapes, which
+// IMAP does not read). '"' and '\' are fine: go-imap quotes printable ASCII
+// with strconv.Quote, whose only escapes there are IMAP's quoted-specials, and
+// sends non-ASCII as a literal. The value is otherwise sent as given, spaces
+// included.
+func ValidateSearchText(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errors.New("text must not be blank")
+	}
+	if len(s) > maxSearchTextBytes {
+		return fmt.Errorf("text exceeds %d bytes", maxSearchTextBytes)
+	}
+	if !utf8.ValidString(s) {
+		return errors.New("text is not valid UTF-8")
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("text must not contain control character %U", r)
+		}
+	}
+	return nil
+}
+
+// SearchWith lists the messages of mailbox that q selects. Without Text, Since
+// and Before it lists the newest 50 messages; otherwise the server runs one
+// SEARCH and the newest maxSearchResults matches are listed. A server that
+// refuses the SEARCH is an error, never an empty list. The mailbox is opened
+// read-only (EXAMINE) and only UID, ENVELOPE, FLAGS and INTERNALDATE are
+// fetched, so no flag changes.
+func (c *Connector) SearchWith(cfg *Config, mailbox string, q SearchQuery) ([]map[string]interface{}, error) {
+	// An empty Text means "no text search" here; the server refuses a present
+	// but empty `text` param before calling this.
+	if q.Text != "" {
+		if err := ValidateSearchText(q.Text); err != nil {
+			return nil, err
+		}
+	}
 	imapClient, err := dialImap(cfg)
 	if err != nil {
 		return nil, err
@@ -115,7 +170,7 @@ func (c *Connector) SearchDates(cfg *Config, mailbox, criteria string, since, be
 	}
 
 	seqset := new(imap.SeqSet)
-	if since.IsZero() && before.IsZero() {
+	if !q.serverSide() {
 		from := uint32(1)
 		if mbox.Messages > 50 {
 			from = mbox.Messages - 49
@@ -123,7 +178,10 @@ func (c *Connector) SearchDates(cfg *Config, mailbox, criteria string, since, be
 		seqset.AddRange(from, mbox.Messages)
 	} else {
 		sc := imap.NewSearchCriteria()
-		sc.Since, sc.Before = since, before
+		sc.Since, sc.Before = q.Since, q.Before
+		if q.Text != "" {
+			sc.Text = []string{q.Text}
+		}
 		seqs, err := imapClient.Search(sc)
 		if err != nil {
 			return nil, fmt.Errorf("searching %s: %w", mailbox, err)
@@ -132,8 +190,8 @@ func (c *Connector) SearchDates(cfg *Config, mailbox, criteria string, since, be
 			return nil, nil
 		}
 		sort.Slice(seqs, func(i, j int) bool { return seqs[i] < seqs[j] })
-		if len(seqs) > maxDateSearchResults {
-			seqs = seqs[len(seqs)-maxDateSearchResults:]
+		if len(seqs) > maxSearchResults {
+			seqs = seqs[len(seqs)-maxSearchResults:]
 		}
 		seqset.AddNum(seqs...)
 	}
@@ -147,7 +205,7 @@ func (c *Connector) SearchDates(cfg *Config, mailbox, criteria string, since, be
 
 	var result []map[string]interface{}
 	for msg := range messages {
-		entry, ok := searchEntry(msg, criteria)
+		entry, ok := searchEntry(msg, q.Criteria)
 		if !ok {
 			continue
 		}
