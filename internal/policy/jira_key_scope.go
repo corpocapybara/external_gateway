@@ -239,6 +239,13 @@ func validateJiraKeyScope(id string, op *Operation) error {
 	}
 	switch op.Precheck {
 	case "":
+		if op.PrecheckCommand != nil {
+			return fmt.Errorf("operation %s: precheck_command needs precheck: command", id)
+		}
+	case PrecheckCommand:
+		if err := checkPrecheckCommand(id, op); err != nil {
+			return err
+		}
 	case PrecheckJiraIssueLink:
 		if op.Connector != "http-rest" || op.SlackFileContent || op.Multipart != nil || op.JiraAttachmentContent {
 			return fmt.Errorf("operation %s: precheck jira_issue_link needs an http-rest op without slack_file_content, multipart or jira_attachment_content", id)
