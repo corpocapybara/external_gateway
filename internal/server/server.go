@@ -2817,14 +2817,15 @@ func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operatio
 		criteria, _ := params["criteria"].(string)
 		var text string
 		if v, present := params["text"]; present {
-			s, ok := v.(string)
+			str, ok := v.(string)
 			if !ok {
 				return 0, nil, fmt.Errorf("text must be a string")
 			}
-			if err := email.ValidateSearchText(s); err != nil {
+			// Present means validated: text="" is refused, not read as absent.
+			if err := email.ValidateSearchText(str); err != nil {
 				return 0, nil, err
 			}
-			text = s
+			text = str
 		}
 		since, err := parseEmailDate(params, "since")
 		if err != nil {

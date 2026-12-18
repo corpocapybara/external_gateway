@@ -409,18 +409,18 @@ func TestSearchDatesRange(t *testing.T) {
 	}
 	msgs, err := c.SearchWith(cfg, "INBOX", SearchQuery{Since: day(1), Before: day(30)})
 	if err != nil {
-		t.Fatalf("SearchDates: %v", err)
+		t.Fatalf("SearchWith: %v", err)
 	}
 	var got []string
 	for _, m := range msgs {
 		got = append(got, m["subject"].(string))
 	}
 	if strings.Join(got, ",") != "nov-6,nov-16" {
-		t.Fatalf("SearchDates(Nov) subjects = %v, want [nov-6 nov-16]", got)
+		t.Fatalf("SearchWith(Nov) subjects = %v, want [nov-6 nov-16]", got)
 	}
 	msgs, err = c.SearchWith(cfg, "INBOX", SearchQuery{Criteria: "16", Since: day(1), Before: day(30)})
 	if err != nil || len(msgs) != 1 || msgs[0]["subject"] != "nov-16" {
-		t.Fatalf("SearchDates with criteria = %v, %v; want only nov-16", msgs, err)
+		t.Fatalf("SearchWith with criteria = %v, %v; want only nov-16", msgs, err)
 	}
 	msgs, err = c.SearchWith(cfg, "INBOX", SearchQuery{Since: day(20), Before: day(25)})
 	if err != nil || len(msgs) != 0 {

@@ -82,6 +82,9 @@ func TestSearchText(t *testing.T) {
 	if !strings.Contains(traffic, `TEXT "a\"b\\c"`) {
 		t.Fatalf("traffic lacks the quoted TEXT string `TEXT \"a\\\"b\\\\c\"`:\n%s", traffic)
 	}
+	if !strings.Contains(traffic, "CHARSET UTF-8") || !strings.Contains(traffic, "TEXT {") {
+		t.Fatalf("traffic lacks CHARSET UTF-8 and a TEXT literal for the non-ASCII text:\n%s", traffic)
+	}
 	if !strings.Contains(traffic, "EXAMINE INBOX") {
 		t.Fatalf("traffic lacks EXAMINE INBOX:\n%s", traffic)
 	}
