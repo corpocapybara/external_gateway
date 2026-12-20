@@ -574,6 +574,9 @@ func assertConsentLog(t *testing.T, log, msg, reason string, want int, cu *url.U
 			continue
 		}
 		n++
+		if lvl := map[bool]string{true: "warn", false: "info"}[strings.Contains(msg, "rejected")]; m["level"] != lvl {
+			t.Errorf("log line level %v, want %s: %s", m["level"], lvl, line)
+		}
 		if m["workspace"] != "w" || m["site"] != "api" || m["env"] != "prod" || fmt.Sprint(m["port"]) != ru.Port() {
 			t.Errorf("log line lacks the consent fields: %s", line)
 		}
@@ -765,16 +768,29 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 		done := make(chan int, 1)
 		q := url.Values{"state": {cu.Query().Get("state")}, "code": {"c"}}
 		go func() { c, _ := cbGet(t, callbackURL(cu, q)); done <- c }()
+		h.s.consents.mu.Lock()
+		p := h.s.consents.pending[cooldownKey("w", h.envPtr())]
+		h.s.consents.mu.Unlock()
 		<-waiting
 		code, _ := cbGet(t, callbackURL(cu, q))
+		// EG0106: a wrong state on the used consent is bad_state (state is checked before replay).
+		wrong, _ := cbGet(t, callbackURL(cu, url.Values{"state": {"nope"}, "code": {"c"}}))
 		h.s.oauthRefreshMu.Unlock()
-		if code != 400 {
-			t.Fatalf("replay = %d, want 400", code)
+		if code != 400 || wrong != 400 {
+			t.Fatalf("replay = %d, wrong state on a used consent = %d, want 400", code, wrong)
 		}
 		assertConsentLog(t, logs.String(), "OAuth consent callback rejected", "replay", 1, cu)
+		assertConsentLog(t, logs.String(), "OAuth consent callback rejected", "bad_state", 1, cu)
 		if c := <-done; c != 200 || te.calls.Load() != 1 {
 			t.Fatalf("first callback %d, token calls %d", c, te.calls.Load())
 		}
+		// A callback on the consent its first callback completed is superseded, not replay.
+		rec := httptest.NewRecorder()
+		h.s.consentCallback(rec, httptest.NewRequest(http.MethodGet, "/oauth/callback?"+q.Encode(), nil), p)
+		if rec.Code != 400 || te.calls.Load() != 1 {
+			t.Fatalf("callback after completion = %d, token calls %d", rec.Code, te.calls.Load())
+		}
+		assertConsentLog(t, logs.String(), "OAuth consent callback rejected", "superseded", 1, cu)
 	})
 }
 
