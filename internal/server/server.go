@@ -127,6 +127,10 @@ func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logg
 	}
 	s.state.Store(&runtimeState{cfg: cfg, reg: reg})
 	s.configChecksum.Store(checksum)
+	// s.logger is read at call time, so a logger swapped in later (tests) is used (EG0106).
+	s.consents.onDrop = func(p *pendingConsent, why string) {
+		consentLog(s.logger.Info(), p).Str("reason", why).Msg("OAuth consent dropped without a callback")
+	}
 	s.setupRoutes()
 	return s
 }

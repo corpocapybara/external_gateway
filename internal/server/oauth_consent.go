@@ -19,6 +19,7 @@ import (
 
 	"github.com/external_gateway/internal/config"
 	"github.com/external_gateway/internal/secrets"
+	"github.com/rs/zerolog"
 )
 
 // consentTTL is how long a pending owner consent (and its loopback listener) lives (EG0097 D5).
@@ -51,6 +52,7 @@ type pendingConsent struct {
 	state       string
 	verifier    string
 	redirectURI string
+	port        int
 	created     time.Time
 	used        bool // guarded by consentStore.mu
 	srv         *http.Server
@@ -80,6 +82,8 @@ type consentStore struct {
 	now     func() time.Time
 	listen  func() (net.Listener, error)
 	pending map[string]*pendingConsent
+	// onDrop logs a pending consent dropped without a callback (EG0106); nil: silent.
+	onDrop func(p *pendingConsent, why string)
 }
 
 func newConsentStore() *consentStore {
@@ -90,6 +94,12 @@ func newConsentStore() *consentStore {
 	}
 }
 
+func (c *consentStore) dropped(p *pendingConsent, why string) {
+	if c.onDrop != nil {
+		c.onDrop(p, why)
+	}
+}
+
 // sweepLocked closes and drops every entry older than consentTTL; c.mu is held.
 func (c *consentStore) sweepLocked() {
 	now := c.now()
@@ -97,8 +107,14 @@ func (c *consentStore) sweepLocked() {
 		if now.Sub(p.created) >= consentTTL {
 			delete(c.pending, k)
 			p.close()
+			c.dropped(p, "expired")
 		}
 	}
+}
+
+// consentLog adds p's identifying fields (never its state, verifier or code) to e.
+func consentLog(e *zerolog.Event, p *pendingConsent) *zerolog.Event {
+	return e.Str("workspace", p.workspace).Str("site", p.site).Str("env", p.env).Int("port", p.port)
 }
 
 // pendingErr returns the live consent's error for key, or nil when none is pending.
@@ -173,6 +189,7 @@ func (c *consentStore) clear() {
 	c.mu.Unlock()
 	for _, p := range old {
 		p.close()
+		c.dropped(p, "reload")
 	}
 }
 
@@ -243,7 +260,7 @@ func (s *Server) startConsent(env *config.Environment, workspace, site, envName 
 	p := &pendingConsent{
 		key: key, workspace: workspace, site: site, env: envName, secretRef: env.SecretRef, refreshRef: env.OAuth.RefreshSecretRef,
 		creds: creds, url: creds.AuthURL + sep + q.Encode(), state: state, verifier: verifier,
-		redirectURI: redirect, created: c.now(),
+		redirectURI: redirect, port: port, created: c.now(),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth/callback", func(w http.ResponseWriter, r *http.Request) { s.consentCallback(w, r, p) })
@@ -282,8 +299,9 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request, p *pend
 	c := s.consents
 	q := r.URL.Query()
 	c.mu.Lock()
+	expired := c.now().Sub(p.created) >= consentTTL
 	// Expire p itself without closing its server synchronously: this request runs on it.
-	if c.pending[p.key] == p && c.now().Sub(p.created) >= consentTTL {
+	if c.pending[p.key] == p && expired {
 		delete(c.pending, p.key)
 		go p.shutdown()
 	}
@@ -294,12 +312,25 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request, p *pend
 		p.used = true
 	}
 	c.mu.Unlock()
+	// Every rejection is logged (EG0106): before, an expired link, a wrong state or a
+	// replay left no trace, so a failed owner sign-in had no cause on record.
+	reject := func(reason, msg string) {
+		consentLog(s.logger.Warn(), p).Str("reason", reason).Msg("OAuth consent callback rejected")
+		consentPage(w, http.StatusBadRequest, msg)
+	}
 	switch {
-	case !live:
-		consentPage(w, http.StatusBadRequest, "This sign-in link has expired. Run the operation again for a new one.")
+	case !live && !expired:
+		// Ended already (a callback finished it, or a reload dropped it) but its listener still answers.
+		reject("superseded", "This sign-in link is no longer valid. Run the operation again for a new one.")
 		return
-	case !stateOK || replay:
-		consentPage(w, http.StatusBadRequest, "This sign-in request is not valid.")
+	case !live:
+		reject("expired", "This sign-in link has expired. Run the operation again for a new one.")
+		return
+	case !stateOK:
+		reject("bad_state", "This sign-in request is not valid.")
+		return
+	case replay:
+		reject("replay", "This sign-in request is not valid.")
 		return
 	}
 	if q.Get("error") != "" {
