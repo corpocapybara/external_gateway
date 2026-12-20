@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -529,18 +530,62 @@ func TestOAuthConsentExpiry(t *testing.T) {
 	h := jsonHarness(t, u, te, "")
 	h.store.Delete("w", "api")
 	h.store.Delete("w", "api-refresh")
-	at := credNoon
-	h.s.consents.now = func() time.Time { return at }
+	var at time.Time
+	var mu sync.Mutex
+	setAt := func(v time.Time) { mu.Lock(); at = v; mu.Unlock() }
+	setAt(credNoon)
+	h.s.consents.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return at }
+	logs := &syncBuf{}
+	h.s.logger = zerolog.New(logs)
 	cu := h.consentURL(t)
-	at = at.Add(consentTTL)
+	setAt(credNoon.Add(consentTTL))
 	code, _ := cbGet(t, callbackURL(cu, url.Values{"state": {cu.Query().Get("state")}, "code": {"c"}}))
 	if code != 400 || te.calls.Load() != 0 || h.has("api") {
 		t.Fatalf("expired callback: %d, token calls %d", code, te.calls.Load())
 	}
+	// EG0106: the expired callback is logged once, by the callback, not again by the sweep.
+	assertConsentLog(t, logs.String(), "OAuth consent callback rejected", "expired", 1, cu)
 	waitClosed(t, listenerAddr(cu))
 	cu2 := h.consentURL(t)
 	if cu2.String() == cu.String() || dialRefused(listenerAddr(cu2)) {
 		t.Fatal("no fresh consent after expiry")
+	}
+	if n := strings.Count(logs.String(), "dropped without a callback"); n != 0 {
+		t.Fatalf("expired-by-callback consent also logged as dropped %d times:\n%s", n, logs.String())
+	}
+	// A consent nobody calls back is logged as dropped when the sweep expires it.
+	setAt(credNoon.Add(3 * consentTTL))
+	if err := h.s.consents.pendingErr(cooldownKey("w", h.envPtr())); err != nil {
+		t.Fatalf("pending after expiry: %v", err)
+	}
+	assertConsentLog(t, logs.String(), "OAuth consent dropped without a callback", "expired", 1, cu2)
+	waitClosed(t, listenerAddr(cu2))
+}
+
+// assertConsentLog checks that log has want lines with msg and reason, each
+// naming workspace w, site api, env prod and cu's port, and never cu's state (EG0106).
+func assertConsentLog(t *testing.T, log, msg, reason string, want int, cu *url.URL) {
+	t.Helper()
+	ru, _ := url.Parse(cu.Query().Get("redirect_uri"))
+	n := 0
+	for _, line := range strings.Split(log, "\n") {
+		var m map[string]interface{}
+		if json.Unmarshal([]byte(line), &m) != nil || m["message"] != msg || m["reason"] != reason {
+			continue
+		}
+		n++
+		if lvl := map[bool]string{true: "warn", false: "info"}[strings.Contains(msg, "rejected")]; m["level"] != lvl {
+			t.Errorf("log line level %v, want %s: %s", m["level"], lvl, line)
+		}
+		if m["workspace"] != "w" || m["site"] != "api" || m["env"] != "prod" || fmt.Sprint(m["port"]) != ru.Port() {
+			t.Errorf("log line lacks the consent fields: %s", line)
+		}
+	}
+	if n != want {
+		t.Errorf("%d %q lines with reason %q, want %d:\n%s", n, msg, reason, want, log)
+	}
+	if st := cu.Query().Get("state"); st != "" && strings.Contains(log, st) {
+		t.Errorf("log holds the state value:\n%s", log)
 	}
 }
 
@@ -550,13 +595,28 @@ func TestOAuthConsentReloadDrops(t *testing.T) {
 	h := jsonHarness(t, u, te, "")
 	h.store.Delete("w", "api")
 	h.store.Delete("w", "api-refresh")
+	logs := &syncBuf{}
+	h.s.logger = zerolog.New(logs)
 	cu := h.consentURL(t)
+	h.s.consents.mu.Lock()
+	p := h.s.consents.pending[cooldownKey("w", h.envPtr())]
+	h.s.consents.mu.Unlock()
 	if w := adminDo(h.s, http.MethodPost, "/admin/reload", ""); w.Code != 200 {
 		t.Fatalf("reload: %d %s", w.Code, w.Body.String())
 	}
 	if !dialRefused(listenerAddr(cu)) {
 		t.Fatal("listener survived the reload")
 	}
+	assertConsentLog(t, logs.String(), "OAuth consent dropped without a callback", "reload", 1, cu)
+	// EG0106: a callback reaching a dropped consent (its handler still running) is
+	// rejected as superseded, not as expired.
+	rec := httptest.NewRecorder()
+	h.s.consentCallback(rec, httptest.NewRequest(http.MethodGet, "/oauth/callback?"+
+		url.Values{"state": {cu.Query().Get("state")}, "code": {"c"}}.Encode(), nil), p)
+	if rec.Code != 400 || h.has("api") {
+		t.Fatalf("callback on a dropped consent = %d", rec.Code)
+	}
+	assertConsentLog(t, logs.String(), "OAuth consent callback rejected", "superseded", 1, cu)
 	if cu2 := h.consentURL(t); cu2.String() == cu.String() {
 		t.Fatal("same URL after reload")
 	}
@@ -631,6 +691,7 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 		answer    func(w http.ResponseWriter, _ url.Values)
 		keepsOpen bool
 		want      int
+		reason    string // EG0106: the logged rejection reason; "": no rejection line
 	}
 	noRefresh := func(w http.ResponseWriter, _ url.Values) { w.Write([]byte(`{"access_token":"a-only"}`)) }
 	bad := func(w http.ResponseWriter, _ url.Values) {
@@ -638,12 +699,12 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 		w.Write([]byte(`{"error":"invalid_grant"}`))
 	}
 	for _, c := range []tc{
-		{"wrong state", func(string) url.Values { return url.Values{"state": {"nope"}, "code": {"c"}} }, nil, true, 400},
-		{"missing state", func(string) url.Values { return url.Values{"code": {"c"}} }, nil, true, 400},
-		{"error with wrong state", func(string) url.Values { return url.Values{"state": {"nope"}, "error": {"access_denied"}} }, nil, true, 400},
-		{"access_denied", func(s string) url.Values { return url.Values{"state": {s}, "error": {"access_denied"}} }, nil, false, 400},
-		{"exchange 400", func(s string) url.Values { return url.Values{"state": {s}, "code": {"c"}} }, bad, false, 502},
-		{"no refresh_token", func(s string) url.Values { return url.Values{"state": {s}, "code": {"c"}} }, noRefresh, false, 502},
+		{"wrong state", func(string) url.Values { return url.Values{"state": {"nope"}, "code": {"c"}} }, nil, true, 400, "bad_state"},
+		{"missing state", func(string) url.Values { return url.Values{"code": {"c"}} }, nil, true, 400, "bad_state"},
+		{"error with wrong state", func(string) url.Values { return url.Values{"state": {"nope"}, "error": {"access_denied"}} }, nil, true, 400, "bad_state"},
+		{"access_denied", func(s string) url.Values { return url.Values{"state": {s}, "error": {"access_denied"}} }, nil, false, 400, ""},
+		{"exchange 400", func(s string) url.Values { return url.Values{"state": {s}, "code": {"c"}} }, bad, false, 502, ""},
+		{"no refresh_token", func(s string) url.Values { return url.Values{"state": {s}, "code": {"c"}} }, noRefresh, false, 502, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			u := newAPIUpstream(t, "new")
@@ -652,11 +713,18 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 			h := jsonHarness(t, u, te, "")
 			h.store.Delete("w", "api")
 			h.store.Delete("w", "api-refresh")
+			logs := &syncBuf{}
+			h.s.logger = zerolog.New(logs)
 			cu := h.consentURL(t)
 			state := cu.Query().Get("state")
 			code, page := cbGet(t, callbackURL(cu, c.q(state)))
 			if code != c.want || strings.Contains(page, state) {
 				t.Fatalf("callback = %d %q", code, page)
+			}
+			if c.reason != "" {
+				assertConsentLog(t, logs.String(), "OAuth consent callback rejected", c.reason, 1, cu)
+			} else if strings.Contains(logs.String(), "callback rejected") {
+				t.Fatalf("rejection logged for a valid-state callback:\n%s", logs.String())
 			}
 			if h.has("api") || h.has("api-refresh") {
 				t.Fatal("tokens stored")
@@ -684,6 +752,8 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 		h := jsonHarness(t, u, te, "")
 		h.store.Delete("w", "api")
 		h.store.Delete("w", "api-refresh")
+		logs := &syncBuf{}
+		h.s.logger = zerolog.New(logs)
 		cu := h.consentURL(t)
 		ru, _ := url.Parse(cu.Query().Get("redirect_uri"))
 		if code, _ := cbGet(t, "http://"+ru.Host+"/other"); code != 404 {
@@ -698,15 +768,29 @@ func TestOAuthConsentCallbackRejects(t *testing.T) {
 		done := make(chan int, 1)
 		q := url.Values{"state": {cu.Query().Get("state")}, "code": {"c"}}
 		go func() { c, _ := cbGet(t, callbackURL(cu, q)); done <- c }()
+		h.s.consents.mu.Lock()
+		p := h.s.consents.pending[cooldownKey("w", h.envPtr())]
+		h.s.consents.mu.Unlock()
 		<-waiting
 		code, _ := cbGet(t, callbackURL(cu, q))
+		// EG0106: a wrong state on the used consent is bad_state (state is checked before replay).
+		wrong, _ := cbGet(t, callbackURL(cu, url.Values{"state": {"nope"}, "code": {"c"}}))
 		h.s.oauthRefreshMu.Unlock()
-		if code != 400 {
-			t.Fatalf("replay = %d, want 400", code)
+		if code != 400 || wrong != 400 {
+			t.Fatalf("replay = %d, wrong state on a used consent = %d, want 400", code, wrong)
 		}
+		assertConsentLog(t, logs.String(), "OAuth consent callback rejected", "replay", 1, cu)
+		assertConsentLog(t, logs.String(), "OAuth consent callback rejected", "bad_state", 1, cu)
 		if c := <-done; c != 200 || te.calls.Load() != 1 {
 			t.Fatalf("first callback %d, token calls %d", c, te.calls.Load())
 		}
+		// A callback on the consent its first callback completed is superseded, not replay.
+		rec := httptest.NewRecorder()
+		h.s.consentCallback(rec, httptest.NewRequest(http.MethodGet, "/oauth/callback?"+q.Encode(), nil), p)
+		if rec.Code != 400 || te.calls.Load() != 1 {
+			t.Fatalf("callback after completion = %d, token calls %d", rec.Code, te.calls.Load())
+		}
+		assertConsentLog(t, logs.String(), "OAuth consent callback rejected", "superseded", 1, cu)
 	})
 }
 
