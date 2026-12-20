@@ -1846,6 +1846,7 @@ func (s *Server) refreshOAuthToken(env *config.Environment, workspace, usedToken
 		_ = json.NewDecoder(io.LimitReader(tokenResp.Body, 1<<16)).Decode(&oe)
 		s.logger.Error().Int("status", tokenResp.StatusCode).Str("error", oe.Error).Msg("OAuth token refresh returned non-200")
 		if jsonEnv && oe.Error == "invalid_grant" {
+			s.consents.markRejected(key)
 			return refreshResult{refreshConsent, gen}
 		}
 		return fail()
@@ -1875,6 +1876,7 @@ func (s *Server) refreshOAuthToken(env *config.Environment, workspace, usedToken
 		}
 	}
 	resolver.FlushCache()
+	s.consents.forgetRejected(key)
 	s.logger.Info().Str("secret_ref", env.SecretRef).Msg("OAuth access token refreshed and stored")
 	return refreshResult{refreshRetry, gen}
 }
@@ -2454,7 +2456,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	if len(parts) == 0 || parts[0] == "" {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
-			"endpoints": "POST /admin/secrets, GET /admin/secrets/status?workspace=, POST /admin/reload, POST /admin/diag, GET /admin/metrics, GET /admin/oauth/consents?workspace=",
+			"endpoints": "POST /admin/secrets, GET /admin/secrets/status?workspace=, POST /admin/reload, POST /admin/diag, GET /admin/metrics, GET|POST /admin/oauth/consents?workspace=",
 		})
 		return
 	}
@@ -2487,6 +2489,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			}
 			s.creds.clear()
 			s.oauthCooldown.clear()
+			s.consents.clearRejected()
 			s.formSessions.Clear()
 			s.uonetSessions.Clear()
 			w.Header().Set("Content-Type", "application/json")
@@ -2531,6 +2534,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		s.creds.clear()
 		s.oauthCooldown.clear()
+		s.consents.clearRejected()
 		s.formSessions.Clear()
 		s.uonetSessions.Clear()
 		w.Header().Set("Content-Type", "application/json")
@@ -2722,25 +2726,151 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleOAuthConsents lists a workspace's pending Google consents for the
-// desktop prompt (EG0100 D1): admin token, then method, then workspace.
+// handleOAuthConsents serves /admin/oauth/consents (EG0100 D1): admin token,
+// then method, then workspace. GET lists the pending consents and the
+// client-JSON envs that need a sign-in with none pending; POST starts (or
+// returns) the consent of one env, so the owner can sign in without an agent call.
 func (s *Server) handleOAuthConsents(w http.ResponseWriter, r *http.Request) {
 	if !s.authenticateAdmin(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if r.Method != http.MethodGet {
-		http.Error(w, "GET required", http.StatusMethodNotAllowed)
+	switch r.Method {
+	case http.MethodGet:
+		workspace := r.URL.Query().Get("workspace")
+		if workspace == "" || !secretIDRe.MatchString(workspace) {
+			http.Error(w, "workspace query param required: letters, digits, '_' and '-'", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"consents":      s.consents.list(workspace),
+			"signin_needed": s.signinNeeded(workspace),
+		})
+	case http.MethodPost:
+		s.handleConsentStart(w, r)
+	default:
+		http.Error(w, "GET or POST required", http.StatusMethodNotAllowed)
+	}
+}
+
+// signinNeed is one client-JSON env that needs the owner's Google sign-in while
+// no consent is pending for it: no refresh token is stored, or Google refused it.
+type signinNeed struct {
+	Workspace string `json:"workspace"`
+	Site      string `json:"site"`
+	Env       string `json:"env"`
+	Reason    string `json:"reason"`
+}
+
+// clientJSONEnvs calls fn for every enabled client-JSON env of workspace, once
+// per access secret (sites sharing one token pair share one consent), sorted by site then env.
+func clientJSONEnvs(ws config.Workspace, fn func(site, envName string, env *config.Environment)) {
+	sites := make([]string, 0, len(ws.Sites))
+	for n := range ws.Sites {
+		sites = append(sites, n)
+	}
+	sort.Strings(sites)
+	seen := map[string]bool{}
+	for _, site := range sites {
+		if ws.Sites[site].Disabled {
+			continue
+		}
+		envs := make([]string, 0, len(ws.Sites[site].Environments))
+		for n := range ws.Sites[site].Environments {
+			envs = append(envs, n)
+		}
+		sort.Strings(envs)
+		for _, envName := range envs {
+			env := ws.Sites[site].Environments[envName]
+			if env.OAuth == nil || env.OAuth.ClientJSONRef == "" || seen[env.SecretRef] {
+				continue
+			}
+			seen[env.SecretRef] = true
+			fn(site, envName, &env)
+		}
+	}
+}
+
+func (s *Server) signinNeeded(workspace string) []signinNeed {
+	out := make([]signinNeed, 0)
+	ws, ok := s.cfg().Workspaces[workspace]
+	if !ok {
+		return out
+	}
+	clientJSONEnvs(ws, func(site, envName string, env *config.Environment) {
+		key := cooldownKey(workspace, env)
+		if s.consents.livePending(key) {
+			return
+		}
+		reason := ""
+		refWs, refName := parseSecretRef(env.OAuth.RefreshSecretRef)
+		if v, err := secrets.ResolveWithWorkspaceCheck(refWs, refName, workspace); err != nil {
+			if isCrossTenant(err) {
+				return
+			}
+			reason = "No Google refresh token is stored yet."
+		} else if strings.TrimSpace(string(v)) == "" {
+			reason = "No Google refresh token is stored yet."
+		} else if s.consents.isRejected(key) {
+			reason = "Google refused the stored refresh token (revoked or expired)."
+		}
+		if reason != "" {
+			out = append(out, signinNeed{Workspace: workspace, Site: site, Env: envName, Reason: reason})
+		}
+	})
+	return out
+}
+
+// handleConsentStart answers POST /admin/oauth/consents {"workspace","site","env"}
+// with the env's consent (a live one, or a new one), as GET lists it.
+func (s *Server) handleConsentStart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Workspace string `json:"workspace"`
+		Site      string `json:"site"`
+		Env       string `json:"env"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
-	workspace := r.URL.Query().Get("workspace")
-	if workspace == "" || !secretIDRe.MatchString(workspace) {
-		http.Error(w, "workspace query param required: letters, digits, '_' and '-'", http.StatusBadRequest)
+	ws, ok := s.cfg().Workspaces[req.Workspace]
+	if !ok {
+		http.Error(w, "workspace not found", http.StatusNotFound)
 		return
+	}
+	site, ok := ws.Sites[req.Site]
+	if !ok {
+		http.Error(w, "site not found", http.StatusNotFound)
+		return
+	}
+	env, ok := site.Environments[req.Env]
+	if !ok {
+		http.Error(w, "env not found", http.StatusNotFound)
+		return
+	}
+	if site.Disabled || env.OAuth == nil || env.OAuth.ClientJSONRef == "" {
+		http.Error(w, "this env has no Google sign-in (oauth.client_json_ref)", http.StatusBadRequest)
+		return
+	}
+	key := cooldownKey(req.Workspace, &env)
+	info, ok := s.consents.info(key)
+	if !ok {
+		err := s.startConsent(&env, req.Workspace, req.Site, req.Env)
+		ce, isConsent := err.(*oauthConsentError)
+		if info, ok = s.consents.info(key); !ok {
+			detail := "the sign-in could not start"
+			if isConsent {
+				detail = ce.Detail
+			}
+			http.Error(w, detail, http.StatusBadGateway)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(map[string]interface{}{"consents": s.consents.list(workspace)})
+	json.NewEncoder(w).Encode(info)
 }
 
 func (s *Server) authenticate(r *http.Request) string {

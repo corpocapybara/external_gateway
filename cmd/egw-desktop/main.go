@@ -43,8 +43,14 @@ type app struct {
 	rechecking  map[string]int
 	onChange    func()
 	// consents are the pending Google consents per workspace, from the 30 s poll (EG0100).
-	consents       map[string][]consentRow
-	consentPolling bool
+	consents map[string][]consentRow
+	// signins are the envs needing a Google sign-in with no link pending;
+	// consentOutdated marks a gateway without the consents endpoint (404);
+	// googleSecrets names the token secrets a sign-in stores, per workspace.
+	signins         map[string][]signinRow
+	consentOutdated map[string]bool
+	googleSecrets   map[string]map[string]bool
+	consentPolling  bool
 }
 
 type instanceFile struct {

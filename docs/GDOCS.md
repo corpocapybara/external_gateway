@@ -98,6 +98,13 @@ consent once in a browser and it keeps the tokens fresh from then on.
   desktop app (`ExternalGateway.exe`) polls it every 30 s and shows each as a To-do item "Sign in to
   Google: <site>/<env>" with a Windows notification; its **Sign in to Google** button opens the link
   in the default browser (EG0100). Sites sharing one access secret share one consent and one item.
+- The desktop app also shows the item when no agent call is waiting: the same endpoint lists
+  `signin_needed` (client-JSON envs with no refresh token stored, or whose refresh token Google
+  refused with `invalid_grant`, and no link pending), and the button then asks the gateway for a
+  fresh link (`POST /admin/oauth/consents {"workspace","site","env"}`) and opens it. An expired or
+  used link is replaced the same way. Missing Google token secrets are not listed as "Secret ... is
+  not set" items, since signing in stores them. A running gateway without the endpoint shows a
+  "Running gateway cannot show Google sign-ins" item (deploy the new `egw.exe`).
 
 ### Option 1: Manual OAuth flow with refresh token
 

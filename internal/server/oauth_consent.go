@@ -80,14 +80,74 @@ type consentStore struct {
 	now     func() time.Time
 	listen  func() (net.Listener, error)
 	pending map[string]*pendingConsent
+	// rejected holds the cooldownKeys whose stored refresh token Google refused
+	// (invalid_grant): the owner must sign in again even when no agent call is
+	// waiting. Cleared by a successful refresh or consent, or a secret write.
+	rejected map[string]bool
 }
 
 func newConsentStore() *consentStore {
 	return &consentStore{
-		now:     time.Now,
-		listen:  func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") },
-		pending: map[string]*pendingConsent{},
+		now:      time.Now,
+		listen:   func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") },
+		pending:  map[string]*pendingConsent{},
+		rejected: map[string]bool{},
 	}
+}
+
+// markRejected records that key's refresh token was refused (invalid_grant).
+func (c *consentStore) markRejected(key string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.rejected == nil {
+		c.rejected = map[string]bool{}
+	}
+	c.rejected[key] = true
+	c.mu.Unlock()
+}
+
+// forgetRejected clears key's mark after a working token was stored.
+func (c *consentStore) forgetRejected(key string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	delete(c.rejected, key)
+	c.mu.Unlock()
+}
+
+// clearRejected drops every mark (a secret write: the owner may have stored a
+// new refresh token by hand).
+func (c *consentStore) clearRejected() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.rejected = map[string]bool{}
+	c.mu.Unlock()
+}
+
+// livePending reports whether key has a live consent whose link is unused.
+func (c *consentStore) livePending(key string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sweepLocked()
+	p, ok := c.pending[key]
+	return ok && !p.used
+}
+
+func (c *consentStore) isRejected(key string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rejected[key]
 }
 
 // sweepLocked closes and drops every entry older than consentTTL; c.mu is held.
@@ -160,6 +220,22 @@ func (c *consentStore) list(workspace string) []consentInfo {
 		return out[i].Env < out[j].Env
 	})
 	return out
+}
+
+// info returns key's live, unused consent as the listing shows it.
+func (c *consentStore) info(key string) (consentInfo, bool) {
+	if c == nil {
+		return consentInfo{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sweepLocked()
+	p, ok := c.pending[key]
+	if !ok || p.used {
+		return consentInfo{}, false
+	}
+	return consentInfo{Workspace: p.workspace, Site: p.site, Env: p.env, ConsentURL: p.url,
+		ExpiresAt: p.created.Add(consentTTL).UTC().Format(time.RFC3339)}, true
 }
 
 // clear drops every pending consent (admin reload, D7).
@@ -296,7 +372,7 @@ func (s *Server) consentCallback(w http.ResponseWriter, r *http.Request, p *pend
 	c.mu.Unlock()
 	switch {
 	case !live:
-		consentPage(w, http.StatusBadRequest, "This sign-in link has expired. Run the operation again for a new one.")
+		consentPage(w, http.StatusBadRequest, "This sign-in link has expired. Run the operation again, or use Sign in to Google in the External Gateway app, for a new one.")
 		return
 	case !stateOK || replay:
 		consentPage(w, http.StatusBadRequest, "This sign-in request is not valid.")
@@ -378,6 +454,7 @@ func (s *Server) exchangeConsentCode(p *pendingConsent, code string) error {
 	}
 	resolver.FlushCache()
 	s.oauthCooldown.forget(p.key)
+	s.consents.forgetRejected(p.key)
 	s.logger.Info().Str("workspace", p.workspace).Str("secret_ref", p.secretRef).Msg("OAuth consent completed; tokens stored")
 	return nil
 }
