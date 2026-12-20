@@ -247,6 +247,18 @@ func (a *app) todos() []todo {
 	for k, v := range a.consents {
 		consents[k] = v
 	}
+	signins := make(map[string][]signinRow, len(a.signins))
+	for k, v := range a.signins {
+		signins[k] = v
+	}
+	outdated := make(map[string]bool, len(a.consentOutdated))
+	for k, v := range a.consentOutdated {
+		outdated[k] = v
+	}
+	google := make(map[string]map[string]bool, len(a.googleSecrets))
+	for k, v := range a.googleSecrets {
+		google[k] = v
+	}
 	a.mu.Unlock()
 	now := time.Now()
 
@@ -256,6 +268,12 @@ func (a *app) todos() []todo {
 	for _, ws := range a.workspaceNames() {
 		// First, and before the no-result skip: a pending sign-in is time-bound (EG0100 D4).
 		out = append(out, consentTodos(ws, consents[ws], now)...)
+		out = append(out, signinTodos(ws, signins[ws])...)
+		if outdated[ws] {
+			add(todo{Key: ws + "/oauth-outdated", WS: ws, Severity: "warn", Title: "Running gateway cannot show Google sign-ins",
+				Detail: "Its build has no /admin/oauth/consents endpoint, so a needed Google sign-in is not shown here. Deploy the new egw.exe.",
+				Action: todoAction{Kind: "deploy"}})
+		}
 		r := results[ws]
 		if r == nil {
 			continue
@@ -300,6 +318,11 @@ func (a *app) todos() []todo {
 			act := todoAction{Kind: "secret", WS: ws, Secret: s.Name}
 			sites := activeSites(s)
 			if !s.Stored {
+				// A Google token secret is stored by signing in: the gateway's
+				// signin_needed list gives that item when it is really needed.
+				if google[ws][s.Name] {
+					continue
+				}
 				add(todo{Key: id + "/missing", WS: ws, Severity: "bad", Notify: true, Title: "Secret " + s.Name + " is not set", Detail: s.Help.Title, Action: act, Sites: sites})
 				continue
 			}

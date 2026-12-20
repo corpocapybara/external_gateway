@@ -117,8 +117,8 @@ func TestAdminOAuthConsents(t *testing.T) {
 			{http.MethodGet, "/admin/oauth/consents?workspace=w", "", 401},
 			{http.MethodGet, "/admin/oauth/consents?workspace=w", "wrong", 401},
 			{http.MethodPost, "/admin/oauth/consents", "", 401}, // token before method
-			{http.MethodPost, "/admin/oauth/consents?workspace=w", adminTok, 405},
-			{http.MethodPost, "/admin/oauth/consents", adminTok, 405}, // method before workspace
+			{http.MethodPut, "/admin/oauth/consents?workspace=w", adminTok, 405},
+			{http.MethodPost, "/admin/oauth/consents", adminTok, 400}, // POST without a body
 			{http.MethodGet, "/admin/oauth/consents", adminTok, 400},
 			{http.MethodGet, "/admin/oauth/consents?workspace=a/b", adminTok, 400},
 			{http.MethodGet, "/admin/oauth/other", adminTok, 404},
@@ -131,7 +131,7 @@ func TestAdminOAuthConsents(t *testing.T) {
 	})
 
 	t.Run("index", func(t *testing.T) {
-		if b := adminDo(s, http.MethodGet, "/admin/", "").Body.String(); !strings.Contains(b, "GET /admin/oauth/consents?workspace=") {
+		if b := adminDo(s, http.MethodGet, "/admin/", "").Body.String(); !strings.Contains(b, "GET|POST /admin/oauth/consents?workspace=") {
 			t.Fatalf("admin index %s", b)
 		}
 	})
