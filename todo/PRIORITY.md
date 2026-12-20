@@ -15,7 +15,6 @@ none
 ## P2
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
-- EG0106 · tested · server · S — Google OAuth consent fails on the callback; gsheets.read stays denied (oauth_consent)
 
 ## P3
 
