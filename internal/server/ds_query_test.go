@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,13 +25,14 @@ func dsRaw(extra string) string {
 	return q + "}"
 }
 
-// refused asserts each body is refused with its text and that nothing ran:
-// no upstream request, no tsh.
-func (g *grafanaHarness) refused(t *testing.T, cases [][2]string) {
+// refused asserts each body is denied with 403, the rule and its text, and that
+// nothing ran: no upstream request, no tsh.
+func (g *grafanaHarness) refused(t *testing.T, rule string, cases [][2]string) {
 	t.Helper()
 	for _, c := range cases {
-		if code, out := g.call(t, "grafana.query", c[0]); !strings.Contains(out, c[1]) {
-			t.Errorf("%s: want %q, got %d %s", c[0], c[1], code, out)
+		code, out := g.call(t, "grafana.query", c[0])
+		if code != 403 || !strings.Contains(out, `"rule":"`+rule+`"`) || !strings.Contains(out, c[1]) {
+			t.Errorf("%s: want %s %q, got %d %s", c[0], rule, c[1], code, out)
 		}
 	}
 	if hits := g.hits(); len(hits) != 0 || g.runner.runs != 0 || len(g.runner.procs) != 0 {
@@ -41,29 +43,35 @@ func (g *grafanaHarness) refused(t *testing.T, cases [][2]string) {
 func TestGrafanaQueryDatasourceAllowList(t *testing.T) {
 	g := newGrafanaHarness(t)
 	const nested = "query 0: nested datasource reference not allowed"
-	eleven := strings.Split(strings.Repeat(dsRaw("")+"\n", 11), "\n")[:11]
-	g.refused(t, [][2]string{
+	const legacy = "query 0: datasourceId is not accepted; use datasource.uid"
+	const missing = "query 0: datasource uid missing"
+	many := func(n int) []string { return slices.Repeat([]string{dsRaw("")}, n) }
+	g.refused(t, "validation", [][2]string{
+		{`{"queries":{},"from":"now-1h","to":"now"}`, "parameter queries must be a JSON array"},
+		{dsBody(many(11)...), "parameter queries exceeds max 10 items"},
+		{`{"queries":[` + dsRaw("") + `],"from":1,"to":"now"}`, "parameter from must be a string"},
+	})
+	g.refused(t, "constraint", [][2]string{
+		{dsBody(dsRaw(`"datasource":{"uid":5}`)), missing},
+		{dsBody(dsRaw(`"datasource":{"uid":null}`)), missing},
+		{dsBody(dsRaw(`"datasource":null`)), missing},
 		{dsBody(dsRaw(`"datasource":{"uid":"other"}`)), "query 0: datasource uid not allowed"},
 		{dsBody(dsRaw(""), dsRaw(`"datasource":{"uid":"other"}`)), "query 1: datasource uid not allowed"},
 		{dsBody(dsRaw(`"datasource":{"uid":"__expr__"}`)), "query 0: datasource uid not allowed"},
 		{dsBody(`{"rawQuery":true,"query":"SELECT 1"}`), "query 0: datasource uid missing"},
 		{dsBody(dsRaw(`"datasource":{"type":"influxdb"}`)), "query 0: datasource uid missing"},
 		{dsBody(dsRaw(`"datasource":"metrics"`)), "query 0: datasource uid missing"},
-		{dsBody(dsRaw(`"datasourceId":3`)), nested},
-		{dsBody(dsRaw(`"DatasourceID":3`)), nested},
+		{dsBody(dsRaw(`"datasourceId":3`)), legacy},
+		{dsBody(dsRaw(`"DatasourceID":3`)), legacy},
+		{dsBody(`{"datasourceId":3,"rawQuery":true,"query":"SELECT 1"}`), legacy},
+		{dsBody(dsRaw(`"model":{"x":{"datasource":{"uid":"other"}}}`)), nested},
 		{dsBody(dsRaw(`"Datasource":{"uid":"other"}`)), nested},
 		{dsBody(dsRaw(`"model":{"datasourceid":3}`)), nested},
 		{dsBody(dsRaw(`"model":[{"DataSource":{"uid":"other"}}]`)), nested},
 		{dsBody(dsRaw(`"datasource":{"uid":"metrics","datasource":"x"}`)), nested},
-		{`{"queries":{},"from":"now-1h","to":"now"}`, "parameter queries must be a JSON array"},
 		{dsBody(`"x"`), "parameter queries item 0 must be a JSON object"},
 		{dsBody(), "parameter queries must be a non-empty JSON array"},
-		{dsBody(eleven...), "parameter queries exceeds max 10 items"},
-		{`{"queries":[` + dsRaw("") + `],"from":1,"to":"now"}`, "parameter from must be a string"},
 	})
-	if code, out := g.call(t, "grafana.query", dsBody(dsRaw(`"datasource":{"uid":"other"}`))); code != 403 {
-		t.Errorf("allow-list refusal: %d %s", code, out)
-	}
 
 	code, out := g.call(t, "grafana.query", dsBody(dsRaw(`"intervalMs":1000,"refId":"A"`)))
 	want := `application/json /api/ds/query {"from":"now-1h","queries":[{"datasource":{"uid":"metrics"},"intervalMs":1000,` +
@@ -71,13 +79,43 @@ func TestGrafanaQueryDatasourceAllowList(t *testing.T) {
 	if hits := g.hits(); code != 200 || len(hits) != 1 || hits[0] != want {
 		t.Fatalf("%d %s %q", code, out, hits)
 	}
+	if code, out := g.call(t, "grafana.query", dsBody(many(10)...)); code != 200 || len(g.hits()) != 2 {
+		t.Errorf("10 queries: %d %s", code, out)
+	}
+}
+
+func TestGrafanaQueryDryRun(t *testing.T) {
+	g := newGrafanaHarness(t)
+	dry := func(body string) (int, string) { return g.call(t, "grafana.query?dry_run=true", body) }
+	for _, c := range [][2]string{
+		{dsBody(dsRaw(`"datasource":{"uid":"other"}`)), "datasource uid not allowed"},
+		{dsBody(dsRaw(`"query":"DROP DATABASE x"`)), "only raw InfluxQL"},
+	} {
+		if code, out := dry(c[0]); code != 403 || !strings.Contains(out, `"rule":"constraint"`) || !strings.Contains(out, c[1]) {
+			t.Errorf("%s: %d %s", c[0], code, out)
+		}
+	}
+	if code, out := dry(dsBody(dsRaw(""))); code != 200 || !strings.Contains(out, `"decision":"allow"`) {
+		t.Errorf("allowed: %d %s", code, out)
+	}
+	if len(g.hits()) != 0 || g.runner.runs != 0 || len(g.runner.procs) != 0 {
+		t.Errorf("dry run ran something: %q", g.hits())
+	}
 }
 
 func TestGrafanaQueryReadOnlyGuard(t *testing.T) {
 	g := newGrafanaHarness(t)
 	const only = "query 0: only raw InfluxQL SELECT/SHOW is allowed"
 	text := func(q string) [2]string { return [2]string{dsBody(dsRaw(`"query":"` + q + `"`)), only} }
-	g.refused(t, [][2]string{
+	g.refused(t, "constraint", [][2]string{
+		text("DROP MEASUREMENT select"),
+		text("SELECT * FROM x WHERE a='into'"),
+		text("/* */ SELECT 1"),
+		text("SELECT 1 --;DROP x"),
+		text("SELECT 1 |> x"),
+		text(`select = 1\nfrom(bucket: \"b\") |> to(bucket: \"c\")`),
+		{dsBody(dsRaw(`"rawSql":"DROP TABLE x"`)), only},
+		{dsBody(dsRaw(`"RawSQL":""`)), only},
 		text("SELECT * INTO y FROM x"),
 		text("select x into y from z"),
 		text(`SELECT v*1INTO \"y\" FROM x`),
@@ -94,15 +132,15 @@ func TestGrafanaQueryReadOnlyGuard(t *testing.T) {
 		{dsBody(`{"datasource":{"uid":"metrics"},"query":"SELECT 1"}`), only},
 		{dsBody(`{"datasource":{"uid":"metrics"},"rawQuery":true}`), only},
 		{dsBody(dsRaw(`"query":5`)), only},
-		{dsBody(dsRaw(`"DatasourceID":1`)), "query 0: nested datasource reference not allowed"},
+		{dsBody(dsRaw(`"DatasourceID":1`)), "query 0: datasourceId is not accepted; use datasource.uid"},
 	})
-	for _, q := range []string{"SHOW MEASUREMENTS", "SELECT 1; select 2;"} {
+	for _, q := range []string{"SHOW MEASUREMENTS", "SELECT 1; select 2;", "SELECT intox FROM intox_total", "SELECT 1 -- note"} {
 		if code, out := g.call(t, "grafana.query", dsBody(dsRaw(`"query":"`+q+`"`))); code != 200 || !strings.Contains(out, `"responses"`) {
 			t.Errorf("%s: %d %s", q, code, out)
 		}
 	}
 	two := dsBody(dsRaw(""), dsRaw(`"query":"SHOW TAG KEYS"`))
-	if code, out := g.call(t, "grafana.query", two); code != 200 || len(g.hits()) != 3 {
+	if code, out := g.call(t, "grafana.query", two); code != 200 || len(g.hits()) != 5 {
 		t.Errorf("two queries: %d %s", code, out)
 	}
 }

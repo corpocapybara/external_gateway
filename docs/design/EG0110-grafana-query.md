@@ -27,6 +27,8 @@ Restated from the todo (frozen at `designed`); the todo's acceptance list is aut
 
 **D4 Read-only guard.** `/api/ds/query` runs what the datasource backend accepts, and InfluxQL `SELECT … INTO` or Flux `to()` can write. So each query needs `rawQuery` to be the JSON bool `true` (any other value refused) and a string `query`; the query is split on `;` (empty parts dropped), each statement trimmed must start (case-insensitive) with `SELECT` or `SHOW`, and no statement may contain the word `INTO` (`\bINTO\b`, case-insensitive, also inside quotes: a false refusal is acceptable). Builder-mode and Flux queries are refused (`query <i>: only raw InfluxQL SELECT/SHOW is allowed`). Defence in depth: the owner confirms in the live step that the listed datasource's Influx credentials are read-only, recorded in the e2e note. Rejected: trusting the datasource credentials alone (not visible to egw).
 
+Review round 1: `|>` and `rawSql` refused; owner 2026-12-21 confirmed the InfluxDB datasource user is read-only.
+
 **D5 Load.** `ds_query` with another connector, method or path, an empty uid list, missing params, or a `body_template`/`msearch`/`multipart` is refused at ops load. `queries`, `from`, `to` are skipped when building the query string (as EG0109 D6 does for `msearch`).
 
 **D6 Encoding.** Params are decoded into `interface{}`, so numbers are float64; integers up to 2^53 round-trip exactly, enough for every Grafana query field used here. HTML escaping in `json.Marshal` is valid JSON; no change.

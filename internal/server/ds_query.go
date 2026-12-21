@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -23,12 +22,12 @@ var (
 func buildDsQuery(spec *policy.DsQuerySpec, params map[string]interface{}) ([]byte, error) {
 	queries, ok := params["queries"].([]interface{})
 	if !ok || len(queries) == 0 {
-		return nil, errors.New("parameter queries must be a non-empty JSON array")
+		return nil, &policy.ConstraintDenied{Detail: "parameter queries must be a non-empty JSON array"}
 	}
 	for i, item := range queries {
 		query, ok := item.(map[string]interface{})
 		if !ok {
-			return nil, fmt.Errorf("parameter queries item %d must be a JSON object", i)
+			return nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("parameter queries item %d must be a JSON object", i)}
 		}
 		if why := dsQueryRefusal(spec, query); why != "" {
 			return nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("query %d: %s", i, why)}
@@ -43,6 +42,12 @@ func buildDsQuery(spec *policy.DsQuerySpec, params map[string]interface{}) ([]by
 
 // dsQueryRefusal says why one query may not be sent, "" when it may.
 func dsQueryRefusal(spec *policy.DsQuerySpec, query map[string]interface{}) string {
+	// First, so a legacy query that names only the numeric id is told what to use.
+	for key := range query {
+		if strings.EqualFold(key, "datasourceId") {
+			return "datasourceId is not accepted; use datasource.uid"
+		}
+	}
 	datasource, _ := query["datasource"].(map[string]interface{})
 	uid, ok := datasource["uid"].(string)
 	if !ok {
@@ -52,8 +57,7 @@ func dsQueryRefusal(spec *policy.DsQuerySpec, query map[string]interface{}) stri
 		return "datasource uid not allowed"
 	}
 	for key, val := range query {
-		if strings.EqualFold(key, "datasourceId") || (key != "datasource" && strings.EqualFold(key, "datasource")) ||
-			namesDatasource(val) {
+		if (key != "datasource" && strings.EqualFold(key, "datasource")) || namesDatasource(val) {
 			return "nested datasource reference not allowed"
 		}
 	}
@@ -83,12 +87,18 @@ func namesDatasource(v interface{}) bool {
 }
 
 // readOnlyInfluxQL accepts a raw query whose statements all start with SELECT
-// or SHOW and never say INTO, quoted or not.
+// or SHOW and never say INTO, quoted or not. It reads only the query key, so a
+// rawSql beside it is refused, as is the Flux pipe.
 func readOnlyInfluxQL(query map[string]interface{}) bool {
 	raw, _ := query["rawQuery"].(bool)
 	text, _ := query["query"].(string)
-	if !raw {
+	if !raw || strings.Contains(text, "|>") {
 		return false
+	}
+	for key := range query {
+		if strings.EqualFold(key, "rawSql") {
+			return false
+		}
 	}
 	statements := 0
 	for _, s := range strings.Split(text, ";") {
