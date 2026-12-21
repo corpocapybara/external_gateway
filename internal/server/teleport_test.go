@@ -53,14 +53,13 @@ func (f *teleportStub) Run(context.Context, string, []string) ([]byte, []byte, e
 	return []byte(f.status), nil, f.runErr
 }
 
-func (f *teleportStub) Start(ctx context.Context, _ string, _ []string, onLine func(string)) (func() error, error) {
+func (f *teleportStub) Helper(ctx context.Context, _ []string) (func() (int, error), error) {
 	f.mu.Lock()
 	f.deadline, _ = ctx.Deadline()
 	f.mu.Unlock()
-	return func() error { onLine("http://127.0.0.1:1/x"); return nil }, nil
+	return func() (int, error) { return 0, nil }, nil
 }
 
-func (f *teleportStub) OpenURL(string) error { return nil }
 
 func teleportHarness(t *testing.T, tsh string) (*credHarness, *teleportStub) {
 	t.Helper()
@@ -138,7 +137,7 @@ func TestTeleportLoginOp(t *testing.T) {
 		if code != 200 || len(logins) != 1 || logins[0].(map[string]interface{})["result"] != "ok" || len(clusterList(out)) != 2 {
 			t.Fatalf("%s: %d %v", body, code, out)
 		}
-		if d := f.deadline.Sub(start); d < want-time.Second || d > want+time.Second {
+		if d := f.deadline.Sub(start) - 5*time.Second; d < want-time.Second || d > want+time.Second { // +5 s helper grace
 			t.Errorf("%s: deadline in %v, want %v", body, d, want)
 		}
 	}

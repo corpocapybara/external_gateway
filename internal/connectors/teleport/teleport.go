@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,9 +19,8 @@ import (
 const (
 	StatusTimeout  = 20 * time.Second
 	MaxStatusBytes = 1 << 20
-	MaxLineBytes   = 64 << 10
+	MaxStderrBytes = 64 << 10
 	maxDetail      = 300
-	tailLines      = 40
 )
 
 var (
@@ -28,11 +28,14 @@ var (
 	ErrNoDesktop = errors.New("no interactive desktop session")
 )
 
-// Runner starts tsh and the browser; tests replace it.
+// Runner runs tsh as the desktop user; tests replace it.
 type Runner interface {
+	// Run runs tsh hidden and returns its output (tsh status).
 	Run(ctx context.Context, exe string, args []string) (stdout, stderr []byte, err error)
-	Start(ctx context.Context, exe string, args []string, onLine func(string)) (wait func() error, err error)
-	OpenURL(rawURL string) error
+	// Helper starts `egw teleport-login args...` on the desktop user's screen;
+	// wait returns its exit code, or ctx's error once ctx ended (the helper
+	// and its window are killed).
+	Helper(ctx context.Context, args []string) (wait func() (int, error), err error)
 }
 
 // Cluster is one configured Teleport proxy.
@@ -75,11 +78,9 @@ type ClusterStatus struct {
 
 // LoginResult is the outcome of one cluster's login.
 type LoginResult struct {
-	Env           string `json:"env"`
-	Result        string `json:"result"`
-	BrowserOpened bool   `json:"browser_opened"`
-	URL           string `json:"url,omitempty"`
-	Detail        string `json:"detail,omitempty"`
+	Env    string `json:"env"`
+	Result string `json:"result"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // LoginReply is the login op's answer.
@@ -236,98 +237,53 @@ func (s *Service) Login(ctx context.Context, clusters []Cluster, env string, tim
 	return reply, nil
 }
 
+// Helper exit codes (internal/teleportlogin).
+const (
+	helperOK        = 0
+	helperCancelled = 2
+	helperTimedOut  = 3
+	helperStart     = 4
+)
+
+// helperGrace is how much longer than the helper's own timeout the gateway
+// waits before killing it.
+const helperGrace = 5 * time.Second
+
 func (s *Service) loginOne(ctx context.Context, c Cluster, user string, timeout time.Duration) LoginResult {
-	res := LoginResult{Env: c.Env}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	res := LoginResult{Env: c.Env, Result: "failed"}
+	if user != "" && !safeArg.MatchString(user) {
+		user = ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout+helperGrace)
 	defer cancel()
-	args := []string{"login", "--proxy=" + c.Proxy(), "--browser=none"}
+	args := []string{"teleport-login", "--env", c.Env, "--proxy", c.Proxy(), "--tsh", c.Tsh,
+		"--timeout", timeout.String()}
 	if user != "" {
-		args = append(args, "--user="+user)
+		args = append(args, "--user", user)
 	}
-	var mu sync.Mutex
-	var tail []string
-	var loginURL string
-	urls := make(chan string, 1)
-	onLine := func(line string) {
-		mu.Lock()
-		defer mu.Unlock()
-		tail = append(tail, line)
-		if len(tail) > tailLines {
-			tail = tail[len(tail)-tailLines:]
-		}
-		if loginURL == "" {
-			if u := LoginURL(line); u != "" && allowedURL(u, c) {
-				loginURL = u
-				urls <- u
-			}
-		}
-	}
-	wait, err := s.Runner.Start(ctx, c.Tsh, args, onLine)
+	wait, err := s.Runner.Helper(ctx, args)
 	if err != nil {
-		res.Result = "failed"
-		res.Detail = clip(err.Error())
+		res.Detail = clip("login window: " + err.Error())
 		return res
 	}
-	done := make(chan error, 1)
-	go func() { done <- wait() }()
-	open := func(u string) {
-		if err := s.Runner.OpenURL(u); err != nil {
-			res.URL = u
-			res.Detail = clip("browser: " + err.Error())
-		} else {
-			res.BrowserOpened = true
-		}
+	code, werr := wait()
+	switch {
+	case werr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded), werr == nil && code == helperTimedOut:
+		res.Result = "timed_out"
+		res.Detail = fmt.Sprintf("no sign-in within %s; the login window was closed", timeout)
+	case werr != nil:
+		res.Detail = clip("login window: " + werr.Error())
+	case code == helperOK:
+		res.Result = "ok"
+	case code == helperCancelled:
+		res.Result = "cancelled"
+		res.Detail = "the owner cancelled or closed the login window"
+	case code == helperStart:
+		res.Detail = "the login window could not start (no loopback listener or browser)"
+	default:
+		res.Detail = fmt.Sprintf("login helper exited %d", code)
 	}
-	for {
-		select {
-		case u := <-urls:
-			open(u)
-		case werr := <-done:
-			// tsh may print the URL and exit before the select saw it.
-			select {
-			case u := <-urls:
-				open(u)
-			default:
-			}
-			mu.Lock()
-			out := detailOf(tail, loginURL)
-			mu.Unlock()
-			switch {
-			case werr == nil:
-				res.Result = "ok"
-			case errors.Is(ctx.Err(), context.DeadlineExceeded):
-				res.Result = "timed_out"
-				res.Detail = clip(joinDetail(res.Detail, fmt.Sprintf("no login within %s", timeout)))
-			default:
-				res.Result = "failed"
-				res.Detail = clip(joinDetail(res.Detail, out))
-			}
-			return res
-		}
-	}
-}
-
-func joinDetail(a, b string) string {
-	if a == "" {
-		return b
-	}
-	if b == "" {
-		return a
-	}
-	return a + "; " + b
-}
-
-func detailOf(tail []string, loginURL string) string {
-	var keep []string
-	for _, l := range tail {
-		if loginURL != "" && strings.Contains(l, loginURL) {
-			continue
-		}
-		if l = strings.TrimSpace(l); l != "" {
-			keep = append(keep, l)
-		}
-	}
-	return strings.Join(keep, " | ")
+	return res
 }
 
 func clip(s string) string {
@@ -337,41 +293,8 @@ func clip(s string) string {
 	return s[len(s)-maxDetail:]
 }
 
-// LoginURL returns the first http(s) URL in line, or "" (quotes and
-// backslashes refuse a token).
-func LoginURL(line string) string {
-	for _, f := range strings.Fields(line) {
-		f = strings.TrimRight(f, ".,;)")
-		if !strings.HasPrefix(f, "http://") && !strings.HasPrefix(f, "https://") {
-			continue
-		}
-		if strings.ContainsAny(f, "\"'`\\<>") {
-			continue
-		}
-		u, err := url.Parse(f)
-		if err != nil || u.Host == "" {
-			continue
-		}
-		return f
-	}
-	return ""
-}
-
-// allowedURL accepts only the login URLs tsh prints: its loopback SSO
-// redirector (http or https on 127.0.0.1, ::1 or localhost) or an https page
-// on the cluster's own proxy host. Anything else (a docs link, text echoed
-// from a server error) is never opened on the desktop.
-func allowedURL(raw string, c Cluster) bool {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	h := strings.ToLower(u.Hostname())
-	if h == "127.0.0.1" || h == "::1" || h == "localhost" {
-		return u.Scheme == "http" || u.Scheme == "https"
-	}
-	return u.Scheme == "https" && strings.EqualFold(h, c.Host)
-}
+// safeArg is the user name a profile may prefill (the helper checks it too).
+var safeArg = regexp.MustCompile(`^[A-Za-z0-9@._:+-]+$`)
 
 // SortClusters orders clusters by env name.
 func SortClusters(cs []Cluster) {
