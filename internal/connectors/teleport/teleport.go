@@ -36,6 +36,16 @@ type Runner interface {
 	// wait returns its exit code, or ctx's error once ctx ended (the helper
 	// and its window are killed).
 	Helper(ctx context.Context, args []string) (wait func() (int, error), err error)
+	// Start starts a long-running tsh, hidden, as the desktop user; nothing of
+	// its output is kept. ctx bounds only the start (EG0109 D2).
+	Start(ctx context.Context, exe string, args []string) (Proc, error)
+}
+
+// Proc is a process Start started, with its whole tree.
+type Proc interface {
+	Done() <-chan struct{} // closed when the process exits
+	Kill()                 // ends the tree; safe to call again
+	Pid() int
 }
 
 // Cluster is one configured Teleport proxy.

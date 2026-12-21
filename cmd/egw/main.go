@@ -37,6 +37,7 @@ type program struct {
 	httpSrv *http.Server
 	ln      net.Listener
 	logger  zerolog.Logger
+	srv     *server.Server
 }
 
 func (p *program) Start(s service.Service) error {
@@ -55,7 +56,9 @@ func (p *program) Stop(s service.Service) error {
 	p.logger.Info().Msg("shutting down")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return p.httpSrv.Shutdown(ctx)
+	err := p.httpSrv.Shutdown(ctx)
+	p.srv.Close() // ends the tsh app tunnels (EG0109)
+	return err
 }
 
 func main() {
@@ -126,9 +129,9 @@ func main() {
 			warnLogFile(logger, path, err)
 		}
 	}
-	_, ln, httpSrv := setup(cfg, opsPath_, port_, logger)
+	srv, ln, httpSrv := setup(cfg, opsPath_, port_, logger)
 
-	p := &program{httpSrv: httpSrv, ln: ln, logger: logger}
+	p := &program{httpSrv: httpSrv, ln: ln, logger: logger, srv: srv}
 	svc, err := service.New(p, svcCfg)
 	if err != nil {
 		logger.Fatal().Err(err).Msg("creating service")

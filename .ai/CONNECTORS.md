@@ -72,6 +72,9 @@ Auth types the server injects before calling this connector (`env.auth.type`): `
 Response bodies are capped at 20 MB (`httprest.DefaultMaxBodyBytes`, which also covers `form-session` data requests) unless the request
 sets `MaxBodyBytes`; a larger body fails with "response exceeds N bytes". Redirects are not followed.
 
+An env with `teleport_app: {site, env, app}` has no `base_url`: the server takes it from a `tsh proxy app` tunnel it
+supervises (`teleport.AppTunnels`, EG0109; `docs/TELEPORT.md` "App tunnels").
+
 ### Response shaping (wired)
 
 If an operation defines `response.allow_fields`, the server shapes the success body of every connector with `shapeResponse` (`internal/server/server.go`, using `ResponseShaper` from `internal/redact/hook.go`): the JSON body is unmarshalled, filtered to only the allowed fields (dot-notation and `[]` array paths), and re-marshalled. A top-level array is shaped element by element, dropping non-object items. Error bodies (upstream status >= 400 or a connector error) and non-JSON bodies pass through unchanged. http-rest, form-session and email shape inside the connector; postgres, local-service, jira-worklog, jira-move, mcp, uonet and outlook-calendar are shaped by `connectorDispatch.exec` (`shape` entries in `internal/server/dispatch.go`, EG0051). executeOp wraps only a JSON object; any other body, such as a shaped top-level array from mcp, reaches the agent as `upstream_body`.
