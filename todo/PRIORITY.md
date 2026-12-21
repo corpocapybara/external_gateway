@@ -11,7 +11,7 @@ none
 ## P1
 
 - EG0001 · draft · ops-config · M — No Grafana op: prod logs and metrics go through the browser
-- EG0109 · reviewed · connectors · M — Grafana through Teleport: egw-supervised tsh proxy app tunnel and the grafana.es op (prod logs) · part of EG0001
+- EG0109 · in-review · connectors · M — Grafana through Teleport: egw-supervised tsh proxy app tunnel and the grafana.es op (prod logs) · part of EG0001
 - EG0110 · draft · connectors · S — grafana.query: read-only /api/ds/query through the Teleport tunnel, datasource allow-list (prod metrics) · part of EG0001
 
 ## P2
