@@ -98,6 +98,24 @@ name characters; no comma or whitespace). Only on an `http-rest` `POST` op outsi
 `multipart`, and with `headers: {Content-Type: application/x-ndjson}` (load refuses the op without it). Neither param goes into the query string. The pattern limits the target index only: `query` can reference other
 indices the datasource reads (`docs/TELEPORT.md` "App tunnels").
 
+## Grafana datasource query (`ds_query`, EG0110)
+
+`ds_query: {datasource_uids: [<uid>, ...]}` builds the `/api/ds/query` body from the required params `queries`
+(array; give it `max_items: 10`), `from` and `to` (strings, e.g. `now-1h`, `now`); none goes into the query string.
+Only on an `http-rest` `POST` op outside slack with `path: /api/ds/query`, without `body_template`, `multipart`,
+`msearch` or a file content handler; load refuses the other shapes and an empty uid list.
+
+Every query is checked before anything is sent; one refusal (403 `rule: constraint`) refuses the whole request:
+
+- `datasource` is an object whose string `uid` is listed (`__expr__` only if listed). A `datasourceId` key anywhere,
+  or a `datasource` key below the top level (any letter case), is refused.
+- Read-only guard: `rawQuery` is the JSON `true` and `query` is a string whose `;`-separated statements each start
+  with `SELECT` or `SHOW` and hold no word ending in `INTO` (quoted too, so some harmless queries are refused).
+  Builder-mode and Flux queries are refused.
+- Limits of the guard: it reads the query text as InfluxQL and cannot see the datasource's query language. On a
+  Flux datasource a script can begin with a variable named `select` or `show` and still write. List only InfluxQL
+  datasources whose credentials are read-only.
+
 ## Jira attachment content (`jira_attachment_content`, EG0008)
 
 `jira_attachment_content: true` on an http-rest op serves one attachment's content. The op needs required params

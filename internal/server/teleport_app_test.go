@@ -41,6 +41,16 @@ const grafanaOps = `operations:
       index: {type: string, required: true}
       query: {type: object, required: true}
     msearch: {index_pattern: 'logs-acme.one'}
+  grafana.query:
+    connector: http-rest
+    site: grafana
+    method: POST
+    path: /api/ds/query
+    params:
+      queries: {type: array, required: true, max_items: 10}
+      from: {type: string, required: true}
+      to: {type: string, required: true}
+    ds_query: {datasource_uids: [metrics]}
 `
 
 type stubProc struct {
@@ -93,7 +103,7 @@ func newGrafanaHarness(t *testing.T) *grafanaHarness {
 		"          prod: {host: t.example, tsh_path: '" + tsh + "'}\n" +
 		"      grafana:\n        environments:\n" +
 		"          prod:\n            teleport_app: {site: teleport, env: prod, app: prod-grafana}\n"},
-		[]string{"grafana.es", "grafana.exact"}, grafanaOps)
+		[]string{"grafana.es", "grafana.exact", "grafana.query"}, grafanaOps)
 	g.runner = &teleportStub{status: "tsh-secret-out"}
 	g.s.teleport = &teleport.Service{Runner: g.runner}
 	g.clock = &idleClock{}
