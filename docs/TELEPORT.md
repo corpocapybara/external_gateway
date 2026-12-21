@@ -12,7 +12,7 @@ sites:
       dev:
         host: teleport.example.com     # proxy host
         port: 443                      # default 443
-        tsh_path: C:/tools/tsh.exe     # absolute, required
+        tsh_path: C:/tools/tsh.exe     # absolute, required, must exist (the login helper is egw.exe itself)
 ```
 
 One environment per cluster. The gateway must run as LocalSystem: tsh runs as the user logged on at the console.
