@@ -172,6 +172,13 @@ workspaces:
       #       host: teleport.example.com     # proxy host; port defaults to 443
       #       port: 443
       #       tsh_path: C:/tools/tsh.exe     # absolute path of tsh.exe, required
+      #     prod:
+      #       host: teleport-prod.example.com
+      #       tsh_path: C:/tools/tsh.exe
+      # grafana:                   # Grafana behind Teleport app access (docs/TELEPORT.md "App tunnels"); prod only
+      #   environments:
+      #     prod:
+      #       teleport_app: {site: teleport, env: prod, app: prod-grafana}  # no base_url, no token
     policy:
       jira_projects:
         - PROJ1
