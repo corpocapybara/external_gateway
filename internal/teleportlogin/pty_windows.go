@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -122,8 +123,12 @@ func ptyRun(ctx context.Context, exe string, args []string, answer func(string) 
 	return int(code), screen.String(), waitErr
 }
 
-// openWindow shows url in an Edge app window (its own browser instance, so
-// closing the window ends the process), else in the default browser.
+// openWindow shows url in an Edge app window, else in the default browser.
+// Edge relaunches itself on a fresh profile (the started process exits at
+// once and a child carries the window), so the whole tree runs in a
+// kill-on-close job: the window counts as closed once no process of the job
+// has a visible top-level window (after one was seen) or the job is empty,
+// and closing the job ends every Edge process the helper started.
 func openWindow(url string) (<-chan struct{}, func(), error) {
 	edge := findEdge()
 	if edge == "" {
@@ -134,22 +139,156 @@ func openWindow(url string) (<-chan struct{}, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cmd := exec.Command(edge, "--app="+url, "--user-data-dir="+dataDir, "--no-first-run",
-		"--no-default-browser-check", "--disable-sync", "--window-size=460,600")
-	if err := cmd.Start(); err != nil {
+	job, err := startInJob(edge, "--app="+url, "--user-data-dir="+dataDir, "--no-first-run",
+		"--no-default-browser-check", "--disable-sync", "--disable-background-mode", "--window-size=460,600")
+	if err != nil {
 		os.RemoveAll(dataDir)
 		return nil, nil, err
 	}
 	closed := make(chan struct{})
-	go func() {
-		cmd.Wait()
-		close(closed)
-	}()
-	return closed, func() {
-		cmd.Process.Kill()
+	stop := make(chan struct{})
+	go watchWindow(job, closed, stop)
+	return closed, sync.OnceFunc(func() {
+		close(stop)
 		<-closed
+		windows.TerminateJobObject(job, 1)
+		windows.CloseHandle(job)
 		os.RemoveAll(dataDir)
-	}, nil
+	}), nil
+}
+
+// startInJob starts exe suspended, puts it in a new kill-on-close job and
+// resumes it, so no child it spawns escapes the job.
+func startInJob(exe string, args ...string) (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	line, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{exe}, args...)))
+	if err != nil {
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	si := windows.StartupInfo{}
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi windows.ProcessInformation
+	if err := windows.CreateProcess(nil, line, nil, nil, false, windows.CREATE_SUSPENDED, nil, nil, &si, &pi); err != nil {
+		windows.CloseHandle(job)
+		return 0, fmt.Errorf("start edge: %w", err)
+	}
+	defer windows.CloseHandle(pi.Thread)
+	defer windows.CloseHandle(pi.Process)
+	if err := windows.AssignProcessToJobObject(job, pi.Process); err != nil {
+		windows.TerminateProcess(pi.Process, 1)
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	if _, err := windows.ResumeThread(pi.Thread); err != nil {
+		windows.TerminateJobObject(job, 1)
+		windows.CloseHandle(job)
+		return 0, err
+	}
+	return job, nil
+}
+
+const (
+	windowPoll  = 300 * time.Millisecond
+	windowStart = 30 * time.Second // no window by then counts as closed
+)
+
+// watchWindow closes closed when the job's window is gone or stop is closed.
+// The first time a window shows it is raised topmost: the helper starts in
+// the background, where Windows would leave it behind other windows.
+func watchWindow(job windows.Handle, closed, stop chan struct{}) {
+	defer close(closed)
+	t := time.NewTicker(windowPoll)
+	defer t.Stop()
+	deadline := time.Now().Add(windowStart)
+	seen := false
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		pids, active := jobPIDs(job)
+		if active == 0 {
+			return
+		}
+		wins := visibleWindows(pids)
+		switch {
+		case len(wins) > 0 && !seen:
+			seen = true
+			for _, h := range wins {
+				procSetWindowPos.Call(uintptr(h), hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpShowWindow)
+				procSetForegroundWindow.Call(uintptr(h))
+			}
+		case len(wins) == 0 && (seen || time.Now().After(deadline)):
+			return
+		}
+	}
+}
+
+// jobPIDs lists the job's process ids and its active process count.
+func jobPIDs(job windows.Handle) (map[uint32]bool, uint32) {
+	// JOBOBJECT_BASIC_PROCESS_ID_LIST with room for 256 ids.
+	var buf struct {
+		Assigned, Listed uint32
+		IDs              [256]uintptr
+	}
+	if err := windows.QueryInformationJobObject(job, windows.JobObjectBasicProcessIdList,
+		uintptr(unsafe.Pointer(&buf)), uint32(unsafe.Sizeof(buf)), nil); err != nil && err != windows.ERROR_MORE_DATA {
+		return nil, 1 // unknown: keep waiting
+	}
+	n := min(buf.Listed, uint32(len(buf.IDs)))
+	pids := make(map[uint32]bool, n)
+	for _, id := range buf.IDs[:n] {
+		pids[uint32(id)] = true
+	}
+	return pids, buf.Assigned
+}
+
+var (
+	user32                  = windows.NewLazySystemDLL("user32.dll")
+	procSetWindowPos        = user32.NewProc("SetWindowPos")
+	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+	enumCB                  = windows.NewCallback(enumWindow)
+	enumMu                  sync.Mutex
+	enumPIDs                map[uint32]bool
+	enumOut                 []windows.HWND
+)
+
+const (
+	hwndTopmost   = ^uintptr(0) // HWND_TOPMOST (-1)
+	swpNoSize     = 0x0001
+	swpNoMove     = 0x0002
+	swpShowWindow = 0x0040
+)
+
+func enumWindow(h windows.HWND, _ uintptr) uintptr {
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(h, &pid); err == nil && enumPIDs[pid] && windows.IsWindowVisible(h) {
+		enumOut = append(enumOut, h)
+	}
+	return 1
+}
+
+// visibleWindows lists the visible top-level windows of pids.
+func visibleWindows(pids map[uint32]bool) []windows.HWND {
+	enumMu.Lock()
+	defer enumMu.Unlock()
+	enumPIDs, enumOut = pids, nil
+	windows.EnumWindows(enumCB, nil)
+	out := enumOut
+	enumPIDs, enumOut = nil, nil
+	return out
 }
 
 func findEdge() string {
