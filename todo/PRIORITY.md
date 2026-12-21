@@ -11,7 +11,7 @@ none
 ## P1
 
 - EG0001 · draft · connectors · L — No Grafana op: prod logs and metrics go through the browser
-- EG0110 · in-progress · connectors · S — grafana.query: read-only /api/ds/query through the Teleport tunnel, datasource allow-list (prod metrics) · part of EG0001
+- EG0110 · reviewed · connectors · S — grafana.query: read-only /api/ds/query through the Teleport tunnel, datasource allow-list (prod metrics) · part of EG0001
 
 ## P2
 
