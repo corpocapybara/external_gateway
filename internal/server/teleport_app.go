@@ -150,7 +150,7 @@ func teleportAppWriteLimit(ws *config.Workspace, op *policy.Operation) time.Dura
 func buildMsearch(spec *policy.MsearchSpec, params map[string]interface{}) ([]byte, error) {
 	index, _ := params["index"].(string)
 	if !spec.Matches(index) {
-		return nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("index must be one index name matching %s", spec.IndexPattern)}
+		return nil, &policy.ConstraintDenied{Detail: fmt.Sprintf("index must be an index name or wildcard inside %s", spec.IndexPattern)}
 	}
 	query, ok := params["query"].(map[string]interface{})
 	if !ok || query == nil {

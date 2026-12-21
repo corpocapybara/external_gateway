@@ -182,7 +182,12 @@ func TestGrafanaESBuildsMsearch(t *testing.T) {
 	if hits := g.hits(); code != 200 || len(hits) != 1 || hits[0] != want {
 		t.Fatalf("%d %s %q", code, out, hits)
 	}
-	for _, index := range []string{`logs-x`, `logs-acme.a,b`, `logs-acme.a\n`, `xlogs-acme.a`, `logs-acme.é`, `logs-acme.a b`, `logs-acme.a\r`, `logs-acme.a\t`, ``} {
+	// A wildcard inside the pattern is sent as given (owner 2026-12-21).
+	code, out = g.call(t, "grafana.es", `{"index":"logs-acme.app-*","query":{"size":1}}`)
+	if hits := g.hits(); code != 200 || len(hits) != 2 || !strings.Contains(hits[1], `{"index":"logs-acme.app-*"}`+"\n") {
+		t.Fatalf("wildcard index: %d %s %q", code, out, hits)
+	}
+	for _, index := range []string{`logs-*`, `*`, `logs-acme*`, `logs-x`, `logs-acme.a,b`, `logs-acme.a\n`, `xlogs-acme.a`, `logs-acme.é`, `logs-acme.a b`, `logs-acme.a\r`, `logs-acme.a\t`, ``} {
 		if code, out := g.call(t, "grafana.es", `{"index":"`+index+`","query":{}}`); code == 200 || !strings.Contains(out, "index must be") {
 			t.Errorf("index %q: %d %s", index, code, out)
 		}
@@ -195,7 +200,7 @@ func TestGrafanaESBuildsMsearch(t *testing.T) {
 	if code, _ := g.call(t, "grafana.exact", `{"index":"logs-acme.onex","query":{}}`); code == 200 {
 		t.Error("pattern without * matched a longer name")
 	}
-	if n := len(g.hits()); n != 1 {
+	if n := len(g.hits()); n != 2 { // the two accepted calls above
 		t.Errorf("refused calls reached upstream: %d requests", n)
 	}
 	if code, out := g.call(t, "grafana.exact", `{"index":"logs-acme.one","query":{}}`); code != 200 {
