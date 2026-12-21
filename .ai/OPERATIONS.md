@@ -93,8 +93,9 @@ body_template: |
 ## Elasticsearch multi-search (`msearch`, EG0109)
 
 `msearch: {index_pattern: 'logs-acme.*'}` builds a `_msearch` body from the required params `index` (string) and
-`query` (object): two lines, each marshalled JSON. `index` must be one name matching the pattern (`*` stands for index
-name characters; no comma or whitespace). Only on an `http-rest` `POST` op outside slack, without `body_template` or
+`query` (object): two lines, each marshalled JSON. `index` must be one name matching the pattern, or a wildcard that stays
+inside it (`logs-acme.app-*` and `logs-acme.*` pass, `logs-*` does not; `*` stands for index name characters; no comma
+or whitespace). Only on an `http-rest` `POST` op outside slack, without `body_template` or
 `multipart`, and with `headers: {Content-Type: application/x-ndjson}` (load refuses the op without it). Neither param goes into the query string. The pattern limits the target index only: `query` can reference other
 indices the datasource reads (`docs/TELEPORT.md` "App tunnels").
 
