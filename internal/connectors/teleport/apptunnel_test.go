@@ -167,7 +167,7 @@ func (r *tunnelRig) Run(_ context.Context, _ string, args []string) ([]byte, []b
 	return []byte("tsh-secret-out"), []byte("tsh-secret-err"), r.runErr
 }
 
-func (r *tunnelRig) Helper(context.Context, []string, []byte) (func() (int, error), error) {
+func (r *tunnelRig) Helper(context.Context, []string) (func() (int, error), error) {
 	return nil, errors.New("unused")
 }
 
