@@ -10,7 +10,7 @@ none
 
 ## P1
 
-none
+- EG0107 · draft · connectors · M — Teleport login ops: report tsh login state per cluster and start an SSO login
 
 ## P2
 
