@@ -12,3 +12,4 @@
 - 2026-12-12 EG0101 [contract] uonet.messages items gain pupil (the child, parsed from the mailbox name); uonet.message gains pupils and fetches api/Skrzynki before the detail
 - 2026-12-18 EG0105 [contract] gmail.search/hotmail.search (and example email.search) take an optional text param: server-side IMAP SEARCH TEXT ANDed with since/before, newest 200 matches
 - 2026-12-20 EG0106 egw logs every rejected Google OAuth consent callback (reason expired/superseded/bad_state/replay) and every dropped pending consent
+- 2026-12-21 EG0109 grafana.es: prod log search through Grafana (Elasticsearch _msearch) over a gateway-supervised Teleport app tunnel; http-rest sites can use teleport_app instead of base_url
