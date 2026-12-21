@@ -45,3 +45,27 @@ One environment per cluster. The gateway must run as LocalSystem: tsh runs as th
   (default 180 s each, 30..600). When the status read after the logins fails, `clusters` is `[]` and `status_error`
   says why; `logins` still reports what ran. A second login while one runs is refused.
 - Status runs the first env's `tsh_path` (by env name): one `tsh status` lists every profile of the user.
+
+## App tunnels (`teleport_app`, EG0109)
+
+An `http-rest` environment can reach a Teleport app (e.g. Grafana) through a `tsh proxy app` tunnel the gateway runs:
+
+```yaml
+sites:
+  grafana:
+    environments:
+      prod:
+        teleport_app: {site: teleport, env: prod, app: prod-grafana}
+```
+
+`site` and `env` name a teleport environment (`host`, `tsh_path`) of the same workspace. No `base_url`, `proxy_host`
+or token: Teleport identifies the owner to the app. Config load refuses the other shapes; an op of another connector on
+such a site fails the start and `/admin/reload`.
+
+- The first op checks the teleport login, runs `tsh apps login <app>`, then `tsh proxy app <app> --port <free port>`
+  as the desktop user, in a kill-on-close job. The request goes out once tsh alone listens on `127.0.0.1:<port>` and
+  `GET /api/health` answers 200 (15 s limit; a tsh that exits is retried on a new port, 3 tries).
+- The tunnel stops 2 minutes after the last request finished, takes no new requests after 30 minutes (and stops once
+  idle, at the latest 2 minutes later), and ends on service stop and config reload.
+- An invalid login, a failed `apps login` or a redirect to Teleport's web login answers "call teleport.login with env
+  <env>". A transport error answers "tunnel to <app> closed; retry the op". No reply carries the port or tsh output.

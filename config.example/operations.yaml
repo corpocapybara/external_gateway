@@ -1138,6 +1138,25 @@ operations:
         - hits.total
         - hits.hits[]._source
 
+  # Grafana (prod logs, read-only): one _msearch search of an index matching the pattern, over the
+  # site's teleport_app tunnel (docs/TELEPORT.md "App tunnels"; EG0109).
+  grafana.es:
+    connector: http-rest
+    site: grafana
+    method: POST
+    path: /api/datasources/proxy/uid/elasticsearch-api/_msearch
+    headers:
+      Content-Type: application/x-ndjson
+    params:
+      index:
+        type: string
+        required: true
+      query:
+        type: object
+        required: true
+    msearch:
+      index_pattern: logs-acme.*
+
   # Slack Operations
   slack.channels:
     connector: http-rest

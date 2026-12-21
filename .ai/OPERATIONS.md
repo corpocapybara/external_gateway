@@ -90,6 +90,13 @@ body_template: |
   {"name":"gateway-login-{{now}}"}
 ```
 
+## Elasticsearch multi-search (`msearch`, EG0109)
+
+`msearch: {index_pattern: 'logs-acme.*'}` builds a `_msearch` body from the required params `index` (string) and
+`query` (object): two lines, each marshalled JSON. `index` must be one name matching the pattern (`*` stands for index
+name characters; no comma or whitespace). Only on an `http-rest` `POST` op outside slack, without `body_template` or
+`multipart`; set `headers: {Content-Type: application/x-ndjson}`. Neither param goes into the query string.
+
 ## Jira attachment content (`jira_attachment_content`, EG0008)
 
 `jira_attachment_content: true` on an http-rest op serves one attachment's content. The op needs required params
