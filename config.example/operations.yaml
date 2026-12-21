@@ -1157,6 +1157,28 @@ operations:
     msearch:
       index_pattern: logs-acme.*
 
+  # Grafana (prod metrics, read-only): /api/ds/query over the same tunnel. Every query must name a
+  # listed datasource and be raw InfluxQL SELECT/SHOW (.ai/OPERATIONS.md "ds_query"; EG0110). The
+  # listed datasources must also use read-only credentials.
+  grafana.query:
+    connector: http-rest
+    site: grafana
+    method: POST
+    path: /api/ds/query
+    params:
+      queries:
+        type: array
+        required: true
+        max_items: 10
+      from:
+        type: string
+        required: true
+      to:
+        type: string
+        required: true
+    ds_query:
+      datasource_uids: [influxdb-metrics]
+
   # Slack Operations
   slack.channels:
     connector: http-rest
