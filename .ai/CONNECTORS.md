@@ -41,7 +41,7 @@ In `server.go`, the operation-execution path routes to the appropriate connector
 "jira-move"     → executeJiraMove             (Jira Cloud bulk move: jira.convert_subtask, EG0080)
 "uonet"         → executeUonetConnector       → uonet package (Vulcan UONET+ e-diary, read-only)
 "outlook-calendar" → executeOutlookCalendar   (Microsoft Graph calendars: list, idempotent create, delete by key, EG0094)
-"teleport"      → executeTeleport             (tsh status and SSO login as the desktop user, EG0107)
+"teleport"      → executeTeleport             (tsh status and the login window as the desktop user, EG0107)
 ```
 
 `"form-session"` also goes to `executeHttpConnector` (EG0042): it logs in with
@@ -190,12 +190,15 @@ cluster); package `internal/connectors/teleport`. `method` `STATUS` or `LOGIN`, 
 - **Config**: one environment per cluster, `host` + `port` (default 443) and `tsh_path` (absolute, must exist).
 - **Identity**: tsh runs with the active console session's user token (`WTSQueryUserToken`, so only a LocalSystem
   gateway can run it; another user gets `no interactive desktop session`) and that user's environment, so it uses the
-  user's own `~/.tsh`. The login URL tsh prints (`--browser=none`) is opened with `rundll32 url.dll,FileProtocolHandler`
-  started by `CreateProcessAsUser` on `winsta0\default`.
-- **Login**: one at a time per process (`ErrBusy`); waits for tsh or `timeout_seconds` (30..600, default 180), then
-  re-reads the status; `executeOp` extends the write deadline (`teleportWriteLimit`).
-- **Tests**: `internal/connectors/teleport` (stub `Runner`), `internal/server/teleport_test.go`. The Windows runner is
-  covered only by the live e2e.
+  user's own `~/.tsh`. Login starts `egw.exe teleport-login` (package `internal/teleportlogin`) the same way
+  (`CreateProcessAsUser` on `winsta0\default`, kill-on-close job): it shows a loopback page on a random path in an
+  Edge `--app` window (own kill-on-close job, as Edge relaunches itself) and runs `tsh login` under a ConPTY, typing
+  the password and OTP; neither reaches the service.
+- **Login**: one at a time per process (`ErrBusy`); waits for the helper (exit 0 ok, 2 `cancelled`, 3 or the deadline
+  `timed_out`, else failed) or `timeout_seconds` (30..600, default 180), then re-reads the status (`status_error` when
+  that fails); `executeOp` extends the write deadline (`teleportWriteLimit`).
+- **Tests**: `internal/connectors/teleport` (stub `Runner`), `internal/server/teleport_test.go`, `internal/teleportlogin` (page, Answerer).
+  The Windows runner, pty, job and Edge code are covered only by the live e2e.
 
 ## Adding a new connector
 
