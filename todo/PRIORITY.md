@@ -10,7 +10,7 @@ none
 
 ## P1
 
-- EG0107 · reviewed · connectors · M — Teleport login ops: report tsh login state per cluster and sign in through a login window (password + OTP)
+- EG0107 · in-testing · connectors · M — Teleport login ops: report tsh login state per cluster and sign in through a login window (password + OTP)
 
 ## P2
 
