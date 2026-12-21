@@ -133,8 +133,7 @@ func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logg
 		teleport:     &teleport.Service{Runner: teleport.DesktopRunner()},
 	}
 	if err := checkTeleportAppOps(cfg, reg); err != nil {
-		logger.Error().Err(err).Msg("config and ops do not fit")
-		panic(err)
+		logger.Fatal().Err(err).Msg("config and ops do not fit")
 	}
 	s.appTunnels.Store(s.newAppTunnels())
 	s.state.Store(&runtimeState{cfg: cfg, reg: reg})
@@ -888,8 +887,8 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 		if tunnel, err = s.acquireTeleportApp(ws, env.TeleportApp); err != nil {
 			return 0, nil, err
 		}
-		defer tunnel.release()
-		baseURL = tunnel.base
+		defer tunnel.Release()
+		baseURL = tunnel.Base
 	}
 	if env.ProxyHost != "" {
 		scheme := "http"
@@ -1165,8 +1164,8 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 
 	if err != nil {
 		s.logger.Error().Err(err).Str("url", urlStr).Msg("upstream request failed")
-		if tunnel != nil && !errors.Is(err, httprest.ErrTooLarge) {
-			return 0, nil, tunnel.closed()
+		if tunnel != nil {
+			return 0, nil, tunnel.requestFailed(err)
 		}
 		return 0, nil, fmt.Errorf("upstream request failed: %w", err)
 	}
