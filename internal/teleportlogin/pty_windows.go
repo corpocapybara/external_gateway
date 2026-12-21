@@ -203,7 +203,8 @@ const (
 	windowStart = 30 * time.Second // no window by then counts as closed
 )
 
-// watchWindow closes closed when the job's window is gone or stop is closed.
+// watchWindow closes closed once the job's window is gone (two polls in a
+// row after it showed; none within windowStart) or stop is closed.
 // The first time a window shows it is raised topmost: the helper starts in
 // the background, where Windows would leave it behind other windows.
 func watchWindow(job windows.Handle, closed, stop chan struct{}) {
@@ -211,26 +212,32 @@ func watchWindow(job windows.Handle, closed, stop chan struct{}) {
 	t := time.NewTicker(windowPoll)
 	defer t.Stop()
 	deadline := time.Now().Add(windowStart)
-	seen := false
+	seen, misses := false, 0
 	for {
 		select {
 		case <-stop:
 			return
 		case <-t.C:
 		}
-		pids, active := jobPIDs(job)
-		if active == 0 {
-			return
-		}
+		// The job is briefly empty right after the start (Edge hands over to
+		// a relaunched child), so only windows decide.
+		pids, _ := jobPIDs(job)
 		wins := visibleWindows(pids)
 		switch {
-		case len(wins) > 0 && !seen:
-			seen = true
-			for _, h := range wins {
-				procSetWindowPos.Call(uintptr(h), hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpShowWindow)
-				procSetForegroundWindow.Call(uintptr(h))
+		case len(wins) > 0:
+			misses = 0
+			if !seen {
+				seen = true
+				for _, h := range wins {
+					procSetWindowPos.Call(uintptr(h), hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpShowWindow)
+					procSetForegroundWindow.Call(uintptr(h))
+				}
 			}
-		case len(wins) == 0 && (seen || time.Now().After(deadline)):
+		case seen:
+			if misses++; misses >= 2 {
+				return
+			}
+		case time.Now().After(deadline):
 			return
 		}
 	}
