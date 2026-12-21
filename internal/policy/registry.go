@@ -397,6 +397,9 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 		if err := checkOutlookCalendar(id, op); err != nil {
 			return err
 		}
+		if op.Connector == "teleport" && op.Method != "STATUS" && op.Method != "LOGIN" {
+			return fmt.Errorf("operation %s: unknown teleport method %q", id, op.Method)
+		}
 		if err := checkJiraAttachmentContent(id, op); err != nil {
 			return err
 		}
