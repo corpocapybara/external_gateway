@@ -186,3 +186,70 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestAnswererRepaintedPasswordPrompt(t *testing.T) {
+	a := Answerer("pw", "42")
+	if a("Enter password for Teleport user otp-bob:") != "pw\r" {
+		t.Fatal("password")
+	}
+	if a("\nEnter password for Teleport user otp-bob:") != "" {
+		t.Error("OTP typed at a repainted password prompt")
+	}
+	if a("Enter password for Teleport user otp-bob:\nEnter your OTP token:") != "42\r" {
+		t.Error("otp")
+	}
+}
+
+func TestLoginBusyThenAttemptTimeout(t *testing.T) {
+	defer func(d time.Duration) { attemptTimeout = d }(attemptTimeout)
+	attemptTimeout = 300 * time.Millisecond
+	started := make(chan struct{})
+	block := func(ctx context.Context, exe string, args []string, answer func(string) string) (int, string, error) {
+		close(started)
+		<-ctx.Done()
+		return -1, "Enter your OTP token:", ctx.Err()
+	}
+	h := newHelper(opts, block)
+	body := `{"user":"u@x","password":"secret-pw","otp":"123456"}`
+	first := make(chan loginReply)
+	go func() { first <- reply(t, post(t, h, "login", body, true)) }()
+	<-started
+	if got := reply(t, post(t, h, "login", body, true)); got.OK || !strings.Contains(got.Message, "already running") {
+		t.Errorf("second attempt: %+v", got)
+	}
+	got := <-first
+	if got.OK || !strings.Contains(got.Message, "did not finish") {
+		t.Errorf("timeout: %+v", got)
+	}
+	if strings.Contains(got.Message, "secret-pw") || strings.Contains(got.Message, "123456") {
+		t.Errorf("reply leaks a secret: %q", got.Message)
+	}
+	select {
+	case c := <-h.done:
+		t.Errorf("helper finished (%d) after a failed attempt", c)
+	default:
+	}
+}
+
+func TestCancelNeedsHeader(t *testing.T) {
+	h := newHelper(opts, nil)
+	if w := post(t, h, "cancel", "", false); w.Code != http.StatusNotFound {
+		t.Errorf("status %d", w.Code)
+	}
+	select {
+	case c := <-h.done:
+		t.Errorf("cancelled without the header (%d)", c)
+	default:
+	}
+}
+
+func TestClosedAfterSuccessIsSuccess(t *testing.T) {
+	h := newHelper(opts, nil)
+	h.finish(ExitOK)
+	if c := h.doneOr(ExitCancelled); c != ExitOK {
+		t.Errorf("exit %d", c)
+	}
+	if c := newHelper(opts, nil).doneOr(ExitCancelled); c != ExitCancelled {
+		t.Errorf("exit %d", c)
+	}
+}
