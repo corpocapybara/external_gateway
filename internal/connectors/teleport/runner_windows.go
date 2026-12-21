@@ -5,6 +5,7 @@ package teleport
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -118,6 +119,11 @@ func (desktopRunner) Start(ctx context.Context, exe string, args []string, onLin
 	}
 	return func() error {
 		err := cmd.Wait()
+		// tsh exited 0 but a child of it kept the pipe past WaitDelay: the
+		// login itself succeeded.
+		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+			err = nil
+		}
 		outW.Close()
 		errW.Close()
 		wg.Wait()
