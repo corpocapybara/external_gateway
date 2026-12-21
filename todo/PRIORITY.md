@@ -10,8 +10,7 @@ none
 
 ## P1
 
-- EG0001 · refined · connectors · L — No Grafana op: prod logs and metrics go through the browser
-- EG0110 · tested · connectors · S — grafana.query: read-only /api/ds/query through the Teleport tunnel, datasource allow-list (prod metrics) · part of EG0001
+none
 
 ## P2
 

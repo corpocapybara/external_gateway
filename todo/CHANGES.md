@@ -13,3 +13,4 @@
 - 2026-12-18 EG0105 [contract] gmail.search/hotmail.search (and example email.search) take an optional text param: server-side IMAP SEARCH TEXT ANDed with since/before, newest 200 matches
 - 2026-12-20 EG0106 egw logs every rejected Google OAuth consent callback (reason expired/superseded/bad_state/replay) and every dropped pending consent
 - 2026-12-21 EG0109 grafana.es: prod log search through Grafana (Elasticsearch _msearch) over a gateway-supervised Teleport app tunnel; http-rest sites can use teleport_app instead of base_url
+- 2026-12-22 EG0110 New op grafana.query: read-only Grafana /api/ds/query (raw InfluxQL SELECT/SHOW) through the Teleport app tunnel, limited to the op's datasource uid allow-list (ds_query block)
