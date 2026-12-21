@@ -1,7 +1,7 @@
 ---
 date: 2026-12-21
 author: agent
-todos: [EG0108, EG0109, EG0110, EG0001]
+todos: [EG0109, EG0110, EG0001]
 branches: [agent/eg0108]
 sessions: []
 ---
@@ -10,7 +10,7 @@ Continues handovers/teleport-creds-grafana_2026-12-21.md. EG0001 was split (owne
 (tunnel + grafana.es, M) and EG0110 (grafana.query, S); EG0001 is their parent and closes with the last part.
 
 ## Done
-- EG0108 refined (2 rounds), designed (2 rounds, owner signed off the OTP-only window), in-progress on branch
+- (removed) EG0108 refined (2 rounds), designed (2 rounds, owner signed off the OTP-only window), in-progress on branch
   `agent/eg0108`, worktree `.claude/worktrees/eg0108`. Design: docs/design/EG0108-teleport-stored-credentials.md.
   Commits: fba7164 (helper: stdin password, OTP-only page, 3-attempt cap, redact; new stdin_windows.go/stdin_other.go
   for the console-stdin refusal), 3fb26e0 (connector: Runner.Helper(ctx,args,stdin), pipe + handle list),
