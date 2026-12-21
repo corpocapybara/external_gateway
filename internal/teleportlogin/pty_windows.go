@@ -16,7 +16,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const maxScreen = 64 << 10
+const (
+	maxScreen = 64 << 10
+	maxFresh  = 16 << 10
+)
 
 // ptyRun runs exe under a ConPTY, feeding answer's replies to its input.
 func ptyRun(ctx context.Context, exe string, args []string, answer func(string) string) (int, string, error) {
@@ -80,13 +83,20 @@ func ptyRun(ctx context.Context, exe string, args []string, answer func(string) 
 			if err := windows.ReadFile(outR, buf, &n, nil); err != nil || n == 0 {
 				return
 			}
-			text := StripANSI(string(buf[:n]))
+			raw := string(buf[:n])
 			mu.Lock()
 			if screen.Len() < maxScreen {
-				screen.WriteString(text)
+				screen.WriteString(StripANSI(raw))
 			}
-			fresh.WriteString(text)
-			reply := answer(fresh.String())
+			// Strip the accumulated text, not each chunk: an escape can span
+			// two reads. Keep only the recent part when tsh floods output.
+			fresh.WriteString(raw)
+			if fresh.Len() > maxFresh {
+				keep := fresh.String()[fresh.Len()-maxFresh/2:]
+				fresh.Reset()
+				fresh.WriteString(keep)
+			}
+			reply := answer(StripANSI(fresh.String()))
 			if reply != "" {
 				fresh.Reset()
 			}
@@ -135,6 +145,7 @@ func openWindow(url string) (<-chan struct{}, func(), error) {
 		err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url).Start()
 		return nil, func() {}, err
 	}
+	sweepProfiles()
 	dataDir, err := os.MkdirTemp("", "egw-teleport-login-")
 	if err != nil {
 		return nil, nil, err
@@ -153,8 +164,22 @@ func openWindow(url string) (<-chan struct{}, func(), error) {
 		<-closed
 		windows.TerminateJobObject(job, 1)
 		windows.CloseHandle(job)
-		os.RemoveAll(dataDir)
+		// Edge's files stay locked for a moment after the kill.
+		for i := 0; i < 10 && os.RemoveAll(dataDir) != nil; i++ {
+			time.Sleep(200 * time.Millisecond)
+		}
 	}), nil
+}
+
+// sweepProfiles removes Edge profiles a killed helper left behind (older than
+// any login can run).
+func sweepProfiles() {
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), "egw-teleport-login-*"))
+	for _, d := range old {
+		if st, err := os.Stat(d); err == nil && st.IsDir() && time.Since(st.ModTime()) > time.Hour {
+			os.RemoveAll(d)
+		}
+	}
 }
 
 // startInJob starts exe suspended, puts it in a new kill-on-close job and
@@ -201,9 +226,12 @@ func startInJob(exe string, args ...string) (windows.Handle, error) {
 const (
 	windowPoll  = 300 * time.Millisecond
 	windowStart = 30 * time.Second // no window by then counts as closed
+	// closedMisses polls in a row without a window mean closed (Edge swaps
+	// windows for a moment while it starts).
+	closedMisses = 5
 )
 
-// watchWindow closes closed once the job's window is gone (two polls in a
+// watchWindow closes closed once the job's window is gone (closedMisses polls in a
 // row after it showed; none within windowStart) or stop is closed.
 // The first time a window shows it is raised topmost: the helper starts in
 // the background, where Windows would leave it behind other windows.
@@ -221,7 +249,10 @@ func watchWindow(job windows.Handle, closed, stop chan struct{}) {
 		}
 		// The job is briefly empty right after the start (Edge hands over to
 		// a relaunched child), so only windows decide.
-		pids, _ := jobPIDs(job)
+		pids, n := jobPIDs(job)
+		if pids == nil && n > 0 {
+			continue // query failed: decide nothing this poll
+		}
 		wins := visibleWindows(pids)
 		switch {
 		case len(wins) > 0:
@@ -234,7 +265,7 @@ func watchWindow(job windows.Handle, closed, stop chan struct{}) {
 				}
 			}
 		case seen:
-			if misses++; misses >= 2 {
+			if misses++; misses >= closedMisses {
 				return
 			}
 		case time.Now().After(deadline):

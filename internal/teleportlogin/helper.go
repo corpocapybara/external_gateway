@@ -30,10 +30,10 @@ const (
 	ExitStart     = 4
 )
 
-const (
-	attemptTimeout = 60 * time.Second
-	maxMessage     = 300
-)
+const maxMessage = 300
+
+// attemptTimeout bounds one tsh login attempt (a var for tests).
+var attemptTimeout = 60 * time.Second
 
 // SafeValue matches the user and proxy values the helper accepts.
 var SafeValue = regexp.MustCompile(`^[A-Za-z0-9@._:+-]+$`)
@@ -100,11 +100,26 @@ func run(o Options, pty PTYRun, window Window) int {
 	defer timer.Stop()
 	select {
 	case code := <-h.done:
+		if code == ExitOK {
+			// Let the page show the success text before the window closes.
+			time.Sleep(h.successDelay)
+		}
 		return code
 	case <-closed:
-		return ExitCancelled
+		return h.doneOr(ExitCancelled)
 	case <-timer.C:
-		return ExitTimedOut
+		return h.doneOr(ExitTimedOut)
+	}
+}
+
+// doneOr returns the result the page already reported, else code: a window
+// closed right after a successful login is still a success.
+func (h *helper) doneOr(code int) int {
+	select {
+	case c := <-h.done:
+		return c
+	default:
+		return code
 	}
 }
 
@@ -184,7 +199,7 @@ func (h *helper) login(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil && code == 0:
 		json.NewEncoder(w).Encode(loginReply{OK: true, Message: "Signed in to " + h.o.Env + "."})
-		go func() { time.Sleep(h.successDelay); h.finish(ExitOK) }()
+		h.finish(ExitOK)
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		json.NewEncoder(w).Encode(loginReply{Message: "tsh did not finish within " + attemptTimeout.String() + ": " + tail(screen)})
 	case err != nil:
@@ -195,7 +210,8 @@ func (h *helper) login(w http.ResponseWriter, r *http.Request) {
 }
 
 // Answerer types the password at the first prompt naming a password and the
-// OTP code at the first naming an OTP, each once.
+// OTP code at the first line naming an OTP but no password (a repainted
+// password prompt for a user such as otp-bob is not the OTP prompt), each once.
 func Answerer(password, otp string) func(string) string {
 	sentPw, sentOTP := false, false
 	return func(text string) string {
@@ -204,12 +220,21 @@ func Answerer(password, otp string) func(string) string {
 			sentPw = true
 			return password + "\r"
 		}
-		if sentPw && !sentOTP && strings.Contains(low, "otp") {
+		if sentPw && !sentOTP && otpLine(low) {
 			sentOTP = true
 			return otp + "\r"
 		}
 		return ""
 	}
+}
+
+func otpLine(low string) bool {
+	for _, l := range strings.Split(low, "\n") {
+		if strings.Contains(l, "otp") && !strings.Contains(l, "password") {
+			return true
+		}
+	}
+	return false
 }
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-_]`)
