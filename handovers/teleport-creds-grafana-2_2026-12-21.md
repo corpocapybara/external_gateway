@@ -1,7 +1,7 @@
 ---
 date: 2026-12-21
 author: agent
-todos: [EG0109, EG0110, EG0001]
+todos: [EG0109]
 branches: [agent/eg0108]
 sessions: []
 ---
