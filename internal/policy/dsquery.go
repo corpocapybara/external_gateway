@@ -11,6 +11,9 @@ type DsQuerySpec struct {
 	uids           map[string]bool // built at load
 }
 
+// dsQueryMaxQueries is the most queries one request may carry.
+const dsQueryMaxQueries = 10
+
 // Allows reports whether uid is one of the listed datasources.
 func (d *DsQuerySpec) Allows(uid string) bool { return d.uids[uid] }
 
@@ -26,6 +29,9 @@ func checkDsQuery(id string, op *Operation) error {
 		if p := op.Params[name]; p.Type != typ || !p.Required {
 			return fmt.Errorf("operation %s: ds_query needs required params queries (array), from (string) and to (string)", id)
 		}
+	}
+	if n := op.Params["queries"].MaxItems; n < 1 || n > dsQueryMaxQueries {
+		return fmt.Errorf("operation %s: ds_query needs queries.max_items from 1 to %d", id, dsQueryMaxQueries)
 	}
 	uids := op.DsQuery.DatasourceUIDs
 	if len(uids) == 0 || slices.Contains(uids, "") {

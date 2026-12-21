@@ -37,6 +37,10 @@ func TestLoadDsQuery(t *testing.T) {
 		{"no queries", "      queries: {type: array, required: true, max_items: 10}\n", "", false},
 		{"no from", "      from: {type: string, required: true}\n", "", false},
 		{"no to", "      to: {type: string, required: true}\n", "", false},
+		{"no max_items", ", max_items: 10", "", false},
+		{"negative max_items", "max_items: 10", "max_items: -1", false},
+		{"max_items over the limit", "max_items: 10", "max_items: 11", false},
+		{"lower max_items", "max_items: 10", "max_items: 1", true},
 		{"queries type", "type: array", "type: object", false},
 		{"from type", "from: {type: string", "from: {type: int", false},
 		{"optional to", "to: {type: string, required: true}", "to: {type: string}", false},
@@ -67,7 +71,7 @@ func TestExampleGrafanaQueryOp(t *testing.T) {
 		t.Fatal(err)
 	}
 	op, ok := reg.Get("grafana.query")
-	if !ok || op.Path != "/api/ds/query" || op.Method != "POST" || op.Params["queries"].MaxItems != 10 ||
+	if !ok || op.Site != "grafana" || op.Path != "/api/ds/query" || op.Method != "POST" || op.Params["queries"].MaxItems != 10 ||
 		op.DsQuery == nil || !op.DsQuery.Allows("influxdb-metrics") || op.DsQuery.Allows("other") {
 		t.Fatalf("%+v", op)
 	}

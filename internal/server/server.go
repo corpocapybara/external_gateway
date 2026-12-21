@@ -534,6 +534,13 @@ func (s *Server) handleDryRun(w http.ResponseWriter, r *http.Request, tokenSHA, 
 		s.writeDeny(w, r, agentID, workspace, opID, "validation", err.Error())
 		return
 	}
+	// A refused datasource or query must not be answered "allow" (EG0110).
+	if op.DsQuery != nil {
+		if _, err := buildDsQuery(op.DsQuery, params); err != nil {
+			s.writeDeny(w, r, agentID, workspace, opID, "constraint", err.Error())
+			return
+		}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
