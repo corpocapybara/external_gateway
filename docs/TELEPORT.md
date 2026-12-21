@@ -68,4 +68,13 @@ such a site fails the start and `/admin/reload`.
 - The tunnel stops 2 minutes after the last request finished, takes no new requests after 30 minutes (and stops once
   idle, at the latest 2 minutes later), and ends on service stop and config reload.
 - An invalid login, a failed `apps login` or a redirect to Teleport's web login answers "call teleport.login with env
-  <env>". A transport error answers "tunnel to <app> closed; retry the op". No reply carries the port or tsh output.
+  <env>". A request that fails because tsh exited
+  or the connection was refused, reset or dropped stops the tunnel and answers "tunnel to <app> closed; retry the op";
+  a timeout or another error leaves the tunnel up and is reported as the upstream error. No reply carries the port or
+  tsh output; why a start failed is in the gateway log.
+- While a tunnel is up, tsh listens on `127.0.0.1:<port>` without authentication: any local process (agents
+  included) can find the port and use the app with the owner's role, past the gateway's allow-list and audit. It is up
+  only from an op until 2 minutes idle, 30 minutes at most (owner accepted 2026-12-21).
+- `grafana.es` (`msearch.index_pattern`) limits only the search's target index. The query body is passed as given and
+  can reference other indices the Grafana Elasticsearch datasource can read (terms lookup, lookup runtime fields,
+  `more_like_this`, `indexed_shape`; owner accepted 2026-12-21).
