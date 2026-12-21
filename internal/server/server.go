@@ -39,6 +39,7 @@ import (
 	"github.com/external_gateway/internal/connectors/httprest"
 	"github.com/external_gateway/internal/connectors/postgres"
 	"github.com/external_gateway/internal/connectors/sessioncache"
+	"github.com/external_gateway/internal/connectors/teleport"
 	"github.com/external_gateway/internal/connectors/uonet"
 	"github.com/external_gateway/internal/metrics"
 	"github.com/external_gateway/internal/policy"
@@ -106,6 +107,9 @@ type Server struct {
 	// metrics counts op requests since start for GET /admin/metrics (EG0066);
 	// a Server field, not runtimeState, so a reload keeps the counters.
 	metrics *metrics.Collector
+	// teleport ops (EG0107): tsh status and login as the desktop user; tests
+	// replace its Runner.
+	teleport *teleport.Service
 }
 
 func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logger zerolog.Logger) *Server {
@@ -124,6 +128,7 @@ func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logg
 		formSessions: formsession.NewSessions(),
 		uonetSessions: uonet.NewSessions(),
 		metrics:      metrics.New(),
+		teleport:     &teleport.Service{Runner: teleport.DesktopRunner()},
 	}
 	s.state.Store(&runtimeState{cfg: cfg, reg: reg})
 	s.configChecksum.Store(checksum)
@@ -655,6 +660,9 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 		// WriteTimeout; extend this response's deadline so the answer still
 		// reaches the agent (EG0080). A writer without deadlines ignores it.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(jiraMoveWaitLimit + 30*time.Second))
+	}
+	if limit := teleportWriteLimit(ws, op, params); limit > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit))
 	}
 	upstreamStatus, responseBody, err = s.dispatchConnector(ws, op, params, workspace)
 
