@@ -166,6 +166,12 @@ workspaces:
       #         token_url: https://login.microsoftonline.com/consumers/oauth2/v2.0/token
       #         client_id: <application-client-id>               # public client: no client_secret_ref
       #         refresh_secret_ref: secret://<ws>/outlook-calendar-refresh
+      # teleport:                  # teleport connector: the desktop user's tsh logins (docs/TELEPORT.md); one env per cluster
+      #   environments:
+      #     dev:
+      #       host: teleport.example.com     # proxy host; port defaults to 443
+      #       port: 443
+      #       tsh_path: C:/tools/tsh.exe     # absolute path of tsh.exe, required
     policy:
       jira_projects:
         - PROJ1

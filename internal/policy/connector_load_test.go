@@ -47,7 +47,7 @@ func TestLoadUnknownConnector(t *testing.T) {
 // names are pinned here, not read from KnownConnectors(), so a name dropped from
 // or added to the list fails this test until it is changed on purpose.
 func TestLoadKnownConnectors(t *testing.T) {
-	want := []string{"http-rest", "form-session", "postgres", "local-service", "mcp", "email", "jira-worklog", "jira-move", "uonet", "outlook-calendar"}
+	want := []string{"http-rest", "form-session", "postgres", "local-service", "mcp", "email", "jira-worklog", "jira-move", "uonet", "outlook-calendar", "teleport"}
 	if got := KnownConnectors(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("KnownConnectors() = %v, want %v (keep it in step with the server dispatch map)", got, want)
 	}
@@ -63,11 +63,24 @@ func TestLoadKnownConnectors(t *testing.T) {
 		if c == "outlook-calendar" { // checkOutlookCalendar needs a known action
 			op = "  a.b:\n    connector: " + c + "\n    site: s\n    method: GET\n    path: calendars\n"
 		}
+		if c == "teleport" { // STATUS or LOGIN only
+			op = "  a.b:\n    connector: " + c + "\n    site: s\n    method: STATUS\n"
+		}
 		p := writeOps(t, op)
 		if _, err := NewRegistry(p); err != nil {
 			t.Errorf("connector %s: NewRegistry error %v", c, err)
 		}
 	}
+}
+
+// EG0107: teleport ops load with STATUS or LOGIN only.
+func TestLoadTeleportMethods(t *testing.T) {
+	for _, m := range []string{"STATUS", "LOGIN"} {
+		if _, err := NewRegistry(writeOps(t, "  t.x:\n    connector: teleport\n    site: s\n    method: "+m+"\n")); err != nil {
+			t.Errorf("%s: %v", m, err)
+		}
+	}
+	wantLoadError(t, writeOps(t, "  t.x:\n    connector: teleport\n    site: s\n    method: GET\n"), `operation t.x: unknown teleport method "GET"`)
 }
 
 // With several bad ops the error always names the first id in sort order, not

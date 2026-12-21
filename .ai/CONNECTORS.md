@@ -41,6 +41,7 @@ In `server.go`, the operation-execution path routes to the appropriate connector
 "jira-move"     → executeJiraMove             (Jira Cloud bulk move: jira.convert_subtask, EG0080)
 "uonet"         → executeUonetConnector       → uonet package (Vulcan UONET+ e-diary, read-only)
 "outlook-calendar" → executeOutlookCalendar   (Microsoft Graph calendars: list, idempotent create, delete by key, EG0094)
+"teleport"      → executeTeleport             (tsh status and SSO login as the desktop user, EG0107)
 ```
 
 `"form-session"` also goes to `executeHttpConnector` (EG0042): it logs in with
@@ -179,6 +180,22 @@ Outlook.com calendars through Microsoft Graph, EG0094 (design `docs/design/EG009
 - **Idempotency**: key lookup by egw's extended property (rechecked byte for byte), then POST, under `Server.calendarLocks` (per workspace+calendar+key; `calendarLockHook` is the test seam). Delete removes only events with that property and key; 404 counts as deleted.
 - `executeOp` extends the write deadline for this connector (2 min), as for jira-move.
 - **Tests**: `internal/server/outlook_calendar_test.go` (Graph stub + `newCredHarness`).
+
+## Teleport connector (`teleport`)
+
+The desktop user's `tsh` logins, EG0107 (design `docs/design/EG0107-teleport-login.md`, user docs `docs/TELEPORT.md`).
+Executor `executeTeleport` (`internal/server/teleport.go`), dispatch `shape: true` (no `pickEnv`: no `env` means every
+cluster); package `internal/connectors/teleport`. `method` `STATUS` or `LOGIN`, any other fails ops loading.
+
+- **Config**: one environment per cluster, `host` + `port` (default 443) and `tsh_path` (absolute, must exist).
+- **Identity**: tsh runs with the active console session's user token (`WTSQueryUserToken`, so only a LocalSystem
+  gateway can run it; another user gets `no interactive desktop session`) and that user's environment, so it uses the
+  user's own `~/.tsh`. The login URL tsh prints (`--browser=none`) is opened with `rundll32 url.dll,FileProtocolHandler`
+  started by `CreateProcessAsUser` on `winsta0\default`.
+- **Login**: one at a time per process (`ErrBusy`); waits for tsh or `timeout_seconds` (30..600, default 180), then
+  re-reads the status; `executeOp` extends the write deadline (`teleportWriteLimit`).
+- **Tests**: `internal/connectors/teleport` (stub `Runner`), `internal/server/teleport_test.go`. The Windows runner is
+  covered only by the live e2e.
 
 ## Adding a new connector
 
