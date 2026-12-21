@@ -109,8 +109,9 @@ Only on an `http-rest` `POST` op outside slack with `path: /api/ds/query`, witho
 Every query is checked before anything is sent, also on `?dry_run=true`; one refusal (403 `rule: constraint`) refuses the whole request:
 
 - `datasource` is an object whose string `uid` is listed. A `datasourceId` key anywhere, or a `datasource` key below
-  the top level (any letter case), is refused. Expression queries (`__expr__`) are refused by the read-only guard,
-  listed or not.
+  the top level (any letter case), is refused. Expression queries (`__expr__`) are refused unless `__expr__` is
+  listed; a listed one must still pass the read-only guard, which an expression carrying `rawQuery: true` and a
+  `SELECT` text does. Do not list `__expr__`.
 - Read-only guard: `rawQuery` is the JSON `true` and `query` is a string whose `;`-separated statements each start
   with `SELECT` or `SHOW` and hold no word ending in `INTO` (quoted too, so some harmless queries are refused).
   Builder-mode and Flux queries are refused, as are a `query` text containing `|>` (the Flux pipe) and a query
