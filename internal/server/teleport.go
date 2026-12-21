@@ -24,14 +24,14 @@ func teleportTimeout(params map[string]interface{}) time.Duration {
 	if !ok {
 		return teleportDefaultTimeout
 	}
-	d := time.Duration(v) * time.Second
-	if d < teleportMinTimeout {
+	// Clamp the float before converting: a huge value would overflow Duration.
+	if !(v >= teleportMinTimeout.Seconds()) {
 		return teleportMinTimeout
 	}
-	if d > teleportMaxTimeout {
+	if v > teleportMaxTimeout.Seconds() {
 		return teleportMaxTimeout
 	}
-	return d
+	return time.Duration(v) * time.Second
 }
 
 // teleportWriteLimit is the response write deadline a teleport login needs, 0
@@ -44,7 +44,10 @@ func teleportWriteLimit(ws *config.Workspace, op *policy.Operation, params map[s
 	if n == 0 {
 		n = 1
 	}
-	return teleportTimeout(params)*time.Duration(n) + 30*time.Second
+	// Per cluster: its timeout plus the runner's 5 s WaitDelay (10 s kept);
+	// once: the status reads before and after (StatusTimeout each) and 30 s.
+	per := teleportTimeout(params) + 10*time.Second
+	return per*time.Duration(n) + 2*teleport.StatusTimeout + 30*time.Second
 }
 
 func teleportClusters(ws *config.Workspace, op *policy.Operation) ([]teleport.Cluster, error) {

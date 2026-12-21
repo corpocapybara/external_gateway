@@ -300,3 +300,61 @@ func TestLineCap(t *testing.T) {
 		t.Errorf("%d lines, first %d bytes, %v", len(got), len(got[0]), got[1:])
 	}
 }
+
+// The fake prints the URL and exits at once, so done and the URL are ready
+// together; the URL must still be opened every time (review finding).
+func TestLoginURLThenFastExit(t *testing.T) {
+	for i := 0; i < 300; i++ {
+		f := &fakeRunner{status: []string{statusOut(past, future)}, lines: []string{loginLine}}
+		r, _ := svc(f).Login(context.Background(), clusters, "dev", time.Minute)
+		if !r.Logins[0].BrowserOpened || len(f.opened) != 1 {
+			t.Fatalf("run %d: %+v opened %v", i, r.Logins[0], f.opened)
+		}
+	}
+}
+
+func TestLoginOpensOnlyAllowedURL(t *testing.T) {
+	f := &fakeRunner{status: []string{statusOut(past, future)}, lines: []string{
+		"see https://docs.example/upgrade", "error from https://evil.example/sso", "http://a.example/web/login", "open https://A.EXAMPLE/web/login"}}
+	r, _ := svc(f).Login(context.Background(), clusters, "dev", time.Minute)
+	if len(f.opened) != 1 || f.opened[0] != "https://A.EXAMPLE/web/login" || !r.Logins[0].BrowserOpened {
+		t.Errorf("opened %v, %+v", f.opened, r.Logins[0])
+	}
+}
+
+func TestAllowedURL(t *testing.T) {
+	c := Cluster{Host: "a.example"}
+	for u, want := range map[string]bool{
+		"http://127.0.0.1:5555/x": true, "https://localhost:1/x": true, "http://[::1]:2/x": true,
+		"https://a.example/web": true, "https://A.example:443/web": true,
+		"http://a.example/web": false, "https://b.example/web": false, "https://a.example.evil/x": false, "ftp://127.0.0.1/": false,
+	} {
+		if got := allowedURL(u, c); got != want {
+			t.Errorf("%s: %v, want %v", u, got, want)
+		}
+	}
+}
+
+func TestLoginKeepsLoginsWhenFinalStatusFails(t *testing.T) {
+	f := &fakeRunner{status: []string{statusOut(past, future), "garbage"}, lines: []string{loginLine}}
+	r, err := svc(f).Login(context.Background(), clusters, "dev", time.Minute)
+	if err != nil || len(r.Logins) != 1 || r.Logins[0].Result != "ok" || r.Clusters == nil || len(r.Clusters) != 0 || !strings.Contains(r.StatusError, "no JSON") {
+		t.Errorf("%+v %v", r, err)
+	}
+}
+
+func TestLoginTimeoutDetail(t *testing.T) {
+	f := &fakeRunner{status: []string{statusOut(past, future)}, block: make(chan struct{})}
+	r, _ := svc(f).Login(context.Background(), clusters, "dev", 50*time.Millisecond)
+	l := r.Logins[0]
+	if l.Result != "timed_out" || l.BrowserOpened || l.URL != "" || !strings.Contains(l.Detail, "no login within 50ms") {
+		t.Errorf("%+v", l)
+	}
+}
+
+func TestStatusHostCase(t *testing.T) {
+	st, _ := svc(&fakeRunner{status: []string{statusOut(future, future)}}).Status(context.Background(), []Cluster{{Env: "dev", Host: "A.Example"}})
+	if !st[0].LoggedIn || !st[0].Valid {
+		t.Errorf("%+v", st[0])
+	}
+}
