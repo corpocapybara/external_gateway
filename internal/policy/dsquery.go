@@ -7,7 +7,7 @@ import (
 
 // DsQuerySpec limits which Grafana datasources a /api/ds/query op may name.
 type DsQuerySpec struct {
-	DatasourceUIDs []string `yaml:"datasource_uids"`
+	DatasourceUIDs []string        `yaml:"datasource_uids"`
 	uids           map[string]bool // built at load
 }
 
