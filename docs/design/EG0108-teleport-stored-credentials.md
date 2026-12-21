@@ -1,5 +1,10 @@
 # EG0108 design: Teleport login with a stored user and password, the window asks only for the OTP
 
+**Withdrawn 2026-12-21 (owner: "no storing pwd").** Not built: the code review's adversarial lane showed that a
+program running as the desktop user could read the stored password from the login helper's memory, or submit wrong
+OTPs with it through the window's local URL (account lock). The todo was removed and its branch dropped unmerged;
+the login window keeps asking for user, password and OTP (EG0107 D11 stands). Kept for the record.
+
 ## Decisions in brief
 - D1 (owner 2026-12-21): each teleport environment takes `user` and `secret_ref` like the other sites; this reverses EG0107 D11's "the password never reaches the service" (§D1).
 - D2: `teleport.login` resolves the secret per cluster it is about to log in, right before that cluster's helper, with the workspace check; no user, no secret_ref, a missing, empty, over-1024-byte or CR/LF-containing secret: that cluster is `failed` with a detail naming the ref, no helper starts. `teleport.status` needs neither (§D2).
