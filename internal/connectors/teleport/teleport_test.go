@@ -51,6 +51,10 @@ func (f *fakeRunner) Run(ctx context.Context, exe string, args []string) ([]byte
 	return []byte(out), []byte(f.stderr), f.runErr
 }
 
+func (f *fakeRunner) Start(context.Context, string, []string) (Proc, error) {
+	return nil, errors.New("unused")
+}
+
 func (f *fakeRunner) Helper(ctx context.Context, args []string) (func() (int, error), error) {
 	f.mu.Lock()
 	f.helpers = append(f.helpers, args)

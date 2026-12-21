@@ -57,22 +57,30 @@ func teleportClusters(ws *config.Workspace, op *policy.Operation) ([]teleport.Cl
 	}
 	var out []teleport.Cluster
 	for name, env := range site.Environments {
-		if env.Host == "" {
-			return nil, fmt.Errorf("teleport env %s: host is required", name)
+		c, err := teleportCluster(name, env)
+		if err != nil {
+			return nil, err
 		}
-		if env.TshPath == "" || !filepath.IsAbs(env.TshPath) {
-			return nil, fmt.Errorf("teleport env %s: tsh_path must be an absolute path", name)
-		}
-		if st, err := os.Stat(env.TshPath); err != nil || st.IsDir() {
-			return nil, fmt.Errorf("teleport env %s: tsh not found at %s", name, env.TshPath)
-		}
-		out = append(out, teleport.Cluster{Env: name, Host: env.Host, Port: env.Port, Tsh: env.TshPath})
+		out = append(out, c)
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("site %s has no teleport environments", op.Site)
 	}
 	teleport.SortClusters(out)
 	return out, nil
+}
+
+func teleportCluster(name string, env config.Environment) (teleport.Cluster, error) {
+	if env.Host == "" {
+		return teleport.Cluster{}, fmt.Errorf("teleport env %s: host is required", name)
+	}
+	if env.TshPath == "" || !filepath.IsAbs(env.TshPath) {
+		return teleport.Cluster{}, fmt.Errorf("teleport env %s: tsh_path must be an absolute path", name)
+	}
+	if st, err := os.Stat(env.TshPath); err != nil || st.IsDir() {
+		return teleport.Cluster{}, fmt.Errorf("teleport env %s: tsh not found at %s", name, env.TshPath)
+	}
+	return teleport.Cluster{Env: name, Host: env.Host, Port: env.Port, Tsh: env.TshPath}, nil
 }
 
 func (s *Server) executeTeleport(ws *config.Workspace, op *policy.Operation, params map[string]interface{}, _ string) (int, []byte, error) {
