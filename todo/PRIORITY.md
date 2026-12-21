@@ -10,7 +10,7 @@ none
 
 ## P1
 
-none
+- EG0108 · draft · connectors · M — Teleport login: stored user and password (Credential Manager), the window asks only for the OTP
 
 ## P2
 
