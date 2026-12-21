@@ -95,7 +95,7 @@ body_template: |
 `msearch: {index_pattern: 'logs-acme.*'}` builds a `_msearch` body from the required params `index` (string) and
 `query` (object): two lines, each marshalled JSON. `index` must be one name matching the pattern (`*` stands for index
 name characters; no comma or whitespace). Only on an `http-rest` `POST` op outside slack, without `body_template` or
-`multipart`; set `headers: {Content-Type: application/x-ndjson}`. Neither param goes into the query string. The pattern limits the target index only: `query` can reference other
+`multipart`, and with `headers: {Content-Type: application/x-ndjson}` (load refuses the op without it). Neither param goes into the query string. The pattern limits the target index only: `query` can reference other
 indices the datasource reads (`docs/TELEPORT.md` "App tunnels").
 
 ## Jira attachment content (`jira_attachment_content`, EG0008)
