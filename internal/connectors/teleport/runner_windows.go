@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -84,6 +85,110 @@ func (desktopRunner) Run(ctx context.Context, exe string, args []string) ([]byte
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err = cmd.Run()
 	return stdout.Bytes(), stderr.Bytes(), err
+}
+
+type winProc struct {
+	job  windows.Handle
+	pid  int
+	done chan struct{}
+	once sync.Once
+}
+
+func (p *winProc) Done() <-chan struct{} { return p.done }
+func (p *winProc) Pid() int              { return p.pid }
+
+func (p *winProc) Kill() {
+	p.once.Do(func() {
+		windows.TerminateJobObject(p.job, 1)
+		windows.CloseHandle(p.job)
+	})
+}
+
+// Start starts exe hidden as the console user in its own kill-on-close job,
+// inheriting no handle.
+func (desktopRunner) Start(ctx context.Context, exe string, args []string) (Proc, error) {
+	tok, err := consoleToken()
+	if err != nil {
+		return nil, err
+	}
+	defer tok.Close()
+	env, err := tok.Environ(false)
+	if err != nil {
+		return nil, fmt.Errorf("user environment: %w", err)
+	}
+	var block *uint16
+	if err := windows.CreateEnvironmentBlock(&block, tok, false); err != nil {
+		return nil, fmt.Errorf("user environment: %w", err)
+	}
+	defer windows.DestroyEnvironmentBlock(block)
+	appPtr, err := windows.UTF16PtrFromString(exe)
+	if err != nil {
+		return nil, err
+	}
+	cmdLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{exe}, args...)))
+	if err != nil {
+		return nil, err
+	}
+	var dir *uint16
+	if p := userProfile(env); p != "" {
+		if dir, err = windows.UTF16PtrFromString(p); err != nil {
+			return nil, err
+		}
+	}
+	desktop, err := windows.UTF16PtrFromString(`winsta0\default`)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	job, err := killOnCloseJob()
+	if err != nil {
+		return nil, err
+	}
+	si := windows.StartupInfo{Desktop: desktop}
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi windows.ProcessInformation
+	flags := uint32(windows.CREATE_UNICODE_ENVIRONMENT | windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED)
+	if err := windows.CreateProcessAsUser(tok, appPtr, cmdLine, nil, nil, false, flags, block, dir, &si, &pi); err != nil {
+		windows.CloseHandle(job)
+		return nil, fmt.Errorf("start: %w", err)
+	}
+	defer windows.CloseHandle(pi.Thread)
+	err = windows.AssignProcessToJobObject(job, pi.Process)
+	if err == nil {
+		_, err = windows.ResumeThread(pi.Thread)
+	}
+	if err != nil {
+		windows.TerminateProcess(pi.Process, 1)
+		windows.CloseHandle(pi.Process)
+		windows.CloseHandle(job)
+		return nil, fmt.Errorf("start: %w", err)
+	}
+	p := &winProc{job: job, pid: int(pi.ProcessId), done: make(chan struct{})}
+	go func() {
+		windows.WaitForSingleObject(pi.Process, windows.INFINITE)
+		windows.CloseHandle(pi.Process)
+		close(p.done)
+	}()
+	return p, nil
+}
+
+// killOnCloseJob is a job object whose processes end when its handle closes.
+func killOnCloseJob() (windows.Handle, error) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, fmt.Errorf("job object: %w", err)
+	}
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		windows.CloseHandle(job)
+		return 0, fmt.Errorf("job object: %w", err)
+	}
+	return job, nil
 }
 
 // Helper starts this executable with args as the console user on its
