@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -129,6 +130,37 @@ type Environment struct {
 	InsecureSkipVerify bool              `yaml:"insecure_skip_verify"`
 	SSLMode      string                  `yaml:"sslmode"` // postgres: disable|allow|prefer|require|verify-ca|verify-full (default prefer)
 	TshPath      string                  `yaml:"tsh_path"` // teleport: absolute path of tsh.exe
+	// TeleportApp makes the gateway reach this http-rest env through a tsh app
+	// tunnel it runs; it replaces base_url (EG0109).
+	TeleportApp *TeleportApp `yaml:"teleport_app"`
+}
+
+// TeleportApp names a teleport site of the same workspace, one of its
+// environments (the cluster) and the app behind it.
+type TeleportApp struct {
+	Site string `yaml:"site"`
+	Env  string `yaml:"env"`
+	App  string `yaml:"app"`
+}
+
+var teleportAppName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func checkTeleportApp(ws Workspace, env Environment) error {
+	app := env.TeleportApp
+	if env.BaseURL != "" || env.ProxyHost != "" {
+		return fmt.Errorf("teleport_app cannot be combined with base_url or proxy_host")
+	}
+	target, ok := ws.Sites[app.Site].Environments[app.Env]
+	if !ok {
+		return fmt.Errorf("teleport_app: %q env %q is not an environment of this workspace", app.Site, app.Env)
+	}
+	if target.Host == "" || target.TshPath == "" {
+		return fmt.Errorf("teleport_app: %s env %s is not a teleport environment (host and tsh_path)", app.Site, app.Env)
+	}
+	if !teleportAppName.MatchString(app.App) {
+		return fmt.Errorf("teleport_app: app %q must match %s", app.App, teleportAppName)
+	}
+	return nil
 }
 
 type Database struct {
@@ -332,6 +364,11 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("workspace %s site %s: default_env %q is not one of its environments", wsName, siteName, site.DefaultEnv)
 			}
 			for envName, env := range site.Environments {
+				if env.TeleportApp != nil {
+					if err := checkTeleportApp(ws, env); err != nil {
+						return fmt.Errorf("workspace %s site %s env %s: %w", wsName, siteName, envName, err)
+					}
+				}
 				if env.OAuth != nil && env.OAuth.RefreshCooldown != nil && *env.OAuth.RefreshCooldown < 0 {
 					return fmt.Errorf("workspace %s site %s env %s: oauth.refresh_cooldown %s is negative", wsName, siteName, envName, *env.OAuth.RefreshCooldown)
 				}

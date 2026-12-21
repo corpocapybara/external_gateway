@@ -32,6 +32,9 @@ type Operation struct {
 	BodyTemplate string     `yaml:"body_template"`
 	Headers     map[string]string        `yaml:"headers"`
 	Multipart   *MultipartSpec           `yaml:"multipart"`
+	// Msearch builds an Elasticsearch _msearch body from the params index and
+	// query (EG0109).
+	Msearch *MsearchSpec `yaml:"msearch"`
 	SlackFileContent bool                `yaml:"slack_file_content"`
 	// SlackFileMaxBytesRaw is the YAML value of slack_file_max_bytes, decoded raw
 	// like jira_attachment_max_bytes; checkSlackFileContent validates it at load and
@@ -412,6 +415,9 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 			if mp.Field == "" || !hasName || !hasContent || op.BodyTemplate != "" {
 				return fmt.Errorf("operation %s: multipart needs field plus declared filename_param and content_param, and no body_template", id)
 			}
+		}
+		if err := checkMsearch(id, op); err != nil {
+			return err
 		}
 		op.ID = id
 		r.Operations[id] = op
