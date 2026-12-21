@@ -15,17 +15,22 @@ type MsearchSpec struct {
 
 var msearchPattern = regexp.MustCompile(`^[A-Za-z0-9._*-]+$`)
 
-// Matches reports whether index is one name inside the pattern.
+// Matches reports whether index is one name, or a wildcard of names, inside
+// the pattern (owner 2026-12-21: `logs-acme.*` and `logs-acme.app-*` pass under
+// `logs-acme.*`; `logs-*` does not).
 func (m *MsearchSpec) Matches(index string) bool {
 	return index != "" && m.re != nil && m.re.MatchString(index)
 }
 
+// compile: the pattern's literal parts are quoted and hold no `*`, so a `*`
+// in the index can only sit where the pattern has one, and every name it
+// expands to keeps those literal parts.
 func (m *MsearchSpec) compile() {
 	parts := strings.Split(m.IndexPattern, "*")
 	for i := range parts {
 		parts[i] = regexp.QuoteMeta(parts[i])
 	}
-	m.re = regexp.MustCompile("^" + strings.Join(parts, `[A-Za-z0-9._-]*`) + "$")
+	m.re = regexp.MustCompile("^" + strings.Join(parts, `[A-Za-z0-9._*-]*`) + "$")
 }
 
 func checkMsearch(id string, op *Operation) error {

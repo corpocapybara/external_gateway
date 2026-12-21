@@ -51,6 +51,35 @@ func TestLoadMsearch(t *testing.T) {
 	}
 }
 
+// A wildcard index passes only when it cannot reach outside the pattern.
+func TestMsearchMatchesWildcard(t *testing.T) {
+	for _, c := range []struct {
+		pattern, index string
+		want           bool
+	}{
+		{"logs-acme.*", "logs-acme.app", true},
+		{"logs-acme.*", "logs-acme.*", true},
+		{"logs-acme.*", "logs-acme.app-*", true},
+		{"logs-acme.*", "logs-acme.*-2026.*", true},
+		{"logs-acme.*", "logs-*", false},
+		{"logs-acme.*", "logs-acme*", false},
+		{"logs-acme.*", "*", false},
+		{"logs-acme.*", "*logs-acme.app", false},
+		{"logs-acme.*", "logs-acme.a?", false},
+		{"logs-acme.*", "logs-acme.a,logs-b", false},
+		{"logs-*-acme", "logs-*", false},
+		{"logs-*-acme", "logs-a*-acme", true},
+		{"logs-acme.one", "logs-acme.*", false},
+		{"logs-acme.one", "logs-acme.one", true},
+	} {
+		m := &MsearchSpec{IndexPattern: c.pattern}
+		m.compile()
+		if got := m.Matches(c.index); got != c.want {
+			t.Errorf("pattern %q index %q: got %v", c.pattern, c.index, got)
+		}
+	}
+}
+
 func TestExampleGrafanaESOp(t *testing.T) {
 	reg, err := NewRegistry(filepath.Join("..", "..", "config.example", "operations.yaml"))
 	if err != nil {
