@@ -20,6 +20,7 @@ none
 ## P3
 
 - EG0111 · draft · server · S — Integers above 2^53 in op params lose precision (float64 decode): search_after cursors in msearch and ds_query bodies
+- EG0112 · draft · connectors · S — Flaky test: uonet TestRefusalHintLinear fails its timing limit under -race in a full run
 
 ## Externally blocked
 
