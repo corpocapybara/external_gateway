@@ -14,6 +14,7 @@ func TestLoadMsearch(t *testing.T) {
     site: grafana
     method: POST
     path: /_msearch
+    headers: {Content-Type: application/x-ndjson}
     params:
       index: {type: string, required: true}
       query: {type: object, required: true}
@@ -32,13 +33,33 @@ func TestLoadMsearch(t *testing.T) {
 		{"other connector", "connector: http-rest", "connector: mcp", false},
 		{"bad pattern", "logs-acme.*", "logs acme", false},
 		{"star alone", "logs-acme.*", "*", false},
+		{"multipart", "    path: /_msearch\n", "    path: /_msearch\n    multipart: {field: f, filename_param: index, content_param: query}\n", false},
+		{"index type", "index: {type: string", "index: {type: int", false},
+		{"query type", "query: {type: object", "query: {type: string", false},
+		{"no content type", "    headers: {Content-Type: application/x-ndjson}\n", "", false},
+		{"other content type", "application/x-ndjson", "application/json", false},
+		{"other key spelling", "{Content-Type:", "{content-type:", false},
 	} {
 		path := filepath.Join(t.TempDir(), "ops.yaml")
 		if err := os.WriteFile(path, []byte(strings.Replace(good, c.old, c.new, 1)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := NewRegistry(path); (err == nil) != c.ok {
+		_, err := NewRegistry(path)
+		if (err == nil) != c.ok || (err != nil && !strings.Contains(err.Error(), "msearch")) {
 			t.Errorf("%s: %v", c.name, err)
 		}
+	}
+}
+
+func TestExampleGrafanaESOp(t *testing.T) {
+	reg, err := NewRegistry(filepath.Join("..", "..", "config.example", "operations.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, ok := reg.Get("grafana.es")
+	if !ok || op.Path != "/api/datasources/proxy/uid/elasticsearch-api/_msearch" || op.Method != "POST" ||
+		op.Headers["Content-Type"] != "application/x-ndjson" || op.Msearch == nil ||
+		!op.Msearch.Matches("logs-acme.app") || op.Msearch.Matches("other") {
+		t.Fatalf("%+v", op)
 	}
 }

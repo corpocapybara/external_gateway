@@ -10,18 +10,22 @@ import (
 // stands for any run of index name characters.
 type MsearchSpec struct {
 	IndexPattern string `yaml:"index_pattern"`
+	re           *regexp.Regexp // compiled at load
 }
 
 var msearchPattern = regexp.MustCompile(`^[A-Za-z0-9._*-]+$`)
 
 // Matches reports whether index is one name inside the pattern.
 func (m *MsearchSpec) Matches(index string) bool {
+	return index != "" && m.re != nil && m.re.MatchString(index)
+}
+
+func (m *MsearchSpec) compile() {
 	parts := strings.Split(m.IndexPattern, "*")
 	for i := range parts {
 		parts[i] = regexp.QuoteMeta(parts[i])
 	}
-	re := "^" + strings.Join(parts, `[A-Za-z0-9._-]*`) + "$"
-	return index != "" && regexp.MustCompile(re).MatchString(index)
+	m.re = regexp.MustCompile("^" + strings.Join(parts, `[A-Za-z0-9._-]*`) + "$")
 }
 
 func checkMsearch(id string, op *Operation) error {
@@ -38,5 +42,21 @@ func checkMsearch(id string, op *Operation) error {
 	if p := op.Msearch.IndexPattern; !msearchPattern.MatchString(p) || strings.Trim(p, "*") == "" {
 		return fmt.Errorf("operation %s: msearch.index_pattern %q must use only A-Z a-z 0-9 . _ * - and not be * alone", id, p)
 	}
+	// Exactly this key and value: another spelling would be a second header.
+	ndjson := false
+	for k, v := range op.Headers {
+		if !strings.EqualFold(k, "Content-Type") {
+			continue
+		}
+		if k != "Content-Type" || v != "application/x-ndjson" {
+			ndjson = false
+			break
+		}
+		ndjson = true
+	}
+	if !ndjson {
+		return fmt.Errorf("operation %s: msearch needs headers {Content-Type: application/x-ndjson}", id)
+	}
+	op.Msearch.compile()
 	return nil
 }

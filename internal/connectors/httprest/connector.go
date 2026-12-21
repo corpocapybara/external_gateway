@@ -106,7 +106,7 @@ func (c *Connector) Execute(ctx context.Context, req *connectors.Request) (*conn
 		return nil, fmt.Errorf("reading response: %w", err)
 	}
 	if int64(len(respBody)) > limit {
-		return nil, fmt.Errorf("%w %d bytes", ErrTooLarge, limit)
+		return nil, fmt.Errorf("response exceeds %d bytes", limit)
 	}
 
 	if req.Credentials != nil {
@@ -129,8 +129,13 @@ func (c *Connector) Execute(ctx context.Context, req *connectors.Request) (*conn
 	}, nil
 }
 
-// ErrTooLarge marks a response over the request's size limit.
-var ErrTooLarge = errors.New("response exceeds")
+// SetTimeout replaces the clients' request timeout (30 s by default); tests
+// shorten it. Requests already running keep theirs.
+func (c *Connector) SetTimeout(d time.Duration) {
+	client, insecure := *c.client, *c.insecure
+	client.Timeout, insecure.Timeout = d, d
+	c.client, c.insecure = &client, &insecure
+}
 
 // DefaultMaxBodyBytes caps a response body when the request sets no MaxBodyBytes.
 const DefaultMaxBodyBytes int64 = 20 << 20
