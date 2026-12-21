@@ -44,6 +44,15 @@ type teleportStub struct {
 	runErr   error
 	runs     int
 	deadline time.Time
+	procs    []*stubProc
+}
+
+func (f *teleportStub) Start(context.Context, string, []string) (teleport.Proc, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := &stubProc{done: make(chan struct{})}
+	f.procs = append(f.procs, p)
+	return p, nil
 }
 
 func (f *teleportStub) Run(context.Context, string, []string) ([]byte, []byte, error) {
