@@ -19,7 +19,7 @@ none
 
 ## P3
 
-none
+- EG0111 · draft · server · S — Integers above 2^53 in op params lose precision (float64 decode): search_after cursors in msearch and ds_query bodies
 
 ## Externally blocked
 
