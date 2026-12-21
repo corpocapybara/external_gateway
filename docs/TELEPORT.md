@@ -59,8 +59,8 @@ sites:
 ```
 
 `site` and `env` name a teleport environment (`host`, `tsh_path`) of the same workspace. No `base_url`, `proxy_host`
-or token: Teleport identifies the owner to the app. Config load refuses the other shapes; an op of another connector on
-such a site fails the start and `/admin/reload`.
+or token: Teleport identifies the owner to the app. Config load refuses the other shapes; an op of another connector, or a
+`jira_attachment_content` or `slack_file_content` op, on such a site fails the start and `/admin/reload`.
 
 - The first op checks the teleport login, runs `tsh apps login <app>`, then `tsh proxy app <app> --port <free port>`
   as the desktop user, in a kill-on-close job. The request goes out once tsh alone listens on `127.0.0.1:<port>` and
