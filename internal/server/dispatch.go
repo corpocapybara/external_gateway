@@ -45,6 +45,7 @@ var connectorDispatches = map[string]connectorDispatch{
 	"jira-move":        {pickEnv: true, shape: true, run: (*Server).executeJiraMove},
 	"uonet":            {pickEnv: true, shape: true, run: (*Server).executeUonetConnector},
 	"outlook-calendar": {pickEnv: true, shape: true, run: (*Server).executeOutlookCalendar},
+	"teleport":         {shape: true, run: (*Server).executeTeleport},
 }
 
 // dispatchConnector runs op through its connector. A name with no entry is an

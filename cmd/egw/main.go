@@ -18,6 +18,7 @@ import (
 	"github.com/external_gateway/internal/policy"
 	"github.com/external_gateway/internal/secrets"
 	"github.com/external_gateway/internal/server"
+	"github.com/external_gateway/internal/teleportlogin"
 	"github.com/kardianos/service"
 	"github.com/rs/zerolog"
 )
@@ -58,6 +59,11 @@ func (p *program) Stop(s service.Service) error {
 }
 
 func main() {
+	// `egw teleport-login ...`: the login modal helper the teleport connector
+	// starts as the desktop user (EG0107 D11); never the service itself.
+	if len(os.Args) > 1 && os.Args[1] == "teleport-login" {
+		os.Exit(teleportlogin.Main(os.Args[2:]))
+	}
 	flag.Parse()
 
 	// Under the SCM stderr goes nowhere: also write the log to a file, opened

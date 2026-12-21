@@ -22,5 +22,6 @@ Lazy-load by reading the file relevant to your task.
 | `../docs/OUTLOOK_CALENDAR.md` | Outlook.com calendar (Graph) — device-code sign-in, config, three ops, idempotent create by key, delete scope |
 | `../docs/CLOCKIFY.md` | Clockify time tracking — all operations with examples |
 | `../docs/UONET.md` | UONET+ e-diary (edu.gdansk.pl) — site config, password secret, nine read ops, read-flag side effect, e2e |
+| `../docs/TELEPORT.md` | Teleport tsh logins — status per cluster, login window (password + OTP) as the desktop user, config, reply shape |
 | `../docs/WORKLOG.md` | Jira worklogs (Tempo) — period reports vs Polish working-hours norm, writes, activity map |
 | `LOCAL.md` | **(gitignored)** Workspace-specific deployment details, real URLs, tokens |

@@ -131,7 +131,7 @@ Agent ──Bearer token──> AuthN ──> Policy (grants) ──> Operation 
               Constraint checks                 (http-rest | form-session | postgres |
                     │                            local-service | mcp | email |
                     │                            jira-worklog | jira-move | uonet |
-                    │                            outlook-calendar)
+                    │                            outlook-calendar | teleport)
                     │                                     │
                     ▼                                     ▼
               Secret Resolution ──> Cross-tenant check ──> Upstream Execution

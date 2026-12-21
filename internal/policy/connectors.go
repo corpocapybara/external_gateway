@@ -16,6 +16,7 @@ var knownConnectors = []string{
 	"jira-move",
 	"uonet",
 	"outlook-calendar",
+	"teleport",
 }
 
 // KnownConnectors returns a copy of the accepted connector names.
