@@ -29,7 +29,7 @@ Restated from the todo (frozen at `designed`); the todo's acceptance list is aut
 
 Review round 1: `|>` anywhere in the text (also inside an InfluxQL regex or string literal: a false refusal) and a `rawSql` key are refused; owner 2026-12-21 confirmed the InfluxDB datasource user is read-only.
 
-**D5 Load.** `ds_query` with another connector, method or path, an empty uid list, missing params, or a `body_template`/`msearch`/`multipart` is refused at ops load. `queries`, `from`, `to` are skipped when building the query string (as EG0109 D6 does for `msearch`).
+**D5 Load.** `ds_query` with another connector, method or path, an empty uid list, missing params, or a `body_template`/`msearch`/`multipart` is refused at ops load. `queries`, `from`, `to` are skipped when building the query string (as EG0109 D6 does for `msearch`). As built, the load check is stricter: `queries` must be a required array with `max_items` from 1 to 10, `from` and `to` required strings, and a slack site or a file content handler is refused too. Review round 1 added the same guards to `?dry_run=true` (`handleDryRun`), so a refused query is never answered "allow".
 
 **D6 Encoding.** Params are decoded into `interface{}`, so numbers are float64; integers up to 2^53 round-trip exactly, enough for every Grafana query field used here. HTML escaping in `json.Marshal` is valid JSON; no change.
 
