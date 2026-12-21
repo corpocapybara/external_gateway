@@ -534,6 +534,13 @@ func (s *Server) handleDryRun(w http.ResponseWriter, r *http.Request, tokenSHA, 
 		s.writeDeny(w, r, agentID, workspace, opID, "validation", err.Error())
 		return
 	}
+	// A refused datasource or query must not be answered "allow" (EG0110).
+	if op.DsQuery != nil {
+		if _, err := buildDsQuery(op.DsQuery, params); err != nil {
+			s.writeDeny(w, r, agentID, workspace, opID, "constraint", err.Error())
+			return
+		}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -873,10 +880,16 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 		return 0, nil, err
 	}
 
-	// Built first: a refused index starts no tunnel and sends nothing (EG0109).
-	var msearchBody []byte
+	// Built first: a refused index starts no tunnel and sends nothing (EG0109),
+	// as does a refused datasource or query (EG0110).
+	var builtBody []byte
 	if op.Msearch != nil {
-		if msearchBody, err = buildMsearch(op.Msearch, params); err != nil {
+		if builtBody, err = buildMsearch(op.Msearch, params); err != nil {
+			return 0, nil, err
+		}
+	}
+	if op.DsQuery != nil {
+		if builtBody, err = buildDsQuery(op.DsQuery, params); err != nil {
 			return 0, nil, err
 		}
 	}
@@ -951,6 +964,9 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 		if op.Msearch != nil && (key == "index" || key == "query") {
 			continue
 		}
+		if op.DsQuery != nil && (key == "queries" || key == "from" || key == "to") {
+			continue
+		}
 		// Strings go in raw: formatParamValue JSON-escapes them for body templates,
 		// which would turn a JQL `status = "Open"` into `status = \"Open\"` here.
 		if str, ok := val.(string); ok {
@@ -969,7 +985,7 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 		}
 	}
 
-	body := msearchBody
+	body := builtBody
 	if op.BodyTemplate != "" {
 		body, err = s.buildBody(op.BodyTemplate, params)
 		if err != nil {

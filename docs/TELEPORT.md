@@ -78,3 +78,7 @@ or token: Teleport identifies the owner to the app. Config load refuses the othe
 - `grafana.es` (`msearch.index_pattern`) limits only the search's target index. The query body is passed as given and
   can reference other indices the Grafana Elasticsearch datasource can read (terms lookup, lookup runtime fields,
   `more_like_this`, `indexed_shape`; owner accepted 2026-12-21).
+- `grafana.query` (`ds_query`, prod only) posts `/api/ds/query` to the listed datasources only, raw InfluxQL
+  `SELECT`/`SHOW` without `INTO`; a `|>` in the text or a `rawSql` key is refused. The guard
+  reads the query text only: list InfluxQL datasources with read-only
+  credentials (on a Flux datasource the guard cannot be relied on to stop writes). Rules: `.ai/OPERATIONS.md` "ds_query".

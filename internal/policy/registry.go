@@ -35,6 +35,9 @@ type Operation struct {
 	// Msearch builds an Elasticsearch _msearch body from the params index and
 	// query (EG0109).
 	Msearch *MsearchSpec `yaml:"msearch"`
+	// DsQuery builds a Grafana /api/ds/query body from the params queries, from
+	// and to, limited to the listed datasources (EG0110).
+	DsQuery *DsQuerySpec `yaml:"ds_query"`
 	SlackFileContent bool                `yaml:"slack_file_content"`
 	// SlackFileMaxBytesRaw is the YAML value of slack_file_max_bytes, decoded raw
 	// like jira_attachment_max_bytes; checkSlackFileContent validates it at load and
@@ -417,6 +420,9 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 			}
 		}
 		if err := checkMsearch(id, op); err != nil {
+			return err
+		}
+		if err := checkDsQuery(id, op); err != nil {
 			return err
 		}
 		op.ID = id
