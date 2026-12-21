@@ -110,6 +110,8 @@ type Server struct {
 	// teleport ops (EG0107): tsh status and login as the desktop user; tests
 	// replace its Runner.
 	teleport *teleport.Service
+	// appTunnels runs the tsh app tunnels (EG0109); a reload swaps it.
+	appTunnels atomic.Pointer[teleport.AppTunnels]
 }
 
 func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logger zerolog.Logger) *Server {
@@ -130,6 +132,11 @@ func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logg
 		metrics:      metrics.New(),
 		teleport:     &teleport.Service{Runner: teleport.DesktopRunner()},
 	}
+	if err := checkTeleportAppOps(cfg, reg); err != nil {
+		logger.Error().Err(err).Msg("config and ops do not fit")
+		panic(err)
+	}
+	s.appTunnels.Store(s.newAppTunnels())
 	s.state.Store(&runtimeState{cfg: cfg, reg: reg})
 	s.configChecksum.Store(checksum)
 	// s.logger is read at call time, so a logger swapped in later (tests) is used (EG0106).
@@ -661,6 +668,9 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 		// reaches the agent (EG0080). A writer without deadlines ignores it.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(jiraMoveWaitLimit + 30*time.Second))
 	}
+	if limit := teleportAppWriteLimit(ws, op); limit > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit))
+	}
 	if limit := teleportWriteLimit(ws, op, params); limit > 0 {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit))
 	}
@@ -864,7 +874,23 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 		return 0, nil, err
 	}
 
+	// Built first: a refused index starts no tunnel and sends nothing (EG0109).
+	var msearchBody []byte
+	if op.Msearch != nil {
+		if msearchBody, err = buildMsearch(op.Msearch, params); err != nil {
+			return 0, nil, err
+		}
+	}
+
 	baseURL := env.BaseURL
+	var tunnel *teleportApp
+	if env.TeleportApp != nil {
+		if tunnel, err = s.acquireTeleportApp(ws, env.TeleportApp); err != nil {
+			return 0, nil, err
+		}
+		defer tunnel.release()
+		baseURL = tunnel.base
+	}
 	if env.ProxyHost != "" {
 		scheme := "http"
 		if strings.HasPrefix(baseURL, "https://") {
@@ -923,6 +949,9 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 		if op.Multipart != nil && (key == op.Multipart.FilenameParam || key == op.Multipart.ContentParam) {
 			continue
 		}
+		if op.Msearch != nil && (key == "index" || key == "query") {
+			continue
+		}
 		// Strings go in raw: formatParamValue JSON-escapes them for body templates,
 		// which would turn a JQL `status = "Open"` into `status = \"Open\"` here.
 		if str, ok := val.(string); ok {
@@ -941,7 +970,7 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 		}
 	}
 
-	var body []byte
+	body := msearchBody
 	if op.BodyTemplate != "" {
 		body, err = s.buildBody(op.BodyTemplate, params)
 		if err != nil {
@@ -1136,7 +1165,15 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 
 	if err != nil {
 		s.logger.Error().Err(err).Str("url", urlStr).Msg("upstream request failed")
+		if tunnel != nil && !errors.Is(err, httprest.ErrTooLarge) {
+			return 0, nil, tunnel.closed()
+		}
 		return 0, nil, fmt.Errorf("upstream request failed: %w", err)
+	}
+	if tunnel != nil {
+		if err := tunnel.checkSession(resp.StatusCode, resp.Headers["Location"]); err != nil {
+			return 0, nil, err
+		}
 	}
 
 	// Form-session re-login (EG0042): on a 401 or a redirect to /login, drop the
@@ -2701,6 +2738,10 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("ops reload failed: %v", err), http.StatusInternalServerError)
 			return
 		}
+		if err := checkTeleportAppOps(cfg, newReg); err != nil {
+			http.Error(w, fmt.Sprintf("reload refused: %v", err), http.StatusInternalServerError)
+			return
+		}
 		// Re-attach a tunnel checker built from the freshly-loaded config; without
 		// this the reloaded registry has a nil checker and every tunnel-gated op is
 		// denied until the process restarts.
@@ -2715,6 +2756,8 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		s.consents.clear()
 		s.formSessions.Clear()
 		s.uonetSessions.Clear()
+		// Tunnels restart on demand with the new config (EG0109).
+		s.appTunnels.Swap(s.newAppTunnels()).Close()
 		s.logger.Info().Str("checksum", checksum).Msg("config and ops hot-reloaded")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
