@@ -36,11 +36,12 @@ One environment per cluster. The gateway must run as LocalSystem: tsh runs as th
 - `teleport.status` `{env?}` → `{"clusters":[{"env","proxy","logged_in","valid","user","valid_until","login_command"}]}`.
   `valid` is `valid_until` after now.
 - `teleport.login` `{env?, timeout_seconds?}`: with `env`, logs in that cluster even when valid; without, every cluster
-  whose login is not valid, one after another. Each login opens the SSO page in the console user's browser; the owner
-  completes it. Returns `{"logins":[{"env","result":"ok|timed_out|failed","browser_opened","url?","detail?"}],
-  "clusters":[...]}` once every login finished or timed out (default 180 s each). `url` is there only when the browser
-  could not be opened; `detail` is at most 300 characters of tsh output. Only a URL on loopback (tsh's SSO
-  redirector, `127.0.0.1`, `::1`, `localhost`) or an https URL on the cluster's own proxy host is opened; any other
-  URL tsh prints is ignored. When the status read after the logins fails, `clusters` is `[]` and `status_error`
+  whose login is not valid, one after another. Each login opens a small login window on the owner's desktop (an Edge
+  `--app` window, else a browser tab): user (prefilled), password, OTP code. egw starts its own `egw.exe
+  teleport-login` helper as the desktop user; the helper runs `tsh login` under a pseudo console and types the password
+  and code into tsh's prompts, so they never reach the gateway service, its logs or the agent. A wrong password or code
+  shows tsh's error in the window and the owner can retry; Cancel or closing the window ends that login. Returns
+  `{"logins":[{"env","result":"ok|cancelled|timed_out|failed","detail?"}],"clusters":[...]}` once every login finished
+  (default 180 s each, 30..600). When the status read after the logins fails, `clusters` is `[]` and `status_error`
   says why; `logins` still reports what ran. A second login while one runs is refused.
 - Status runs the first env's `tsh_path` (by env name): one `tsh status` lists every profile of the user.

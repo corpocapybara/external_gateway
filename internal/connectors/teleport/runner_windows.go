@@ -5,13 +5,10 @@ package teleport
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
+	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -21,8 +18,8 @@ import (
 
 type desktopRunner struct{}
 
-// DesktopRunner runs tsh as the interactive console user and opens URLs on
-// that user's desktop; the caller must be LocalSystem (SeTcbPrivilege).
+// DesktopRunner runs tsh as the interactive console user; the caller must be
+// LocalSystem (SeTcbPrivilege).
 func DesktopRunner() Runner { return desktopRunner{} }
 
 func consoleToken() (windows.Token, error) {
@@ -37,30 +34,13 @@ func consoleToken() (windows.Token, error) {
 	return tok, nil
 }
 
-func userCommand(ctx context.Context, exe string, args []string) (*exec.Cmd, windows.Token, error) {
-	tok, err := consoleToken()
-	if err != nil {
-		return nil, 0, err
-	}
-	env, err := tok.Environ(false)
-	if err != nil {
-		tok.Close()
-		return nil, 0, fmt.Errorf("user environment: %w", err)
-	}
-	cmd := exec.CommandContext(ctx, exe, args...)
-	cmd.Env = env
+func userProfile(env []string) string {
 	for _, kv := range env {
 		if k, v, ok := strings.Cut(kv, "="); ok && strings.EqualFold(k, "USERPROFILE") {
-			cmd.Dir = v
+			return v
 		}
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Token:         syscall.Token(tok),
-		HideWindow:    true,
-		CreationFlags: windows.CREATE_NO_WINDOW,
-	}
-	cmd.WaitDelay = 5 * time.Second
-	return cmd, tok, nil
+	return ""
 }
 
 type capped struct {
@@ -79,97 +59,129 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// Run runs tsh hidden as the console user and returns its output (status).
 func (desktopRunner) Run(ctx context.Context, exe string, args []string) ([]byte, []byte, error) {
-	cmd, tok, err := userCommand(ctx, exe, args)
+	tok, err := consoleToken()
 	if err != nil {
 		return nil, nil, err
 	}
 	defer tok.Close()
+	env, err := tok.Environ(false)
+	if err != nil {
+		return nil, nil, fmt.Errorf("user environment: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Env = env
+	cmd.Dir = userProfile(env)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Token:         syscall.Token(tok),
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NO_WINDOW,
+	}
+	cmd.WaitDelay = 5 * time.Second
 	stdout := &capped{limit: MaxStatusBytes}
-	stderr := &capped{limit: MaxLineBytes}
+	stderr := &capped{limit: MaxStderrBytes}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err = cmd.Run()
 	return stdout.Bytes(), stderr.Bytes(), err
 }
 
-func (desktopRunner) Start(ctx context.Context, exe string, args []string, onLine func(string)) (func() error, error) {
-	cmd, tok, err := userCommand(ctx, exe, args)
+// Helper starts this executable with args as the console user on its
+// desktop (winsta0\default, so the login window it opens is visible), with no
+// console of its own. The process tree sits in a kill-on-close job, so ending
+// ctx, or the helper exiting, closes every window it opened.
+func (desktopRunner) Helper(ctx context.Context, args []string) (func() (int, error), error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	tok, err := consoleToken()
 	if err != nil {
 		return nil, err
 	}
 	defer tok.Close()
-	// io.Pipe writers (not *os.File) make exec copy the output itself, so
-	// cmd.Wait returns after WaitDelay even when a grandchild of tsh keeps
-	// the OS pipe open; the readers then end on the closed io.Pipe.
-	outR, outW := io.Pipe()
-	errR, errW := io.Pipe()
-	cmd.Stdout, cmd.Stderr = outW, errW
-	if err := cmd.Start(); err != nil {
-		outW.Close()
-		errW.Close()
-		return nil, fmt.Errorf("start tsh: %w", err)
-	}
-	var wg sync.WaitGroup
-	for _, r := range []io.Reader{outR, errR} {
-		wg.Add(1)
-		go func(r io.Reader) {
-			defer wg.Done()
-			ReadLines(r, onLine)
-		}(r)
-	}
-	return func() error {
-		err := cmd.Wait()
-		// tsh exited 0 but a child of it kept the pipe past WaitDelay: the
-		// login itself succeeded.
-		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
-			err = nil
-		}
-		outW.Close()
-		errW.Close()
-		wg.Wait()
-		return err
-	}, nil
-}
-
-func (desktopRunner) OpenURL(rawURL string) error {
-	if LoginURL(rawURL) != rawURL {
-		return fmt.Errorf("refusing URL %q", rawURL)
-	}
-	tok, err := consoleToken()
+	env, err := tok.Environ(false)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("user environment: %w", err)
 	}
-	defer tok.Close()
 	var block *uint16
 	if err := windows.CreateEnvironmentBlock(&block, tok, false); err != nil {
-		return fmt.Errorf("user environment: %w", err)
+		return nil, fmt.Errorf("user environment: %w", err)
 	}
 	defer windows.DestroyEnvironmentBlock(block)
-	sys, err := windows.GetSystemDirectory()
+	appPtr, err := windows.UTF16PtrFromString(exe)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	app := filepath.Join(sys, "rundll32.exe")
-	appPtr, err := windows.UTF16PtrFromString(app)
+	// ComposeCommandLine quotes each argument for CommandLineToArgv; no shell.
+	cmdLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{exe}, args...)))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	cmdLine, err := windows.UTF16PtrFromString(`"` + app + `" url.dll,FileProtocolHandler ` + rawURL)
-	if err != nil {
-		return err
+	var dir *uint16
+	if p := userProfile(env); p != "" {
+		if dir, err = windows.UTF16PtrFromString(p); err != nil {
+			return nil, err
+		}
 	}
 	desktop, err := windows.UTF16PtrFromString(`winsta0\default`)
 	if err != nil {
-		return err
+		return nil, err
 	}
+
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("job object: %w", err)
+	}
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		windows.CloseHandle(job)
+		return nil, fmt.Errorf("job object: %w", err)
+	}
+
 	si := windows.StartupInfo{Desktop: desktop}
 	si.Cb = uint32(unsafe.Sizeof(si))
 	var pi windows.ProcessInformation
-	if err := windows.CreateProcessAsUser(tok, appPtr, cmdLine, nil, nil, false,
-		windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_NO_WINDOW, block, nil, &si, &pi); err != nil {
-		return fmt.Errorf("open browser: %w", err)
+	flags := uint32(windows.CREATE_UNICODE_ENVIRONMENT | windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED)
+	if err := windows.CreateProcessAsUser(tok, appPtr, cmdLine, nil, nil, false, flags, block, dir, &si, &pi); err != nil {
+		windows.CloseHandle(job)
+		return nil, fmt.Errorf("start helper: %w", err)
 	}
-	windows.CloseHandle(pi.Thread)
-	windows.CloseHandle(pi.Process)
-	return nil
+	defer windows.CloseHandle(pi.Thread)
+	if err := windows.AssignProcessToJobObject(job, pi.Process); err != nil {
+		windows.TerminateProcess(pi.Process, 1)
+		windows.CloseHandle(pi.Process)
+		windows.CloseHandle(job)
+		return nil, fmt.Errorf("job object: %w", err)
+	}
+	if _, err := windows.ResumeThread(pi.Thread); err != nil {
+		windows.TerminateJobObject(job, 1)
+		windows.CloseHandle(pi.Process)
+		windows.CloseHandle(job)
+		return nil, fmt.Errorf("start helper: %w", err)
+	}
+
+	return func() (int, error) {
+		defer windows.CloseHandle(job) // kill-on-close ends any leftover child
+		defer windows.CloseHandle(pi.Process)
+		exited := make(chan struct{})
+		go func() {
+			windows.WaitForSingleObject(pi.Process, windows.INFINITE)
+			close(exited)
+		}()
+		select {
+		case <-exited:
+		case <-ctx.Done():
+			windows.TerminateJobObject(job, 1)
+			<-exited
+			return -1, ctx.Err()
+		}
+		var code uint32
+		if err := windows.GetExitCodeProcess(pi.Process, &code); err != nil {
+			return -1, fmt.Errorf("exit code: %w", err)
+		}
+		return int(code), nil
+	}, nil
 }
