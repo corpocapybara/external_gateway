@@ -97,19 +97,19 @@ func (desktopRunner) Start(ctx context.Context, exe string, args []string, onLin
 		return nil, err
 	}
 	defer tok.Close()
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
+	// io.Pipe writers (not *os.File) make exec copy the output itself, so
+	// cmd.Wait returns after WaitDelay even when a grandchild of tsh keeps
+	// the OS pipe open; the readers then end on the closed io.Pipe.
+	outR, outW := io.Pipe()
+	errR, errW := io.Pipe()
+	cmd.Stdout, cmd.Stderr = outW, errW
 	if err := cmd.Start(); err != nil {
+		outW.Close()
+		errW.Close()
 		return nil, fmt.Errorf("start tsh: %w", err)
 	}
 	var wg sync.WaitGroup
-	for _, r := range []io.Reader{stdout, stderr} {
+	for _, r := range []io.Reader{outR, errR} {
 		wg.Add(1)
 		go func(r io.Reader) {
 			defer wg.Done()
@@ -117,8 +117,11 @@ func (desktopRunner) Start(ctx context.Context, exe string, args []string, onLin
 		}(r)
 	}
 	return func() error {
+		err := cmd.Wait()
+		outW.Close()
+		errW.Close()
 		wg.Wait()
-		return cmd.Wait()
+		return err
 	}, nil
 }
 

@@ -147,13 +147,14 @@ func TestTeleportLoginOp(t *testing.T) {
 func TestTeleportWriteLimit(t *testing.T) {
 	ws := &config.Workspace{Sites: map[string]config.Site{"teleport": {Environments: map[string]config.Environment{"dev": {}, "prod": {}}}}}
 	login := &policy.Operation{Connector: "teleport", Site: "teleport", Method: "LOGIN"}
-	for params, want := range map[float64]time.Duration{0: 30*2*time.Second + 30*time.Second, 100: 230 * time.Second, 5000: 1230 * time.Second} {
+	// 2 clusters x (timeout + 10 s) + 2 x 20 s status + 30 s.
+	for params, want := range map[float64]time.Duration{0: 150 * time.Second, 100: 290 * time.Second, 5000: 1290 * time.Second, 1e300: 1290 * time.Second, -1e300: 150 * time.Second} {
 		p := map[string]interface{}{"timeout_seconds": params}
 		if got := teleportWriteLimit(ws, login, p); got != want {
 			t.Errorf("%v: %v, want %v", params, got, want)
 		}
 	}
-	if got := teleportWriteLimit(ws, login, map[string]interface{}{}); got != 390*time.Second {
+	if got := teleportWriteLimit(ws, login, map[string]interface{}{}); got != 450*time.Second {
 		t.Errorf("default: %v", got)
 	}
 	status := &policy.Operation{Connector: "teleport", Site: "teleport", Method: "STATUS"}

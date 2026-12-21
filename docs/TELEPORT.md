@@ -39,4 +39,8 @@ One environment per cluster. The gateway must run as LocalSystem: tsh runs as th
   whose login is not valid, one after another. Each login opens the SSO page in the console user's browser; the owner
   completes it. Returns `{"logins":[{"env","result":"ok|timed_out|failed","browser_opened","url?","detail?"}],
   "clusters":[...]}` once every login finished or timed out (default 180 s each). `url` is there only when the browser
-  could not be opened. A second login while one runs is refused.
+  could not be opened; `detail` is at most 300 characters of tsh output. Only a URL on loopback (tsh's SSO
+  redirector, `127.0.0.1`, `::1`, `localhost`) or an https URL on the cluster's own proxy host is opened; any other
+  URL tsh prints is ignored. When the status read after the logins fails, `clusters` is `[]` and `status_error`
+  says why; `logins` still reports what ran. A second login while one runs is refused.
+- Status runs the first env's `tsh_path` (by env name): one `tsh status` lists every profile of the user.

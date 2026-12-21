@@ -86,6 +86,9 @@ type LoginResult struct {
 type LoginReply struct {
 	Logins   []LoginResult   `json:"logins"`
 	Clusters []ClusterStatus `json:"clusters"`
+	// StatusError is set when the status read after the logins failed;
+	// Clusters is then empty but Logins still reports what ran.
+	StatusError string `json:"status_error,omitempty"`
 }
 
 // Service runs status and login; one login at a time.
@@ -174,7 +177,7 @@ func match(profiles []profile, c Cluster) (profile, bool) {
 		if port == "" {
 			port = "443"
 		}
-		if net.JoinHostPort(u.Hostname(), port) == c.Proxy() {
+		if strings.EqualFold(net.JoinHostPort(u.Hostname(), port), c.Proxy()) {
 			return p, true
 		}
 	}
@@ -227,7 +230,8 @@ func (s *Service) Login(ctx context.Context, clusters []Cluster, env string, tim
 	}
 	reply.Clusters, err = s.Status(ctx, clusters)
 	if err != nil {
-		return nil, err
+		reply.Clusters = []ClusterStatus{}
+		reply.StatusError = clip(err.Error())
 	}
 	return reply, nil
 }
@@ -252,7 +256,7 @@ func (s *Service) loginOne(ctx context.Context, c Cluster, user string, timeout 
 			tail = tail[len(tail)-tailLines:]
 		}
 		if loginURL == "" {
-			if u := LoginURL(line); u != "" {
+			if u := LoginURL(line); u != "" && allowedURL(u, c) {
 				loginURL = u
 				urls <- u
 			}
@@ -266,28 +270,37 @@ func (s *Service) loginOne(ctx context.Context, c Cluster, user string, timeout 
 	}
 	done := make(chan error, 1)
 	go func() { done <- wait() }()
+	open := func(u string) {
+		if err := s.Runner.OpenURL(u); err != nil {
+			res.URL = u
+			res.Detail = clip("browser: " + err.Error())
+		} else {
+			res.BrowserOpened = true
+		}
+	}
 	for {
 		select {
 		case u := <-urls:
-			if err := s.Runner.OpenURL(u); err != nil {
-				res.URL = u
-				res.Detail = clip("browser: " + err.Error())
-			} else {
-				res.BrowserOpened = true
-			}
+			open(u)
 		case werr := <-done:
+			// tsh may print the URL and exit before the select saw it.
+			select {
+			case u := <-urls:
+				open(u)
+			default:
+			}
 			mu.Lock()
 			out := detailOf(tail, loginURL)
 			mu.Unlock()
 			switch {
+			case werr == nil:
+				res.Result = "ok"
 			case errors.Is(ctx.Err(), context.DeadlineExceeded):
 				res.Result = "timed_out"
 				res.Detail = clip(joinDetail(res.Detail, fmt.Sprintf("no login within %s", timeout)))
-			case werr != nil:
+			default:
 				res.Result = "failed"
 				res.Detail = clip(joinDetail(res.Detail, out))
-			default:
-				res.Result = "ok"
 			}
 			return res
 		}
@@ -342,6 +355,22 @@ func LoginURL(line string) string {
 		return f
 	}
 	return ""
+}
+
+// allowedURL accepts only the login URLs tsh prints: its loopback SSO
+// redirector (http or https on 127.0.0.1, ::1 or localhost) or an https page
+// on the cluster's own proxy host. Anything else (a docs link, text echoed
+// from a server error) is never opened on the desktop.
+func allowedURL(raw string, c Cluster) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "127.0.0.1" || h == "::1" || h == "localhost" {
+		return u.Scheme == "http" || u.Scheme == "https"
+	}
+	return u.Scheme == "https" && strings.EqualFold(h, c.Host)
 }
 
 // SortClusters orders clusters by env name.
