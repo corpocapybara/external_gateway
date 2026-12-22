@@ -147,7 +147,10 @@ func TestUpdateRefusesUnknownConnector(t *testing.T) {
 	if len(r.calls) != 0 {
 		t.Errorf("services touched: %q", r.calls)
 	}
-	assertContent(t, filepath.Join(r.install, "egw.exe"), "old exe")
+	// Not assertContent: on a failure it would print the whole exe.
+	if b, err := os.ReadFile(filepath.Join(r.install, "egw.exe")); err != nil || string(b) != "old exe" {
+		t.Errorf("installed egw.exe replaced (%d bytes, %v)", len(b), err)
+	}
 	assertContent(t, filepath.Join(r.install, testWS, "config.yaml"), "old config")
 	assertContent(t, filepath.Join(r.install, testWS, "operations.yaml"), "old ops")
 	if t.Failed() {
