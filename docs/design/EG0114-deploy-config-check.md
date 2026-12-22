@@ -21,14 +21,14 @@
 - `cmd/egw/main.go` `main`, `resolveConfig`
 - `internal/config/config.go` `Load`
 - `internal/policy/registry.go` `NewRegistry`, `loadFromFile`, `OperationsConfig`; `internal/policy/connectors.go` `knownConnectors`
-- `internal/server/teleport_app.go` `checkTeleportAppOps`, called by `New` and the `reload` case in `internal/server/server.go`
+- `internal/server/teleport_app.go` `checkTeleportAppOps`; `New` and the `reload` case in `internal/server/server.go`, which run it
 - `deploy/update.ps1`; `deploy/deploylib.ps1` `Copy-EgwFileWithRetry`, `Invoke-EgwWithServiceRestore`; `deploy/workspaces.ps1` `Get-EgwWorkspaces`
 - `deploy/deploylib_windows_test.go` `TestUpdateScriptWiring`
 - `.ai/DEVELOPMENT.md` "Deploying"
 
-## Which path caused the outage
+## Which deploy path is covered
 
-`deploy\update.ps1`, by the evidence of session c6859eab on 2026-12-21: the installed `egw.exe` and the one in the repo root had the same size (17157120) and time (15:33:34, which `Copy-Item` keeps), that workspace's deployed config and ops were hash-equal to the main checkout's files, and the service start timed out from 15:33:37 on. The script builds the main checkout (master, no `teleport`) and copies its untracked configs (which named it). Who ran it is unknown.
+The outage of 2026-12-21 began at 13:32 (first service start timeout at 13:32:20). How that exe was deployed is unknown. A second deploy at about 15:33:34, during the outage, matches `deploy\update.ps1`: the installed `egw.exe` had the size and time of the one in the repo root (`Copy-Item` keeps the time), the deployed config and ops were hash-equal to the main checkout's files, and the deployed config's own time was one second later, as the script's trim leaves it. It again put an exe without `teleport` beside ops naming it. This todo closes that path, the repo's one deploy script; a hand-written script that copies files itself is covered only if it runs `--check-config` (Not changed).
 
 ## Decisions
 
