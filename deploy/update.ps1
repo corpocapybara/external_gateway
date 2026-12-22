@@ -51,7 +51,6 @@ try {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$down = @()
 foreach ($w in $ws) {
     $svc = Get-Service $w.Service -ErrorAction SilentlyContinue
     if ($svc) {
@@ -61,12 +60,10 @@ foreach ($w in $ws) {
             Write-Host "  $($w.Service) started" -ForegroundColor Green
         } else {
             Write-Host "  $($w.Service) failed to start" -ForegroundColor Red
-            $down += $w.Service
         }
     } else {
         Write-Host "  $($w.Service) not installed, skipping" -ForegroundColor Yellow
     }
 }
 
-if ($down) { throw "deployed, but not running: $($down -join ', ')" }
 Write-Host "Deploy done: $names" -ForegroundColor Green

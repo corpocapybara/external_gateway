@@ -22,6 +22,11 @@ func checkConfig(cfgPath, opsPath string, out io.Writer) int {
 		if err != nil {
 			return err
 		}
+		// A start fails to create it (audit.Init); whether a set path can be
+		// created depends on the machine and is not checked.
+		if cfg.Audit.Dir == "" {
+			return fmt.Errorf("audit.dir is not set")
+		}
 		reg, err := policy.CheckOpsFile(opsPath)
 		if err != nil {
 			return err
