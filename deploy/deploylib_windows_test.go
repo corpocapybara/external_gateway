@@ -46,6 +46,13 @@ func outputLines(out, prefix string) []string {
 	return got
 }
 
+// containsUnwrapped is strings.Contains ignoring whitespace: PowerShell wraps an uncaught error at the
+// console width, inside words too, so where it breaks depends on the length of the temp path.
+func containsUnwrapped(out, want string) bool {
+	squash := func(s string) string { return strings.Join(strings.Fields(s), "") }
+	return strings.Contains(squash(out), squash(want))
+}
+
 // lockFile opens path with share mode 0, so any other open (Copy-Item's included) fails with a
 // sharing violation until the returned handle is closed.
 func lockFile(t *testing.T, path string) syscall.Handle {
@@ -144,7 +151,7 @@ func TestCopyWithRetryLockHeld(t *testing.T) {
 	if !strings.Contains(out, "locked, retrying") {
 		t.Errorf("helper gave up without retrying:\n%s", out)
 	}
-	if !strings.Contains(out, "copy to "+dst+" still failing after 2 s") {
+	if !containsUnwrapped(out, "copy to "+dst+" still failing after 2 s") {
 		t.Errorf("error does not name the destination:\n%s", out)
 	}
 	syscall.CloseHandle(h)
@@ -230,7 +237,7 @@ try { Invoke-EgwWithServiceRestore -Services 'a','b' -Action { `+c.action+` } -S
 }
 
 // TestUpdateScriptWiring parses update.ps1 (it cannot run here) and checks it uses the helpers:
-// the running set is taken before the restore wrapper, which gets it as -Services and holds the stop
+// the config check comes before the restore wrapper (EG0114), the running set is taken before it too, which gets it as -Services and holds the stop
 // loop, the egw.exe copy through Copy-EgwFileWithRetry and the config copies; the start loop comes
 // after it; no plain Copy-Item of egw.exe and no fixed sleep before the copy remain.
 func TestUpdateScriptWiring(t *testing.T) {
@@ -274,6 +281,9 @@ foreach ($c in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Lan
 			}
 		}
 		return -1
+	}
+	if check := index("before Assert-EgwConfigs -"); check < 0 {
+		t.Errorf("no Assert-EgwConfigs before the restore call, so a config the exe refuses would stop the gateways\n%s", strings.Join(cmds, "\n"))
 	}
 	stop, copyExe, copyCfg, start := index("action Stop-Service -"), index("action Copy-EgwFileWithRetry egw.exe"), index("action Copy-Item -"), index("after Start-Service -")
 	if stop < 0 || copyExe < 0 || copyCfg < 0 || start < 0 || !(stop < copyExe && copyExe < copyCfg && copyCfg < start) {
