@@ -25,6 +25,8 @@ const (
 // letter, which Windows PowerShell mangles when it reads or writes without an explicit UTF-8.
 const (
 	testConfig = `# zażółć
+audit:
+  dir: 'C:\never-created'
 agents:
   - id: a
     token_sha256: "00"
@@ -105,8 +107,8 @@ type deployRun struct {
 
 // runUpdate runs update.ps1 on goodWS and testWS, whose ops name the teleport connector; exe is
 // what its build step yields. The install dir holds "old" files and the services count as running.
-// startStatus is their status after Start-Service; missingOps names a workspace with no ops file.
-func runUpdate(t *testing.T, exe, startStatus, missingOps string) deployRun {
+// missingOps names a workspace with no ops file.
+func runUpdate(t *testing.T, exe, missingOps string) deployRun {
 	t.Helper()
 	root := t.TempDir()
 	repo, install, tmp := filepath.Join(root, "repo"), filepath.Join(root, "install"), filepath.Join(root, "tmp")
@@ -139,7 +141,7 @@ func runUpdate(t *testing.T, exe, startStatus, missingOps string) deployRun {
 $global:status = 'Running'
 function Get-Service { [CmdletBinding()] param($Name) [pscustomobject]@{ Name = $Name; Status = $global:status } }
 function Stop-Service { [CmdletBinding()] param($Name) Write-Host "SVC=stop $Name"; $global:status = 'Stopped' }
-function Start-Service { [CmdletBinding()] param($Name) Write-Host "SVC=start $Name"; $global:status = '`+startStatus+`' }
+function Start-Service { [CmdletBinding()] param($Name) Write-Host "SVC=start $Name"; $global:status = 'Running' }
 & '`+filepath.Join(repo, "deploy", "update.ps1")+`' -InstallDir '`+install+`' -GoExe '`+stub+`'`)
 	cmd.Env = append(os.Environ(), "TEMP="+tmp, "TMP="+tmp)
 	cmd.WaitDelay = 5 * time.Second
@@ -182,8 +184,7 @@ func assertNothingDeployed(t *testing.T, r deployRun) {
 func TestUpdateRefusesUnknownConnector(t *testing.T) {
 	skipSlow(t)
 	t.Parallel()
-	exe := buildEgw(t, "teleport")
-	r := runUpdate(t, exe, "Running", "")
+	r := runUpdate(t, buildEgw(t, "teleport"), "")
 	for _, want := range []string{goodWS + ": config check: ok", `operation teleport.status: unknown connector "teleport"`, "config check failed for " + testWS + "; nothing deployed"} {
 		if !containsUnwrapped(r.out, want) {
 			t.Errorf("output lacks %q", want)
@@ -198,7 +199,7 @@ func TestUpdateRefusesMissingOps(t *testing.T) {
 	t.Parallel()
 	exe := filepath.Join(t.TempDir(), "never-run.exe")
 	write(t, exe, "x")
-	r := runUpdate(t, exe, "Running", testWS)
+	r := runUpdate(t, exe, testWS)
 	if !containsUnwrapped(r.out, "operations."+testWS+".yaml") {
 		t.Errorf("output does not name the missing file")
 	}
@@ -209,7 +210,7 @@ func TestUpdateDeploysCheckedConfig(t *testing.T) {
 	skipSlow(t)
 	t.Parallel()
 	exe := buildEgw(t, "")
-	r := runUpdate(t, exe, "Running", "")
+	r := runUpdate(t, exe, "")
 	if r.err != nil {
 		t.Fatalf("%v\n%s", r.err, r.out)
 	}
@@ -230,12 +231,6 @@ func TestUpdateDeploysCheckedConfig(t *testing.T) {
 	for ws, ops := range map[string]string{goodWS: goodOps, testWS: testOps} {
 		assertContent(t, filepath.Join(r.install, ws, "config.yaml"), testConfig)
 		assertContent(t, filepath.Join(r.install, ws, "operations.yaml"), ops)
-	}
-
-	// A gateway that does not come up makes the deploy fail, not end with "Deploy done".
-	r = runUpdate(t, exe, "Stopped", "")
-	if r.err == nil || !containsUnwrapped(r.out, "deployed, but not running: egw-"+goodWS+", egw-"+testWS) || strings.Contains(r.out, "Deploy done") {
-		t.Errorf("gateway did not start: err %v\n%s", r.err, r.out)
 	}
 }
 

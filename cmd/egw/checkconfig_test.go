@@ -9,7 +9,8 @@ import (
 )
 
 func TestCheckConfig(t *testing.T) {
-	const goodCfg = "agents:\n  - id: a\n    token_sha256: \"00\"\n"
+	const agents = "agents:\n  - id: a\n    token_sha256: \"00\"\n"
+	const goodCfg = agents + "audit: {dir: d}\n"
 	const goodOps = "operations:\n  a.b:\n    connector: http-rest\n    site: a\n    method: GET\n    path: /x\n"
 	// Each file loads, but a start refuses the pair (server.CheckConfigOps).
 	const tunnelCfg = goodCfg + `workspaces:
@@ -25,6 +26,7 @@ func TestCheckConfig(t *testing.T) {
 	}{
 		{"valid", goodCfg, goodOps, 0, "config check: ok"},
 		{"config does not load", "agents: []\n", goodOps, 1, "no agents defined"},
+		{"no audit dir", agents, goodOps, 1, "audit.dir is not set"},
 		{"unknown op key", goodCfg, goodOps + "    newer_block: {x: 1}\n", 1, "newer_block"},
 		{"pair a start accepts", tunnelCfg, goodOps, 0, "config check: ok"},
 		{"pair a start refuses", tunnelCfg, strings.Replace(goodOps, "http-rest", "form-session", 1), 1, "cannot use teleport_app"},
