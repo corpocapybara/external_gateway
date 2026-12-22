@@ -1204,8 +1204,8 @@ operations:
       index_pattern: logs-acme.*
 
   # Grafana (prod metrics, read-only): /api/ds/query over the same tunnel. Every query must name a
-  # listed datasource and be raw InfluxQL SELECT/SHOW (.ai/OPERATIONS.md "ds_query"; EG0110). The
-  # listed datasources must also use read-only credentials.
+  # listed datasource and be raw InfluxQL SELECT/SHOW, or a Flux read on a flux_datasource_uids one
+  # (.ai/OPERATIONS.md "ds_query"; EG0110, EG0115). The listed datasources must also use read-only credentials.
   grafana.query:
     connector: http-rest
     site: grafana
@@ -1224,6 +1224,7 @@ operations:
         required: true
     ds_query:
       datasource_uids: [influxdb-metrics]
+      flux_datasource_uids: [influxdb-metrics-flux]
 
   # Slack Operations
   slack.channels:

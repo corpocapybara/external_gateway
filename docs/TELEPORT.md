@@ -82,6 +82,6 @@ or token: Teleport identifies the owner to the app. Config load refuses the othe
   user can read, e.g. database server logs: SQL text, personal data, IP addresses, whatever an application logged by
   mistake; the gateway checks only the requested name, so an alias of that name reads whatever it points at. What a search returns lands in the agent's transcript. Go no wider than the owner accepted (EG0116).
 - `grafana.query` (`ds_query`, prod only) posts `/api/ds/query` to the listed datasources only, raw InfluxQL
-  `SELECT`/`SHOW` without `INTO`; a `|>` in the text or a `rawSql` key is refused. The guard
-  reads the query text only: list InfluxQL datasources with read-only
-  credentials (on a Flux datasource the guard cannot be relied on to stop writes). Rules: `.ai/OPERATIONS.md` "ds_query".
+  `SELECT`/`SHOW` without `INTO`; a `|>` in the text or a `rawSql` key is refused. On a datasource listed in
+  `flux_datasource_uids` it takes Flux reads instead, under a guard of their own (EG0115). List only datasources with
+  read-only credentials, a Flux one never in `datasource_uids`. Rules: `.ai/OPERATIONS.md` "ds_query".
