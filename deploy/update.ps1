@@ -51,19 +51,27 @@ try {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+$failed = @()
 foreach ($w in $ws) {
     $svc = Get-Service $w.Service -ErrorAction SilentlyContinue
     if ($svc) {
         Start-Service $w.Service -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
-        if ((Get-Service $w.Service).Status -eq 'Running') {
+        $svc = Get-Service $w.Service -ErrorAction SilentlyContinue
+        if ($svc -and $svc.Status -eq 'Running') {
             Write-Host "  $($w.Service) started" -ForegroundColor Green
         } else {
             Write-Host "  $($w.Service) failed to start" -ForegroundColor Red
+            $failed += $w.Service
         }
     } else {
         Write-Host "  $($w.Service) not installed, skipping" -ForegroundColor Yellow
     }
 }
 
+if ($failed) {
+    # exit, not throw: a script that calls this one with & goes on and finds 1 in $LASTEXITCODE (EG0119).
+    Write-Host "Deploy failed: files copied, but not running: $($failed -join ', ')" -ForegroundColor Red
+    exit 1
+}
 Write-Host "Deploy done: $names" -ForegroundColor Green
