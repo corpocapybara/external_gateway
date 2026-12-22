@@ -15,7 +15,7 @@ none
 ## P2
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
-- EG0114 · draft · deploy · S — The egw deploy checks the config against the binary before it swaps either: run the new `egw.exe` in a config-
+- EG0114 · draft · deploy · S — The egw deploy checks config and ops against the new egw.exe before it swaps either · part of T0523
 - EG0115 · draft · server · S — grafana.query: read-only Flux queries on listed Flux datasources
 - EG0116 · draft · ops-config · XS — grafana.es: allow the index pattern logs-*
 - EG0117 · draft · deploy · S — Gateway deploys outside the EG0114 check: egw-desktop publish and a failed final start in update.ps1
