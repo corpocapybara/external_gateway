@@ -295,8 +295,9 @@ func TestUpdateReportsFailedStart(t *testing.T) {
 			if got := strings.Join(r.calls, ","); !strings.HasSuffix(got, ",start egw-"+goodWS+",start egw-"+testWS) {
 				t.Errorf("service calls %q, want both started", got)
 			}
-			if want := "not running: egw-" + strings.Join(c.failed, ", egw-"); len(outputLines(r.out, "Deploy failed: files copied, but "+want)) != 1 {
-				t.Errorf("output lacks %q", want)
+			want := "files copied, but not running: egw-" + strings.Join(c.failed, ", egw-")
+			if got := outputLines(r.out, "Deploy failed: "); len(got) != 1 || got[0] != want {
+				t.Errorf("summary %q, want %q", got, want)
 			}
 			for _, ws := range []string{goodWS, testWS} {
 				if failed := strings.Contains(r.out, "egw-"+ws+" failed to start"); failed != slices.Contains(c.failed, ws) {
