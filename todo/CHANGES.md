@@ -15,3 +15,4 @@
 - 2026-12-21 EG0109 grafana.es: prod log search through Grafana (Elasticsearch _msearch) over a gateway-supervised Teleport app tunnel; http-rest sites can use teleport_app instead of base_url
 - 2026-12-22 EG0110 New op grafana.query: read-only Grafana /api/ds/query (raw InfluxQL SELECT/SHOW) through the Teleport app tunnel, limited to the op's datasource uid allow-list (ds_query block)
 - 2026-12-22 EG0114 deploy/update.ps1 checks every workspace's config and ops with the new egw.exe --check-config and stops before touching any service when one is refused
+- 2026-12-22 EG0118 egw-desktop: publish checks config and ops with the installed egw.exe first and writes nothing if refused; failed elevated actions are reported and re-checked
