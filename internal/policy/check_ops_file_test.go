@@ -19,7 +19,7 @@ func TestCheckOpsFile(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			path := writeOps(t, c.body)
-			err := CheckOpsFile(path)
+			_, err := CheckOpsFile(path)
 			if c.want == "" {
 				if err != nil {
 					t.Fatalf("refused: %v", err)
@@ -41,14 +41,14 @@ func TestCheckOpsFile(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckOpsFile(empty); err != nil {
+	if _, err := CheckOpsFile(empty); err != nil {
 		t.Errorf("empty file, which a start accepts, refused: %v", err)
 	}
-	if err := CheckOpsFile(empty + ".missing"); err == nil {
+	if _, err := CheckOpsFile(empty + ".missing"); err == nil {
 		t.Error("missing file accepted")
 	}
 	for _, f := range []string{"operations.yaml", "operations.globex.yaml"} {
-		if err := CheckOpsFile(filepath.Join("..", "..", "config.example", f)); err != nil {
+		if _, err := CheckOpsFile(filepath.Join("..", "..", "config.example", f)); err != nil {
 			t.Errorf("config.example/%s refused: %v", f, err)
 		}
 	}

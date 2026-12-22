@@ -73,7 +73,8 @@ type deployRun struct {
 
 // runUpdate runs update.ps1 on one workspace whose ops name the teleport connector; exe is what
 // its build step yields. The install dir holds "old" files and the service counts as running.
-func runUpdate(t *testing.T, exe string) deployRun {
+// startStatus is the service's status after Start-Service.
+func runUpdate(t *testing.T, exe, startStatus string) deployRun {
 	t.Helper()
 	root := t.TempDir()
 	repo, install, tmp := filepath.Join(root, "repo"), filepath.Join(root, "install"), filepath.Join(root, "tmp")
@@ -115,7 +116,7 @@ workspaces:
 $global:status = 'Running'
 function Get-Service { [CmdletBinding()] param($Name) [pscustomobject]@{ Name = $Name; Status = $global:status } }
 function Stop-Service { [CmdletBinding()] param($Name) Write-Host "SVC=stop $Name"; $global:status = 'Stopped' }
-function Start-Service { [CmdletBinding()] param($Name) Write-Host "SVC=start $Name"; $global:status = 'Running' }
+function Start-Service { [CmdletBinding()] param($Name) Write-Host "SVC=start $Name"; $global:status = '`+startStatus+`' }
 & '`+filepath.Join(repo, "deploy", "update.ps1")+`' -InstallDir '`+install+`' -GoExe '`+stub+`'`)
 	cmd.Env = append(os.Environ(), "TEMP="+tmp, "TMP="+tmp)
 	out, err := cmd.CombinedOutput()
@@ -135,7 +136,7 @@ function Start-Service { [CmdletBinding()] param($Name) Write-Host "SVC=start $N
 func TestUpdateRefusesUnknownConnector(t *testing.T) {
 	skipSlow(t)
 	t.Parallel()
-	r := runUpdate(t, buildEgw(t, "teleport"))
+	r := runUpdate(t, buildEgw(t, "teleport"), "Running")
 	if r.err == nil {
 		t.Errorf("deploy succeeded")
 	}
@@ -162,7 +163,7 @@ func TestUpdateDeploysCheckedConfig(t *testing.T) {
 	skipSlow(t)
 	t.Parallel()
 	exe := buildEgw(t, "")
-	r := runUpdate(t, exe)
+	r := runUpdate(t, exe, "Running")
 	if r.err != nil {
 		t.Fatalf("%v\n%s", r.err, r.out)
 	}
@@ -184,6 +185,12 @@ func TestUpdateDeploysCheckedConfig(t *testing.T) {
 	cfg, err := os.ReadFile(filepath.Join(r.install, testWS, "config.yaml"))
 	if err != nil || !strings.HasPrefix(string(cfg), "agents:") {
 		t.Errorf("installed config: %v %q", err, cfg)
+	}
+
+	// A gateway that does not come up makes the deploy fail, not end with "Deploy done".
+	r = runUpdate(t, exe, "Stopped")
+	if r.err == nil || !containsUnwrapped(r.out, "deployed, but not running: egw-"+testWS) || strings.Contains(r.out, "Deploy done") {
+		t.Errorf("gateway did not start: err %v\n%s", r.err, r.out)
 	}
 }
 

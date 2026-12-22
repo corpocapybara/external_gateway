@@ -6,21 +6,27 @@ import (
 
 	"github.com/external_gateway/internal/config"
 	"github.com/external_gateway/internal/policy"
+	"github.com/external_gateway/internal/server"
 )
 
-// checkConfig is `egw --check-config` (EG0114): it loads both files the way a
-// start does, plus the unknown-key check of policy.CheckOpsFile, and returns the
-// exit code. It starts nothing and reads no secret. The result goes to stdout
+// checkConfig is `egw --check-config` (EG0114): it loads both files and checks
+// them against each other the way a start does, refuses unknown op keys too
+// (policy.CheckOpsFile), and returns the exit code. It starts nothing and reads no secret. The result goes to stdout
 // because PowerShell 5.1 turns redirected stderr of a native program into errors.
 func checkConfig(cfgPath, opsPath string, out io.Writer) int {
 	err := func() error {
 		if cfgPath == "" || opsPath == "" {
 			return fmt.Errorf("--check-config needs --config and --ops")
 		}
-		if _, err := config.Load(cfgPath); err != nil {
+		cfg, err := config.Load(cfgPath)
+		if err != nil {
 			return err
 		}
-		return policy.CheckOpsFile(opsPath)
+		reg, err := policy.CheckOpsFile(opsPath)
+		if err != nil {
+			return err
+		}
+		return server.CheckConfigOps(cfg, reg)
 	}()
 	if err != nil {
 		fmt.Fprintf(out, "config check failed: %v\n", err)

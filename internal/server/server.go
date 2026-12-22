@@ -132,7 +132,7 @@ func New(cfg *config.Config, reg *policy.OperationRegistry, opsPath string, logg
 		metrics:      metrics.New(),
 		teleport:     &teleport.Service{Runner: teleport.DesktopRunner()},
 	}
-	if err := checkTeleportAppOps(cfg, reg); err != nil {
+	if err := CheckConfigOps(cfg, reg); err != nil {
 		logger.Fatal().Err(err).Msg("config and ops do not fit")
 	}
 	s.appTunnels.Store(s.newAppTunnels())
@@ -2753,7 +2753,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("ops reload failed: %v", err), http.StatusInternalServerError)
 			return
 		}
-		if err := checkTeleportAppOps(cfg, newReg); err != nil {
+		if err := CheckConfigOps(cfg, newReg); err != nil {
 			http.Error(w, fmt.Sprintf("reload refused: %v", err), http.StatusInternalServerError)
 			return
 		}
