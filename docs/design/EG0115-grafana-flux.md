@@ -4,8 +4,8 @@
 - D1: `ds_query` gets an optional second list, `flux_datasource_uids`; a uid's list picks its guard, so the InfluxQL guard stays as it is (§D1).
 - D2: enabled because the Flux datasource's token is read-only: same token as the InfluxQL datasource, created with a read-bucket scope only (§D2).
 - D3: a Flux query may carry only known keys, exact case; `options` is refused because Grafana splices its values into the text unescaped (§D3).
-- D4: the guard tokenizes the text like Flux's scanner and refuses what it cannot classify; comments, `${`, `\/` and quotes in a regex are refused rather than parsed (§D4).
-- D5: `to`, `wideTo` and `cardinality` are refused as identifiers wherever they stand, except as a `name:` label; `from` only as `from(bucket: "...")` or `array.from(`, `buckets` only as `buckets()` (§D5).
+- D4: the guard tokenizes the text like Flux's scanner and refuses what it cannot classify; `$` in a string, `\/` and quotes in a regex are refused rather than parsed (§D4).
+- D5: `to`, `wideTo` and `cardinality` are refused as identifiers wherever they stand, a leading `_` ignored, except as an argument or record label; `from` only as `from(bucket: "...")` or `array.from(`, `buckets` only as `buckets()` (§D5).
 - D6: imports come from a fixed list of packages without I/O; `option`, `builtin`, `package`, `testcase` are refused (§D6).
 - D7: Grafana's text macros are allowed only as `v.timeRangeStart`, `v.timeRangeStop`, `v.windowPeriod`, each standing alone (§D7).
 
@@ -26,19 +26,19 @@ Restated from the todo, whose list is authoritative: (1) load rules of `flux_dat
 **D3 Query keys.** Grafana decodes `options: {bucket, defaultBucket, organization}` from the query and pastes the values, quoted but not escaped, over `v.bucket` and the like (grafana v11.0.0 `pkg/tsdb/influxdb/flux/macros.go`, `query_models.go`), so Flux could sit outside `query`. A Flux query may hold only `refId`, `datasource`, `query`, `rawQuery`, `intervalMs`, `maxDataPoints`, `resultFormat`, `hide`, exact case (Go decodes keys case-insensitively). `rawQuery` must be `true`, `query` a string.
 
 **D4 Tokenizer.** Follows `libflux/flux-core/src/scanner/scanner.rl` and the parser's `peek_with_regex`, called only where an operand is expected. Per token:
-- Strings: escapes `\n \r \t \\ \"` only; `${` and an unterminated string are refused. String content is never code.
+- Strings: escapes `\n \r \t \\ \"` only; any `$` and an unterminated string are refused. `${` interpolates, and the scanner takes `$\` as one unit, so `"$\\"` is still open for Flux (critic round 1). Without `$` the string ends where Flux ends it and its content is never code.
 - `/` after an operand (identifier, number, string, `)`, `]`) divides; after an operator, comma, colon, opening bracket or an expression keyword it opens a regex. After `}`, `<-`, an import path or at the start it is refused, since either reading is possible there. A regex body holding `"`, `\/` or a newline, or with no end, is refused.
-- `//` outside a string is refused: a comment cannot be told from a regex end without the full parser.
+- `//` between tokens is a comment up to the newline, in both scanner modes (a regex body cannot be empty). Refusing comments would refuse 91 of the 161 Flux queries in the provisioned dashboards (checked 2026-12-22).
 - Numbers, durations and times are matched whole and may not touch a following letter, digit or `_`: Flux reads `5mto(` as `5m`, `to(`.
 - Any other character outside strings and regexes (non-ASCII, `@`, `?`, `$`, `;`, backslash) is refused.
 
-**D5 Identifiers.** Prelude functions that write or reach another host are `to`, `wideTo`, `from`, `buckets`, `cardinality` (`stdlib/influxdata/influxdb/influxdb.flux`; `stdlib/universe/universe.flux` has none). `to`, `wideTo`, `cardinality` are refused as any identifier token, so `x = to`, `f(to)`, `r.to` fail too. `from` must read exactly `from(bucket: "<string>")` or follow `array.`; `buckets` must read `buckets()`; this shuts out `host:` and `token:`. All five are allowed directly before `:` (`date.sub(from: now(), d: 1h)`): a label, not a reference.
+**D5 Identifiers.** Prelude functions that write or reach another host are `to`, `wideTo`, `from`, `buckets`, `cardinality` (`stdlib/influxdata/influxdb/influxdb.flux`; `stdlib/universe/universe.flux` has none). `to`, `wideTo`, `cardinality` are refused as any identifier token, so `x = to`, `f(to)`, `r.to` fail too. `from` must read exactly `from(bucket: "<string>")` or follow `array.`; `buckets` must read `buckets()`; this shuts out `host:` and `token:`. Leading underscores are ignored, because `schema._from` is `from` under another name (critic round 1). All five are allowed directly before `:` when the innermost open bracket is `(` or `{` (`date.sub(from: now(), d: 1h)`): a label; in `[to: 1]` the key is a reference and is refused. Unbalanced brackets are refused.
 
-**D6 Statements.** Imports, aliased or not: `array`, `date`, `experimental/aggregate`, `influxdata/influxdb/schema`, `join`, `math`, `regexp`, `strings`, `timezone`, `types`. Each was read: none exports a write or network function. `experimental`, `http`, `sql`, `influxdata/influxdb/monitor` and all others are refused. `option` could replace a package hook such as `schema._from`.
+**D6 Statements.** Imports, aliased or not: `array`, `date`, `experimental/aggregate`, `influxdata/influxdb/schema`, `join`, `math`, `regexp`, `strings`, `timezone`, `types`. Their stdlib sources were read: the only reference to a D5 function is `schema`'s `option _from = from`, covered by D5; none exports a write or network function of its own. `experimental`, `http`, `sql`, `influxdata/influxdb/monitor` and all others are refused. `option` could replace a package hook such as `schema._from`.
 
-**D7 Macros.** Before Flux sees the text, Grafana replaces `<letters>.<name>` for six names with a plain replace-all, also inside longer words: with `v.bucket` elsewhere, `v.bucketto(` becomes `"..."to(`. So in the raw text, strings included, `.` followed by one of the six names is refused, except `v.timeRangeStart`, `v.timeRangeStop` and `v.windowPeriod` with no letter, digit, `_` or `.` before the `v` and no letter, digit or `_` after the name. `$__interval` is refused outside strings by D4 and harmless inside.
+**D7 Macros.** Before Flux sees the text, Grafana replaces `<letters>.<name>` for six names with a plain replace-all, also inside longer words: with `v.bucket` elsewhere, `v.bucketto(` becomes `"..."to(`. So in the raw text, strings included, `.` followed by one of the six names is refused, except `v.timeRangeStart`, `v.timeRangeStop` and `v.windowPeriod` with no letter, digit, `_` or `.` before the `v` and no letter, digit or `_` after the name. `$__interval` is refused by D4 outside a regex.
 
-False refusals are accepted: a tag named `to` must be read as `r["to"]`, comments must be removed.
+False refusals are accepted: a tag named `to` must be read as `r["to"]`. `experimental/prometheus` (it can scrape a URL) and `influxdata/influxdb/monitor` (it writes) stay refused, which refuses 32 of those 161 queries.
 
 Rejected: a text match on `to(` (misses aliases, `|> to (`, and D3/D7, refuses strings); running Flux's own parser (Rust or cgo, and it would not see Grafana's rewriting).
 
@@ -47,6 +47,7 @@ Rejected: a text match on `to(` (misses aliases, `|> to (`, and D3/D7, refuses s
 1. Acceptance 1: `TestLoadDsQuery` (flux list accepted, empty uid, uid in both lists, flux list alone); `TestExampleGrafanaQueryOp`.
 2. Acceptance 2: `TestGrafanaQueryFluxAllowed` (exact body forwarded per case).
 3. Acceptance 3: `TestGrafanaQueryFluxRefused` (one case per D3 to D7 rule, no upstream request), `TestGrafanaQueryFluxDryRun`.
+   Checked once outside the repo: a fuzz run over the guard with flux v0.65.0's pure-Go parser as the oracle.
 4. Acceptance 4: `TestGrafanaQueryDatasourceAllowList` and `TestGrafanaQueryReadOnlyGuard` unchanged; Flux-uid cases in `TestGrafanaQueryFluxRefused`.
 5. Acceptance 5: live on the branch build, recorded `test.kind=e2e`.
 
