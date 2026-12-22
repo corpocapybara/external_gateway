@@ -33,6 +33,12 @@ func (s *Server) newAppTunnels() *teleport.AppTunnels {
 // Close stops what the server keeps running (the app tunnels).
 func (s *Server) Close() { s.appTunnels.Load().Close() }
 
+// CheckConfigOps is the check of a config against its ops: a start, /admin/reload
+// and `egw --check-config` (EG0114) all run it, so put a new cross-check here.
+func CheckConfigOps(cfg *config.Config, reg *policy.OperationRegistry) error {
+	return checkTeleportAppOps(cfg, reg)
+}
+
 // checkTeleportAppOps refuses every op that cannot use a tunnel on a site
 // reached through one: another connector than http-rest, or an http-rest
 // handler that reads base_url itself. Config and ops load apart, so it runs
