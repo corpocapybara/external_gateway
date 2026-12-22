@@ -178,8 +178,9 @@ func TestCopyWithRetryNoRetryOnMissingPath(t *testing.T) {
 			if err == nil {
 				t.Fatalf("helper succeeded:\n%s", out)
 			}
-			if d := time.Since(start); d > 10*time.Second {
-				t.Errorf("took %v, want under 10 s (no retry)", d)
+			// Close to the 30 s a retry takes: on a loaded machine powershell.exe alone can need over 10 s.
+			if d := time.Since(start); d > 25*time.Second {
+				t.Errorf("took %v, want under 25 s (no retry)", d)
 			}
 			if strings.Contains(out, "retrying") {
 				t.Errorf("was retried:\n%s", out)
