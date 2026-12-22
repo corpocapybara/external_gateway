@@ -17,6 +17,7 @@ none
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0115 · draft · server · S — grafana.query: read-only Flux queries on listed Flux datasources
 - EG0116 · draft · ops-config · XS — grafana.es: allow the index pattern logs-*
+- EG0120 · draft · unset · M — GitLab reads lack paging and dates: page on gitlab.mr_discussions, merged_at on gitlab.mr, created_at on notes
 
 ## P3
 
