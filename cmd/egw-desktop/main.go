@@ -40,6 +40,7 @@ type app struct {
 	lastCheck   time.Time
 	notified    map[string]bool
 	checking    bool
+	checkAgain  bool // checkAll was asked for during a run
 	rechecking  map[string]int
 	onChange    func()
 	// consents are the pending Google consents per workspace, from the 30 s poll (EG0100).

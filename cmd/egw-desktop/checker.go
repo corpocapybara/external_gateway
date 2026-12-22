@@ -182,29 +182,33 @@ func (a *app) recheck(ws string) {
 func (a *app) checkAll() {
 	a.mu.Lock()
 	if a.checking {
+		a.checkAgain = true // the running check may have read the state from before this call
 		a.mu.Unlock()
 		return
 	}
 	a.checking = true
 	a.mu.Unlock()
-	a.changed()
 
-	var wg sync.WaitGroup
-	for _, ws := range a.workspaceNames() {
-		wg.Add(1)
-		go func(ws string) {
-			defer wg.Done()
-			a.refresh(ws, true)
-		}(ws)
+	for again := true; again; {
+		a.changed()
+		var wg sync.WaitGroup
+		for _, ws := range a.workspaceNames() {
+			wg.Add(1)
+			go func(ws string) {
+				defer wg.Done()
+				a.refresh(ws, true)
+			}(ws)
+		}
+		wg.Wait()
+
+		a.mu.Lock()
+		again = a.checkAgain
+		a.checking, a.checkAgain = again, false
+		a.lastCheck = time.Now()
+		a.mu.Unlock()
+		a.notifyNew()
+		a.changed()
 	}
-	wg.Wait()
-
-	a.mu.Lock()
-	a.checking = false
-	a.lastCheck = time.Now()
-	a.mu.Unlock()
-	a.notifyNew()
-	a.changed()
 }
 
 func (a *app) checkLoop() {
