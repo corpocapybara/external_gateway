@@ -1,8 +1,10 @@
 package policy
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"regexp"
@@ -335,6 +337,27 @@ func NewRegistry(opsConfigPath string) (*OperationRegistry, error) {
 	}
 
 	return reg, nil
+}
+
+// CheckOpsFile reports whether this build can run the operations file: everything
+// NewRegistry refuses, plus any key this build does not know. A normal load ignores
+// such a key, so an exe older than the file would silently drop the op block, and a
+// restriction with it. The deploy runs this before it stops a gateway (EG0114).
+func CheckOpsFile(path string) error {
+	if _, err := NewRegistry(path); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("reading operations file: %w", err)
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	// An empty file is io.EOF here; NewRegistry accepts it.
+	if err := dec.Decode(&OperationsConfig{}); err != nil && err != io.EOF {
+		return fmt.Errorf("operations file %s has keys this egw.exe does not know: %w", path, err)
+	}
+	return nil
 }
 
 func (r *OperationRegistry) loadFromFile(path string) error {
