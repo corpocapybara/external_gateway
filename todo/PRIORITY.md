@@ -16,6 +16,7 @@ none
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0114 · draft · deploy · S — The egw deploy checks the config against the binary before it swaps either: run the new `egw.exe` in a config-
+- EG0115 · draft · server · S — grafana.query: read-only Flux queries on listed Flux datasources
 
 ## P3
 
