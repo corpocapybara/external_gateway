@@ -1,0 +1,54 @@
+# EG0115 design: grafana.query: read-only Flux queries on listed Flux datasources
+
+## Decisions in brief
+- D1: `ds_query` gets an optional second list, `flux_datasource_uids`; a uid's list picks its guard, so the InfluxQL guard stays as it is (§D1).
+- D2: enabled because the Flux datasource's token is read-only: same token as the InfluxQL datasource, created with a read-bucket scope only (§D2).
+- D3: a Flux query may carry only known keys, exact case; `options` is refused because Grafana splices its values into the text unescaped (§D3).
+- D4: the guard tokenizes the text like Flux's scanner and refuses what it cannot classify; comments, `${`, `\/` and quotes in a regex are refused rather than parsed (§D4).
+- D5: `to`, `wideTo` and `cardinality` are refused as identifiers wherever they stand, except as a `name:` label; `from` only as `from(bucket: "...")` or `array.from(`, `buckets` only as `buckets()` (§D5).
+- D6: imports come from a fixed list of packages without I/O; `option`, `builtin`, `package`, `testcase` are refused (§D6).
+- D7: Grafana's text macros are allowed only as `v.timeRangeStart`, `v.timeRangeStop`, `v.windowPeriod`, each standing alone (§D7).
+
+## Acceptance
+Restated from the todo, whose list is authoritative: (1) load rules of `flux_datasource_uids`; (2) allowed Flux reads forwarded unchanged; (3) write, outbound and hiding forms refused with no request, also on `?dry_run=true`; (4) InfluxQL uids keep today's guard, `datasourceId` and nested datasources are refused for both kinds; (5) live: a Flux read returns a frame, a write form is refused under `?dry_run=true`.
+
+## Anchors
+- `internal/policy/dsquery.go`: `DsQuerySpec`, `checkDsQuery`.
+- `internal/server/ds_query.go`: `buildDsQuery`, `dsQueryRefusal`, `readOnlyInfluxQL`.
+- `internal/server/server.go`: the `op.DsQuery` branches in `handleDryRun` and `executeHttpConnector` (both call `buildDsQuery`, so neither changes).
+- `docs/design/EG0110-grafana-query.md`: D3, D4.
+
+## Decisions
+**D1 Config.** `ds_query: {datasource_uids: [...], flux_datasource_uids: [...]}`. `datasource_uids` stays required. Load refuses an empty uid in either list and a uid in both. `Allows` covers both lists; `IsFlux(uid)` picks the guard. Rejected: guessing the language from the text (the datasource decides how the text runs).
+
+**D2 Read-only token.** The Grafana provisioning repo renders one variable into both the InfluxQL and the Flux datasource of the metrics bucket: the InfluxDB token described `grafana`, created by `influx auth create` with `--read-bucket` for that bucket and no write scope (read 2026-12-22). The owner confirmed that credential read-only on 2026-12-21. Nothing was probed with a write. Residual: datasources are `editable` in Grafana, so a hand edit could differ from the repo. The guard is the second layer, and the only one against Flux that sends data out (`http`, `sql`, `from(host:)`), which a read-only token does not stop.
+
+**D3 Query keys.** Grafana decodes `options: {bucket, defaultBucket, organization}` from the query and pastes the values, quoted but not escaped, over `v.bucket` and the like (grafana v11.0.0 `pkg/tsdb/influxdb/flux/macros.go`, `query_models.go`), so Flux could sit outside `query`. A Flux query may hold only `refId`, `datasource`, `query`, `rawQuery`, `intervalMs`, `maxDataPoints`, `resultFormat`, `hide`, exact case (Go decodes keys case-insensitively). `rawQuery` must be `true`, `query` a string.
+
+**D4 Tokenizer.** Follows `libflux/flux-core/src/scanner/scanner.rl` and the parser's `peek_with_regex`, called only where an operand is expected. Per token:
+- Strings: escapes `\n \r \t \\ \"` only; `${` and an unterminated string are refused. String content is never code.
+- `/` after an operand (identifier, number, string, `)`, `]`) divides; after an operator, comma, colon, opening bracket or an expression keyword it opens a regex. After `}`, `<-`, an import path or at the start it is refused, since either reading is possible there. A regex body holding `"`, `\/` or a newline, or with no end, is refused.
+- `//` outside a string is refused: a comment cannot be told from a regex end without the full parser.
+- Numbers, durations and times are matched whole and may not touch a following letter, digit or `_`: Flux reads `5mto(` as `5m`, `to(`.
+- Any other character outside strings and regexes (non-ASCII, `@`, `?`, `$`, `;`, backslash) is refused.
+
+**D5 Identifiers.** Prelude functions that write or reach another host are `to`, `wideTo`, `from`, `buckets`, `cardinality` (`stdlib/influxdata/influxdb/influxdb.flux`; `stdlib/universe/universe.flux` has none). `to`, `wideTo`, `cardinality` are refused as any identifier token, so `x = to`, `f(to)`, `r.to` fail too. `from` must read exactly `from(bucket: "<string>")` or follow `array.`; `buckets` must read `buckets()`; this shuts out `host:` and `token:`. All five are allowed directly before `:` (`date.sub(from: now(), d: 1h)`): a label, not a reference.
+
+**D6 Statements.** Imports, aliased or not: `array`, `date`, `experimental/aggregate`, `influxdata/influxdb/schema`, `join`, `math`, `regexp`, `strings`, `timezone`, `types`. Each was read: none exports a write or network function. `experimental`, `http`, `sql`, `influxdata/influxdb/monitor` and all others are refused. `option` could replace a package hook such as `schema._from`.
+
+**D7 Macros.** Before Flux sees the text, Grafana replaces `<letters>.<name>` for six names with a plain replace-all, also inside longer words: with `v.bucket` elsewhere, `v.bucketto(` becomes `"..."to(`. So in the raw text, strings included, `.` followed by one of the six names is refused, except `v.timeRangeStart`, `v.timeRangeStop` and `v.windowPeriod` with no letter, digit, `_` or `.` before the `v` and no letter, digit or `_` after the name. `$__interval` is refused outside strings by D4 and harmless inside.
+
+False refusals are accepted: a tag named `to` must be read as `r["to"]`, comments must be removed.
+
+Rejected: a text match on `to(` (misses aliases, `|> to (`, and D3/D7, refuses strings); running Flux's own parser (Rust or cgo, and it would not see Grafana's rewriting).
+
+## Test plan
+`go run ./cmd/tools/gotest2junit -race -count=1 ./internal/policy/ ./internal/server/`
+1. Acceptance 1: `TestLoadDsQuery` (flux list accepted, empty uid, uid in both lists, flux list alone); `TestExampleGrafanaQueryOp`.
+2. Acceptance 2: `TestGrafanaQueryFluxAllowed` (exact body forwarded per case).
+3. Acceptance 3: `TestGrafanaQueryFluxRefused` (one case per D3 to D7 rule, no upstream request), `TestGrafanaQueryFluxDryRun`.
+4. Acceptance 4: `TestGrafanaQueryDatasourceAllowList` and `TestGrafanaQueryReadOnlyGuard` unchanged; Flux-uid cases in `TestGrafanaQueryFluxRefused`.
+5. Acceptance 5: live on the branch build, recorded `test.kind=e2e`.
+
+## Not changed
+The InfluxQL guard, the tunnel, the response path. Docs: `.ai/OPERATIONS.md` "ds_query", `docs/TELEPORT.md`, the operations sample.
