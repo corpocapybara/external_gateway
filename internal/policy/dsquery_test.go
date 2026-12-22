@@ -34,6 +34,10 @@ func TestLoadDsQuery(t *testing.T) {
 		{"empty list", "[metrics]", "[]", false},
 		{"no list", "{datasource_uids: [metrics]}", "{}", false},
 		{"empty uid", "[metrics]", "[metrics, '']", false},
+		{"flux list", "[metrics]", "[metrics], flux_datasource_uids: [flux]", true},
+		{"flux list alone", "datasource_uids", "flux_datasource_uids", false},
+		{"empty flux uid", "[metrics]", "[metrics], flux_datasource_uids: ['']", false},
+		{"uid in both lists", "[metrics]", "[metrics], flux_datasource_uids: [flux, metrics]", false},
 		{"no queries", "      queries: {type: array, required: true, max_items: 10}\n", "", false},
 		{"no from", "      from: {type: string, required: true}\n", "", false},
 		{"no to", "      to: {type: string, required: true}\n", "", false},
@@ -78,7 +82,8 @@ func TestExampleGrafanaQueryOp(t *testing.T) {
 	}
 	op, ok := reg.Get("grafana.query")
 	if !ok || op.Site != "grafana" || op.Path != "/api/ds/query" || op.Method != "POST" || op.Params["queries"].MaxItems != 10 ||
-		op.DsQuery == nil || !op.DsQuery.Allows("influxdb-metrics") || op.DsQuery.Allows("other") {
+		op.DsQuery == nil || !op.DsQuery.Allows("influxdb-metrics") || op.DsQuery.Allows("other") ||
+		op.DsQuery.IsFlux("influxdb-metrics") || !op.DsQuery.Allows("influxdb-metrics-flux") || !op.DsQuery.IsFlux("influxdb-metrics-flux") {
 		t.Fatalf("%+v", op)
 	}
 }
