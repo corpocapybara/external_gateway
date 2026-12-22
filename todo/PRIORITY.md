@@ -18,7 +18,7 @@ none
 - EG0115 · draft · server · S — grafana.query: read-only Flux queries on listed Flux datasources
 - EG0116 · draft · ops-config · XS — grafana.es: allow the index pattern logs-*
 - EG0117 · draft · deploy · S — Gateway deploys outside the EG0114 check: egw-desktop publish and a failed final start in update.ps1
-- EG0118 · draft · cli-tools · S — egw-desktop publish checks config and ops with the installed egw.exe first, and a failed elevated action is reported · part of EG0117
+- EG0118 · tested · cli-tools · S — egw-desktop publish checks config and ops with the installed egw.exe first, and a failed elevated action is reported · part of EG0117
 - EG0119 · draft · deploy · S — deploy/update.ps1 exits non-zero when a gateway does not come up after the deploy · part of EG0117
 
 ## P3
