@@ -69,6 +69,13 @@ func TestMsearchMatchesWildcard(t *testing.T) {
 		{"logs-acme.*", "logs-acme.a,logs-b", false},
 		{"logs-*-acme", "logs-*", false},
 		{"logs-*-acme", "logs-a*-acme", true},
+		{"logs-*", "logs-*", true},
+		{"logs-*", "logs-postgresql.log-*", true},
+		{"logs-*", "*", false},
+		{"logs-*", "logstash-x", false},
+		{"logs-*", "metrics-*", false},
+		{"logs-*", ".kibana", false},
+		{"logs-*", "logs-a,logs-b", false},
 		{"logs-acme.one", "logs-acme.*", false},
 		{"logs-acme.one", "logs-acme.one", true},
 	} {
