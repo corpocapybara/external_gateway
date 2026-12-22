@@ -7,9 +7,11 @@ package deploy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +112,15 @@ type deployRun struct {
 // missingOps names a workspace with no ops file.
 func runUpdate(t *testing.T, exe, missingOps string) deployRun {
 	t.Helper()
+	return runUpdateServices(t, exe, missingOps, nil)
+}
+
+// runUpdateServices is runUpdate with, per workspace, how its service behaves: "" starts, "dead" stays
+// stopped, "gone" is no longer found once it was started, "absent" is not installed. The script is
+// called with &, as set-gitlab-token.ps1 and Provision-Slack.ps1 do; the caller prints CALLER=<its
+// exit code> after it and passes that code on.
+func runUpdateServices(t *testing.T, exe, missingOps string, services map[string]string) deployRun {
+	t.Helper()
 	root := t.TempDir()
 	repo, install, tmp := filepath.Join(root, "repo"), filepath.Join(root, "install"), filepath.Join(root, "tmp")
 	for _, f := range []string{"update.ps1", "deploylib.ps1", "workspaces.ps1"} {
@@ -138,11 +149,20 @@ func runUpdate(t *testing.T, exe, missingOps string) deployRun {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `
-$global:status = 'Running'
-function Get-Service { [CmdletBinding()] param($Name) [pscustomobject]@{ Name = $Name; Status = $global:status } }
-function Stop-Service { [CmdletBinding()] param($Name) Write-Host "SVC=stop $Name"; $global:status = 'Stopped' }
-function Start-Service { [CmdletBinding()] param($Name) Write-Host "SVC=start $Name"; $global:status = 'Running' }
-& '`+filepath.Join(repo, "deploy", "update.ps1")+`' -InstallDir '`+install+`' -GoExe '`+stub+`'`)
+$ErrorActionPreference = 'Stop'
+$global:kind = @{ 'egw-`+goodWS+`' = '`+services[goodWS]+`'; 'egw-`+testWS+`' = '`+services[testWS]+`' }
+$global:status = @{}
+foreach ($n in $global:kind.Keys) { if ($global:kind[$n] -ne 'absent') { $global:status[$n] = 'Running' } }
+function Get-Service { [CmdletBinding()] param($Name)
+    if ($global:status[$Name]) { [pscustomobject]@{ Name = $Name; Status = $global:status[$Name] } } else { Write-Error "no service $Name" } }
+function Stop-Service { [CmdletBinding()] param($Name)
+    if ($global:status[$Name]) { Write-Host "SVC=stop $Name"; $global:status[$Name] = 'Stopped' } else { Write-Error "no service $Name" } }
+function Start-Service { [CmdletBinding()] param($Name)
+    Write-Host "SVC=start $Name"
+    switch ($global:kind[$Name]) { 'dead' { Write-Error "cannot start $Name" } 'gone' { $global:status.Remove($Name) } default { $global:status[$Name] = 'Running' } } }
+& '`+filepath.Join(repo, "deploy", "update.ps1")+`' -InstallDir '`+install+`' -GoExe '`+stub+`'
+Write-Host "CALLER=$LASTEXITCODE"
+exit $LASTEXITCODE`)
 	cmd.Env = append(os.Environ(), "TEMP="+tmp, "TMP="+tmp)
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
@@ -217,6 +237,7 @@ func TestUpdateDeploysCheckedConfig(t *testing.T) {
 	if got := strings.Join(r.calls, ","); got != "stop egw-"+goodWS+",stop egw-"+testWS+",start egw-"+goodWS+",start egw-"+testWS {
 		t.Errorf("service calls %q\n%s", got, r.out)
 	}
+	assertDeployDone(t, r)
 	built, err := os.ReadFile(exe)
 	if err != nil {
 		t.Fatal(err)
@@ -231,6 +252,91 @@ func TestUpdateDeploysCheckedConfig(t *testing.T) {
 	for ws, ops := range map[string]string{goodWS: goodOps, testWS: testOps} {
 		assertContent(t, filepath.Join(r.install, ws, "config.yaml"), testConfig)
 		assertContent(t, filepath.Join(r.install, ws, "operations.yaml"), ops)
+	}
+}
+
+// acceptingExe stands in for an egw.exe that accepts every config, and builds faster than the real one.
+func acceptingExe(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "main.go"), "package main\n\nfunc main() {}\n")
+	exe := filepath.Join(dir, "built.exe")
+	if out, err := exec.Command("go", "build", "-o", exe, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	return exe
+}
+
+// A gateway that does not come up fails the deploy, after the others were started; the calling
+// script goes on and sees exit code 1 (EG0119).
+func TestUpdateReportsFailedStart(t *testing.T) {
+	skipSlow(t)
+	t.Parallel()
+	exe := acceptingExe(t)
+	for _, c := range []struct {
+		name     string
+		services map[string]string
+		failed   []string
+	}{
+		{"first fails", map[string]string{goodWS: "dead"}, []string{goodWS}},
+		{"both fail", map[string]string{goodWS: "dead", testWS: "dead"}, []string{goodWS, testWS}},
+		{"first not found after its start", map[string]string{goodWS: "gone"}, []string{goodWS}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := runUpdateServices(t, exe, "", c.services)
+			var exit *exec.ExitError
+			if !errors.As(r.err, &exit) || exit.ExitCode() != 1 {
+				t.Errorf("got %v, want exit code 1", r.err)
+			}
+			if got := outputLines(r.out, "CALLER="); len(got) != 1 || got[0] != "1" {
+				t.Errorf("the calling script saw %q, want 1", got)
+			}
+			if got := strings.Join(r.calls, ","); !strings.HasSuffix(got, ",start egw-"+goodWS+",start egw-"+testWS) {
+				t.Errorf("service calls %q, want both started", got)
+			}
+			if want := "not running: egw-" + strings.Join(c.failed, ", egw-"); len(outputLines(r.out, "Deploy failed: files copied, but "+want)) != 1 {
+				t.Errorf("output lacks %q", want)
+			}
+			for _, ws := range []string{goodWS, testWS} {
+				if failed := strings.Contains(r.out, "egw-"+ws+" failed to start"); failed != slices.Contains(c.failed, ws) {
+					t.Errorf("%s reported as failed: %v", ws, failed)
+				}
+			}
+			if strings.Contains(r.out, "Deploy done") {
+				t.Error("output says Deploy done")
+			}
+			if t.Failed() {
+				t.Log(r.out)
+			}
+		})
+	}
+}
+
+func TestUpdateSkipsServiceNotInstalled(t *testing.T) {
+	skipSlow(t)
+	t.Parallel()
+	r := runUpdateServices(t, acceptingExe(t), "", map[string]string{goodWS: "absent"})
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	if got := strings.Join(r.calls, ","); got != "stop egw-"+testWS+",start egw-"+testWS {
+		t.Errorf("service calls %q", got)
+	}
+	assertDeployDone(t, r)
+	if !strings.Contains(r.out, "egw-"+goodWS+" not installed, skipping") {
+		t.Errorf("the skipped service is not named\n%s", r.out)
+	}
+}
+
+// assertDeployDone: the script said so, and its caller saw exit code 0.
+func assertDeployDone(t *testing.T, r deployRun) {
+	t.Helper()
+	if got := outputLines(r.out, "CALLER="); len(got) != 1 || got[0] != "0" {
+		t.Errorf("the calling script saw %q, want 0\n%s", got, r.out)
+	}
+	if got := outputLines(r.out, "Deploy done: "); len(got) != 1 {
+		t.Errorf("output lacks Deploy done\n%s", r.out)
 	}
 }
 
