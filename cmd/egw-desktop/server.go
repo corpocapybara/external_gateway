@@ -201,10 +201,11 @@ func (a *app) apiAdminRegenerate(r *http.Request) (interface{}, error) {
 	if _, err := a.setAdminToken(req.WS); err != nil {
 		return nil, err
 	}
-	if _, err := a.runElevated("publish", req.WS, "", true); err != nil {
+	_, err := a.runElevated("publish", req.WS, "", true)
+	go a.refresh(req.WS, true) // after a failure too: the files can be in place with the gateway down
+	if err != nil {
 		return nil, fmt.Errorf("the new admin token is saved to the source config and agent-keys.txt, but publishing failed: %w", err)
 	}
-	go a.refresh(req.WS, true)
 	return map[string]string{"ok": "admin token stored in agent-keys.txt as " + adminLabel(req.WS)}, nil
 }
 
@@ -216,10 +217,14 @@ func (a *app) apiService(r *http.Request) (interface{}, error) {
 	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
-	if _, err := a.runElevated("service", req.WS, req.Action, false); err != nil {
+	if !validName.MatchString(req.WS) {
+		return nil, fmt.Errorf("invalid workspace")
+	}
+	_, err := a.runElevated("service", req.WS, req.Action, false)
+	go a.refresh(req.WS, true) // after a failure too: a restart can have stopped the gateway
+	if err != nil {
 		return nil, err
 	}
-	go a.refresh(req.WS, true)
 	return ok(), nil
 }
 
@@ -258,6 +263,10 @@ func (a *app) apiPublish(r *http.Request) (interface{}, error) {
 	if err := decode(r, &req); err != nil {
 		return nil, err
 	}
+	if !validName.MatchString(req.WS) {
+		return nil, fmt.Errorf("invalid workspace")
+	}
+	defer a.recheck(req.WS) // after a failure too: the files can be in place with the gateway down
 	if _, err := a.runElevated("publish", req.WS, "", req.Restart); err != nil {
 		return nil, err
 	}
@@ -271,7 +280,6 @@ func (a *app) apiPublish(r *http.Request) (interface{}, error) {
 			how = "restarted (reload was refused: " + err.Error() + ")"
 		}
 	}
-	a.recheck(req.WS)
 	return map[string]string{"ok": "published and " + how}, nil
 }
 
