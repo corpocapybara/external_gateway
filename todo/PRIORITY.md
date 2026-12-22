@@ -17,8 +17,6 @@ none
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0115 · draft · server · S — grafana.query: read-only Flux queries on listed Flux datasources
 - EG0116 · draft · ops-config · XS — grafana.es: allow the index pattern logs-*
-- EG0117 · draft · deploy · S — Gateway deploys outside the EG0114 check: egw-desktop publish and a failed final start in update.ps1
-- EG0119 · tested · deploy · S — deploy/update.ps1 exits non-zero when a gateway does not come up after the deploy · part of EG0117
 
 ## P3
 
