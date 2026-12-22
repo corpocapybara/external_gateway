@@ -31,6 +31,7 @@ var (
 	svcInstall = flag.Bool("install", false, "Install as Windows service")
 	svcRemove  = flag.Bool("remove", false, "Remove Windows service")
 	svcName    = flag.String("svc-name", "external_gateway", "Windows service name")
+	checkOnly  = flag.Bool("check-config", false, "Check that this exe can load --config and --ops, then exit (0 ok, 1 refused); starts nothing")
 )
 
 type program struct {
@@ -68,6 +69,11 @@ func main() {
 		os.Exit(teleportlogin.Main(os.Args[2:]))
 	}
 	flag.Parse()
+
+	// Before the log file is opened: a check must leave no trace of a start (EG0114).
+	if *checkOnly {
+		os.Exit(checkConfig(*configPath, *opsPath, os.Stdout))
+	}
 
 	// Under the SCM stderr goes nowhere: also write the log to a file, opened
 	// before the config so a config-load failure is persisted too (EG0065).
