@@ -50,7 +50,7 @@ const grafanaOps = `operations:
       queries: {type: array, required: true, max_items: 10}
       from: {type: string, required: true}
       to: {type: string, required: true}
-    ds_query: {datasource_uids: [metrics]}
+    ds_query: {datasource_uids: [metrics], flux_datasource_uids: [flux]}
 `
 
 type stubProc struct {

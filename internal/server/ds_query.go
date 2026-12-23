@@ -61,6 +61,9 @@ func dsQueryRefusal(spec *policy.DsQuerySpec, query map[string]interface{}) stri
 			return "nested datasource reference not allowed"
 		}
 	}
+	if spec.IsFlux(uid) {
+		return fluxRefusal(query)
+	}
 	if !readOnlyInfluxQL(query) {
 		return "only raw InfluxQL SELECT/SHOW is allowed"
 	}

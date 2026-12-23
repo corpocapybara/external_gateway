@@ -99,15 +99,16 @@ or whitespace). Only on an `http-rest` `POST` op outside slack, without `body_te
 `multipart`, and with `headers: {Content-Type: application/x-ndjson}` (load refuses the op without it). Neither param goes into the query string. The pattern limits the target index only: `query` can reference other
 indices the datasource reads (`docs/TELEPORT.md` "App tunnels").
 
-## Grafana datasource query (`ds_query`, EG0110)
+## Grafana datasource query (`ds_query`, EG0110, EG0115)
 
-`ds_query: {datasource_uids: [<uid>, ...]}` builds the `/api/ds/query` body from the required params `queries`
+`ds_query: {datasource_uids: [<uid>, ...], flux_datasource_uids: [<uid>, ...]}` builds the `/api/ds/query` body from the required params `queries`
 (array, with `max_items` from 1 to 10), `from` and `to` (strings, e.g. `now-1h`, `now`); none goes into the query string.
 Only on an `http-rest` `POST` op outside slack with `path: /api/ds/query`, without `body_template`, `multipart`,
-`msearch` or a file content handler; load refuses the other shapes, an empty uid list and a `Content-Type` header
+`msearch` or a file content handler; load refuses the other shapes, an empty `datasource_uids` and a `Content-Type` header
 (any letter case) other than exactly `Content-Type: application/json`. An integer above 2^53 in `queries`, or in an
 `msearch` `query` (a `search_after` value), is sent with the digits given, and every op's JSON reply keeps the
-upstream's digits (EG0111).
+upstream's digits (EG0111). The optional `flux_datasource_uids` names the Flux datasources (no uid in both lists):
+the list a uid is in picks its guard.
 
 Every query is checked before anything is sent, also on `?dry_run=true`; one refusal (403 `rule: constraint`) refuses the whole request:
 
@@ -115,13 +116,27 @@ Every query is checked before anything is sent, also on `?dry_run=true`; one ref
   the top level (any letter case), is refused. Expression queries (`__expr__`) are refused unless `__expr__` is
   listed; a listed one must still pass the read-only guard, which an expression carrying `rawQuery: true` and a
   `SELECT` text does. Do not list `__expr__`.
-- Read-only guard: `rawQuery` is the JSON `true` and `query` is a string whose `;`-separated statements each start
+- Read-only guard, `datasource_uids`: `rawQuery` is the JSON `true` and `query` is a string whose `;`-separated statements each start
   with `SELECT` or `SHOW` and hold no word ending in `INTO` (quoted too, so some harmless queries are refused).
   Builder-mode and Flux queries are refused, as are a `query` text containing `|>` (the Flux pipe) and a query
   object with a `rawSql` key (the guard reads only `query`).
-- Limits of the guard: it reads the query text as InfluxQL and cannot see the datasource's query language. On a
-  Flux datasource the text runs as Flux, which these word checks do not parse (`|>` is refused, other forms are not
-  ruled out). List only InfluxQL datasources whose credentials are read-only.
+- The gateway cannot see a datasource's query language: a Flux datasource goes in `flux_datasource_uids` only, never
+  in `datasource_uids`, whose word checks do not parse Flux. List only datasources whose credentials are read-only.
+- Read-only guard, `flux_datasource_uids` (each refusal names its reason; why: `docs/design/EG0115-grafana-flux.md`):
+  - Keys: only `refId`, `datasource`, `query`, `rawQuery` (`true`), `intervalMs`, `maxDataPoints`, `resultFormat`,
+    `hide`. `options` is refused: Grafana pastes its values into the text.
+  - Reads: `from(bucket: "<name>")` written exactly so, `buckets()`, `array.from(`. `to`, `wideTo` and `cardinality`
+    are refused as names, also behind leading underscores (read a column so named as `r["to"]`; a `to:` label is
+    fine), and so is a string such as `"_from"` that names one of the five behind an underscore.
+  - Imports: `array`, `date`, `experimental/aggregate`, `influxdata/influxdb/schema`, `join`, `math`, `regexp`,
+    `strings`, `timezone`, `types`. `option`, `builtin`, `package`, `testcase` are refused.
+  - Variables: `v.timeRangeStart`, `v.timeRangeStop`, `v.windowPeriod`, each standing alone. Any other `.bucket`,
+    `.defaultBucket` or `.organization` is refused wherever it stands (string, comment, `r.bucket`), not only on
+    `v`: Grafana replaces such names in the text. Read a column so named as `r["bucket"]`.
+  - No `$` in strings and no escape but `\n \r \t \\ \"`; no `"` or `\/` in a regex, which closes on its line. No
+    non-ASCII character outside strings, regexes and comments.
+  - Also refused: unbalanced brackets, a `/` that could divide or open a regex (after `}`, `<-`, `.`, at the start
+    of the text or right after the imports), and a number touching a name or another number (`5mto`, `5m3`).
 
 ## Jira attachment content (`jira_attachment_content`, EG0008)
 
