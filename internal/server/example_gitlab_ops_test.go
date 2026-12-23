@@ -100,10 +100,13 @@ func TestExampleGitlabReadOps(t *testing.T) {
 		t.Errorf("discussions shaping:\n got %s\nwant %s", got, want)
 	}
 
-	if code, out = call("gitlab.mr_discussions", `{"project_id":"acmeco/core","mr_iid":7}`, `[]`); code != 200 {
-		t.Errorf("discussions default page: HTTP %d: %v", code, out)
+	// The caller's per_page is forwarded, page defaults to 1, and 100 is still inside the max.
+	for perPage, query := range map[string]string{"1": "page=1&per_page=1", "100": "page=1&per_page=100"} {
+		if code, out = call("gitlab.mr_discussions", `{"project_id":"acmeco/core","mr_iid":7,"per_page":`+perPage+`}`, `[]`); code != 200 {
+			t.Errorf("discussions per_page %s: HTTP %d: %v", perPage, code, out)
+		}
+		wantReq("discussions per_page "+perPage, "GET /projects/acmeco%2Fcore/merge_requests/7/discussions?"+query)
 	}
-	wantReq("discussions default page", "GET /projects/acmeco%2Fcore/merge_requests/7/discussions?page=1&per_page=100")
 
 	code, out = call("gitlab.mr", `{"project_id":"acmeco/core","mr_iid":7}`,
 		`{"id":1,"iid":7,"title":"t","state":"merged","created_at":"2026-12-01T10:00:00.000Z","merged_at":"2026-12-03T09:00:00.000Z","merge_commit_sha":"abc"}`)
