@@ -19,7 +19,7 @@ none
 
 ## P3
 
-- EG0111 · in-testing · server · S — Integers above 2^53 lose precision in op params and op responses (float64 decode): search_after cursors in msearch and ds_query bodies
+- EG0111 · tested · server · S — Integers above 2^53 lose precision in op params and op responses (float64 decode): search_after cursors in msearch and ds_query bodies
 - EG0113 · in-testing · server · S — Dry run and load checks differ between msearch and ds_query (dry run allows a refused msearch index; ds_query does not pin Content-Type)
 - EG0121 · draft · ops-config · S — Follow-ups: ops-config
 
