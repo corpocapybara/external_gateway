@@ -228,6 +228,64 @@ func TestGrafanaRefusedIndexStartsNoTunnel(t *testing.T) {
 	}
 }
 
+// A dry run refuses the index the real call refuses (EG0113).
+func TestGrafanaESDryRun(t *testing.T) {
+	g := newGrafanaHarness(t)
+	code, out := g.call(t, "grafana.es?dry_run=true", `{"index":"logs-x","query":{}}`)
+	if code != 403 || !strings.Contains(out, `"rule":"constraint"`) || !strings.Contains(out, "index must be") {
+		t.Errorf("refused index: %d %s", code, out)
+	}
+	if code, out := g.call(t, "grafana.es?dry_run=true", esBody); code != 200 || !strings.Contains(out, `"decision":"allow"`) {
+		t.Errorf("allowed: %d %s", code, out)
+	}
+	if len(g.hits()) != 0 || g.runner.runs != 0 || len(g.runner.procs) != 0 {
+		t.Errorf("dry run ran something: %q", g.hits())
+	}
+}
+
+// Integers above 2^53 keep every digit, to the upstream and back (EG0111).
+func TestGrafanaBigIntegerExact(t *testing.T) {
+	g := newGrafanaHarness(t)
+	g.set(func(w http.ResponseWriter) { w.Write([]byte(`{"responses":[{"hits":[{"sort":[9007199254740993]}]}]}`)) })
+	// Not g.call: its port check could match digits of the number.
+	post := func(op, body string) string {
+		r := httptest.NewRequest(http.MethodPost, "/v1/workspaces/w/op/"+op, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+credAgentTok)
+		w := httptest.NewRecorder()
+		g.s.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	const query = `{"search_after":[9007199254740993,-9007199254740993],"x":{"y":[9007199254740993]}}`
+	out := post("grafana.es", `{"index":"logs-acme.app","query":`+query+`}`)
+	if !strings.Contains(out, `"sort":[9007199254740993]`) {
+		t.Errorf("reply: %s", out)
+	}
+	post("grafana.query", dsBody(dsRaw(`"maxDataPoints":9007199254740993,"model":{"n":[-9007199254740993]}`)))
+	want := []string{
+		"application/x-ndjson /api/datasources/proxy/uid/elasticsearch-api/_msearch " + `{"index":"logs-acme.app"}` + "\n" + query + "\n",
+		`application/json /api/ds/query {"from":"now-1h","queries":[{"datasource":{"uid":"metrics"},"maxDataPoints":9007199254740993,` +
+			`"model":{"n":[-9007199254740993]},"query":"SELECT 1","rawQuery":true}],"to":"now"}`,
+	}
+	if hits := g.hits(); len(hits) != 2 || hits[0] != want[0] || hits[1] != want[1] {
+		t.Errorf("sent %q", hits)
+	}
+}
+
+// An upstream body that is not one JSON object is answered as text.
+func TestOpResponseNotJSONObject(t *testing.T) {
+	g := newGrafanaHarness(t)
+	for body, want := range map[string]string{
+		"plain text": `"upstream_body":"plain text"`,
+		`{"a":1} x`:  `"upstream_body":"{\"a\":1} x"`,
+		`null`:       `"upstream_body":"null"`,
+	} {
+		g.set(func(w http.ResponseWriter) { w.Write([]byte(body)) })
+		if code, out := g.call(t, "grafana.es", esBody); code != 200 || !strings.Contains(out, want) {
+			t.Errorf("%s: %d %s", body, code, out)
+		}
+	}
+}
+
 // The handler releases its use: the idle timer then stops the tunnel.
 func TestGrafanaTunnelReleasedAfterOp(t *testing.T) {
 	g := newGrafanaHarness(t)

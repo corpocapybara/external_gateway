@@ -534,12 +534,11 @@ func (s *Server) handleDryRun(w http.ResponseWriter, r *http.Request, tokenSHA, 
 		s.writeDeny(w, r, agentID, workspace, opID, "validation", err.Error())
 		return
 	}
-	// A refused datasource or query must not be answered "allow" (EG0110).
-	if op.DsQuery != nil {
-		if _, err := buildDsQuery(op.DsQuery, params); err != nil {
-			s.writeDeny(w, r, agentID, workspace, opID, "constraint", err.Error())
-			return
-		}
+	// A refused index, datasource or query must not be answered "allow"
+	// (EG0110, EG0113).
+	if _, err := buildOpBody(op, params); err != nil {
+		s.writeDeny(w, r, agentID, workspace, opID, "constraint", err.Error())
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -598,8 +597,10 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 	}
 
 	var params map[string]interface{}
+	var body []byte
 	if r.Body != nil {
-		body, readErr := io.ReadAll(r.Body)
+		var readErr error
+		body, readErr = io.ReadAll(r.Body)
 		var tooLarge *http.MaxBytesError
 		if errors.As(readErr, &tooLarge) {
 			s.metrics.Rejected(workspace, opID)
@@ -646,6 +647,7 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 		deny("tunnel", err.Error())
 		return
 	}
+	exactBodyNumbers(op, body, params)
 
 	if op.Precheck == policy.PrecheckCommand {
 		if err := runPrecheckCommand(r.Context(), ws, op, params, workspace); err != nil {
@@ -726,8 +728,10 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 		return
 	}
 
-	var result map[string]interface{}
-	if err := json.Unmarshal(responseBody, &result); err != nil {
+	// Numbers keep the digits the upstream sent: a float64 decode would round
+	// an integer above 2^53 on its way to the agent (EG0111).
+	result := decodeJSONObject(responseBody)
+	if result == nil {
 		s.writeRedactedJSON(w, map[string]interface{}{
 			"request_id":      requestID,
 			"operation":       opID,
@@ -869,6 +873,38 @@ func checkTunnelAccess(st *runtimeState, ws *config.Workspace, op *policy.Operat
 	return nil
 }
 
+// buildOpBody is the request body an msearch or ds_query op sends, nil for any
+// other op. The dry run and the real call both go through it, so they refuse
+// the same requests (EG0113).
+func buildOpBody(op *policy.Operation, params map[string]interface{}) ([]byte, error) {
+	switch {
+	case op.Msearch != nil:
+		return buildMsearch(op.Msearch, params)
+	case op.DsQuery != nil:
+		return buildDsQuery(op.DsQuery, params)
+	}
+	return nil, nil
+}
+
+// exactBodyNumbers re-reads the param an msearch or ds_query body is built
+// from with its numbers as sent: the float64 decode rounds an integer above
+// 2^53, e.g. a search_after sort value (EG0111). Called after validation, which
+// expects float64; a param the request does not carry is left alone.
+func exactBodyNumbers(op *policy.Operation, raw []byte, params map[string]interface{}) {
+	key := ""
+	switch {
+	case op.Msearch != nil:
+		key = "query"
+	case op.DsQuery != nil:
+		key = "queries"
+	default:
+		return
+	}
+	if v, sent := decodeJSONObject(raw)[key]; sent {
+		params[key] = v
+	}
+}
+
 func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation, params map[string]interface{}, workspace string) (int, []byte, error) {
 	site, ok := ws.Sites[op.Site]
 	if !ok {
@@ -882,16 +918,9 @@ func (s *Server) executeHttpConnector(ws *config.Workspace, op *policy.Operation
 
 	// Built first: a refused index starts no tunnel and sends nothing (EG0109),
 	// as does a refused datasource or query (EG0110).
-	var builtBody []byte
-	if op.Msearch != nil {
-		if builtBody, err = buildMsearch(op.Msearch, params); err != nil {
-			return 0, nil, err
-		}
-	}
-	if op.DsQuery != nil {
-		if builtBody, err = buildDsQuery(op.DsQuery, params); err != nil {
-			return 0, nil, err
-		}
+	builtBody, err := buildOpBody(op, params)
+	if err != nil {
+		return 0, nil, err
 	}
 
 	baseURL := env.BaseURL
