@@ -19,3 +19,5 @@
 - 2026-12-22 EG0119 deploy/update.ps1 exits 1 and names the gateways that did not come up, instead of printing Deploy done
 - 2026-12-23 EG0116 grafana.es on the live workspace now searches any logs-* index (was one application's logs); docs/TELEPORT.md says what that exposes.
 - 2026-12-23 EG0120 gitlab.mr_discussions takes page and returns notes[].created_at; gitlab.mr returns merged_at (thp live ops and the sample ops)
+- 2026-12-23 EG0111 Integers above 2^53 keep every digit in msearch query and ds_query queries params and in every op's JSON reply; a null upstream body is answered as upstream_body
+- 2026-12-23 EG0113 Dry run of an msearch op now refuses an index outside index_pattern (403 constraint); a ds_query op with a Content-Type header other than application/json is refused at ops load
