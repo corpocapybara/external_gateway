@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,9 @@ func TestGrafanaQueryFluxAllowed(t *testing.T) {
 		`x = "a\n\r\t\\\"b v.timeRangeStart" y = (r) => r.a / 2.0 / (r.b) / r.c[0] / 1 z = "s" / 1 ` + read,
 		`g = (/a/) h = [/a/, /b/] k = if true then /a/ else /b/ f = (r) => { return r.a =~ /x/ } ` + read + ` |> filter(fn: (r) => regexp.matchRegexpString(r: /a/, v: r["to"]))`,
 		`from ( bucket : "app-metrics" ) |> range(start: -5m) |> total()`,
+		`k = (r) => { return /a/ } l = x and /a/ or /b/ m = not /a/ n = if /a/ then 1 else 2 o = exists /a/ ` + read,
+		`x = 1 != 2 y = 1 < 2 z = 1 > 2 a = 1 <= 2 b = 1 >= 2 c = 1 + 2 * 3 % 4 ^ 5 - 1 s = "from" t = 2026-12-01T10:00:00.123+01:00 ` + read,
+		"v.timeRangeStart\t|> yield()\r\n" + read + "\r\nx = v.windowPeriod",
 	} {
 		body := fluxBody(t, q, `,"refId":"A","intervalMs":1000,"maxDataPoints":500,"resultFormat":"time_series","hide":false`)
 		code, out := g.call(t, "grafana.query", body)
@@ -43,14 +47,28 @@ func TestGrafanaQueryFluxAllowed(t *testing.T) {
 		if code != 200 || len(hits) != i+1 {
 			t.Fatalf("%s: %d %s", q, code, out)
 		}
-		var sent struct{ Queries []map[string]interface{} }
-		if err := json.Unmarshal([]byte(strings.SplitN(hits[i], " ", 3)[2]), &sent); err != nil || sent.Queries[0]["query"] != q || len(sent.Queries[0]) != 8 {
-			t.Errorf("sent %q (%v)", hits[i], err)
-		}
+		sentAs(t, hits[i], body)
 	}
 	both := dsBody(dsRaw(""), `{"datasource":{"uid":"flux"},"rawQuery":true,"query":"buckets()"}`)
 	if code, out := g.call(t, "grafana.query", both); code != 200 {
-		t.Errorf("InfluxQL and Flux together: %d %s", code, out)
+		t.Fatalf("InfluxQL and Flux together: %d %s", code, out)
+	}
+	hits := g.hits()
+	sentAs(t, hits[len(hits)-1], both)
+}
+
+// sentAs asserts the upstream request carried the op's body unchanged.
+func sentAs(t *testing.T, hit, body string) {
+	t.Helper()
+	var sent, want interface{}
+	if err := json.Unmarshal([]byte(strings.SplitN(hit, " ", 3)[2]), &sent); err != nil {
+		t.Fatalf("sent %q: %v", hit, err)
+	}
+	if err := json.Unmarshal([]byte(body), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(sent, want) {
+		t.Errorf("sent %q, want %s", hit, body)
 	}
 }
 
@@ -91,6 +109,9 @@ func TestGrafanaQueryFluxRefused(t *testing.T) {
 		{`x = {from}`, from},
 		{`import "influxdata/influxdb/schema" schema._from(bucket: "b", host: "http://x")`, from},
 		{`schema._from(bucket: "b")`, from},
+		{`foo.from(host: "http://x")`, from},
+		{`schema.from(rows: [{a: 1}])`, from},
+		{`f = array.from`, from},
 		{`buckets(host: "http://x")`, buckets},
 		{`x = buckets`, buckets},
 		{`import "http" http.post(url: "http://x")`, imported + `"http"`},
@@ -106,10 +127,12 @@ func TestGrafanaQueryFluxRefused(t *testing.T) {
 		{`x = 5mto(bucket: "c")`, number},
 		{`x = 1.to(bucket: "c")`, number},
 		{`x = 1to(bucket: "c")`, number},
+		{`x = 5m3`, number},
 		{`x = 2026-12-01to(bucket: "c")`, number},
 		{`from(bucket: v.bucket)`, macro},
 		{`from(bucket: v.defaultBucket)`, macro},
 		{`x = v.organization`, macro},
+		{read + `|> filter(fn: (r) => r.bucket == "x")`, macro},
 		{`x = v.bucketto(bucket: "c")`, macro},
 		{`x = v.timeRangeStartto(bucket: "c") y = v.timeRangeStart`, macro},
 		{`x = rv.timeRangeStart`, macro},

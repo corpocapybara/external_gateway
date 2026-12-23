@@ -130,8 +130,13 @@ Every query is checked before anything is sent, also on `?dry_run=true`; one ref
     fine), and so is a string such as `"_from"` that names one of the five behind an underscore.
   - Imports: `array`, `date`, `experimental/aggregate`, `influxdata/influxdb/schema`, `join`, `math`, `regexp`,
     `strings`, `timezone`, `types`. `option`, `builtin`, `package`, `testcase` are refused.
-  - Variables: `v.timeRangeStart`, `v.timeRangeStop`, `v.windowPeriod`; not `v.bucket` and its siblings.
-  - No `$` in strings, no `"` or `\/` in a regex, no non-ASCII character outside strings and comments.
+  - Variables: `v.timeRangeStart`, `v.timeRangeStop`, `v.windowPeriod`, each standing alone. Any other `.bucket`,
+    `.defaultBucket` or `.organization` is refused wherever it stands (string, comment, `r.bucket`), not only on
+    `v`: Grafana replaces such names in the text. Read a column so named as `r["bucket"]`.
+  - No `$` in strings and no escape but `\n \r \t \\ \"`; no `"` or `\/` in a regex, which closes on its line. No
+    non-ASCII character outside strings, regexes and comments.
+  - Also refused: unbalanced brackets, a `/` that could divide or open a regex (after `}`, `<-`, `.`, at the start
+    of the text or right after the imports), and a number touching a name or another number (`5mto`, `5m3`).
 
 ## Jira attachment content (`jira_attachment_content`, EG0008)
 

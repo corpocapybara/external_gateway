@@ -16,19 +16,21 @@ var fluxQueryKeys = map[string]bool{
 	"intervalMs": true, "maxDataPoints": true, "resultFormat": true, "hide": true,
 }
 
-// Packages that export no write and no network function.
+// Packages that export no write and no network function under an unguarded
+// name: schema's _from takes a host and is refused by name (D5).
 var fluxImports = map[string]bool{
 	"array": true, "date": true, "experimental/aggregate": true, "influxdata/influxdb/schema": true, "join": true,
 	"math": true, "regexp": true, "strings": true, "timezone": true, "types": true,
 }
 
-// The prelude functions that write or take a host (D5).
+// The prelude functions that write or take a host (D5). A name is refused
+// wherever it stands unless fluxTokensRefusal knows a harmless form of it.
 var fluxGuarded = map[string]bool{"to": true, "wideTo": true, "cardinality": true, "from": true, "buckets": true}
 
 var fluxClosers = map[string]string{"(": ")", "[": "]", "{": "}"}
 
 var (
-	fluxIdent =regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*`)
+	fluxIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*`)
 	// Longest form first: a time, a duration, then a plain number.
 	fluxNumber = regexp.MustCompile(`^(?:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?` +
 		`|(?:\d+(?:mo|ms|us|ns|[ywdhms]))+|\d+(?:\.\d*)?)`)
@@ -74,7 +76,7 @@ func fluxRefusal(query map[string]interface{}) string {
 		return "a Flux query needs rawQuery true and a query text"
 	}
 	if !fluxMacrosAccepted(text) {
-		return "Flux: of Grafana's variables only v.timeRangeStart, v.timeRangeStop and v.windowPeriod are accepted; write the bucket name out"
+		return "Flux: of Grafana's variables only v.timeRangeStart, v.timeRangeStop and v.windowPeriod are accepted, and no other .bucket, .defaultBucket or .organization; write the bucket name out and read such a column as r[\"bucket\"]"
 	}
 	tokens, why := fluxTokens(text)
 	if why == "" {
@@ -229,8 +231,12 @@ func fluxTokensRefusal(tokens []fluxToken) string {
 				continue
 			}
 			// schema._from is from under another name.
-			switch strings.TrimLeft(t.text, "_") {
-			case "to", "wideTo", "cardinality":
+			name := strings.TrimLeft(t.text, "_")
+			if !fluxGuarded[name] {
+				continue
+			}
+			switch name {
+			default:
 				return fmt.Sprintf(`%s is not accepted; read a column of that name as r["%s"]`, t.text, t.text)
 			case "from":
 				plain := t.text == "from" && at(i+1).is("(") && at(i+2).is("bucket") && at(i+3).is(":") && at(i+4).kind == fluxStringToken && at(i+5).is(")")
