@@ -126,7 +126,8 @@ Every query is checked before anything is sent, also on `?dry_run=true`; one ref
   - Keys: only `refId`, `datasource`, `query`, `rawQuery` (`true`), `intervalMs`, `maxDataPoints`, `resultFormat`,
     `hide`. `options` is refused: Grafana pastes its values into the text.
   - Reads: `from(bucket: "<name>")` written exactly so, `buckets()`, `array.from(`. `to`, `wideTo` and `cardinality`
-    are refused as names (read a column so named as `r["to"]`; a `to:` label is fine).
+    are refused as names, also behind leading underscores (read a column so named as `r["to"]`; a `to:` label is
+    fine), and so is a string such as `"_from"` that names one of the five behind an underscore.
   - Imports: `array`, `date`, `experimental/aggregate`, `influxdata/influxdb/schema`, `join`, `math`, `regexp`,
     `strings`, `timezone`, `types`. `option`, `builtin`, `package`, `testcase` are refused.
   - Variables: `v.timeRangeStart`, `v.timeRangeStop`, `v.windowPeriod`; not `v.bucket` and its siblings.

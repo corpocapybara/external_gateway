@@ -31,6 +31,10 @@ func TestGrafanaQueryFluxAllowed(t *testing.T) {
 		`import "array" array.from(rows: [{a: 1.5}])`,
 		"// use from(host:) or to(\n" + read + " // \"to(\n  // |> to(bucket: \"c\")\n  |> last()",
 		"buckets() |> limit(n: 5)",
+		"import \"array\"\nimport \"date\"\nimport \"experimental/aggregate\"\nimport \"influxdata/influxdb/schema\"\nimport \"join\"\nimport m \"math\"\n" +
+			"import \"regexp\"\nimport \"strings\"\nimport \"timezone\"\nimport \"types\"\n" + read,
+		`x = "a\n\r\t\\\"b v.timeRangeStart" y = (r) => r.a / 2.0 / (r.b) / r.c[0] / 1 z = "s" / 1 ` + read,
+		`g = (/a/) h = [/a/, /b/] k = if true then /a/ else /b/ f = (r) => { return r.a =~ /x/ } ` + read + ` |> filter(fn: (r) => regexp.matchRegexpString(r: /a/, v: r["to"]))`,
 		`from ( bucket : "app-metrics" ) |> range(start: -5m) |> total()`,
 	} {
 		body := fluxBody(t, q, `,"refId":"A","intervalMs":1000,"maxDataPoints":500,"resultFormat":"time_series","hide":false`)
@@ -64,6 +68,7 @@ func TestGrafanaQueryFluxRefused(t *testing.T) {
 		slash    = "query 0: Flux: a / here could divide or open a regex"
 		number   = "query 0: Flux: a number runs into a name"
 		needs    = "query 0: a Flux query needs rawQuery true and a query text"
+		guarded  = "query 0: Flux: the string "
 		key      = "is not accepted on a Flux datasource"
 	)
 	var cases [][2]string
@@ -128,6 +133,24 @@ func TestGrafanaQueryFluxRefused(t *testing.T) {
 		{`@edition("2022.1") x = 1`, `query 0: Flux: character '@'`},
 		{`x = тo()`, `query 0: Flux: character 'т'`},
 		{`x = 1) + (2`, "query 0: Flux: unbalanced brackets"},
+		{`x = (1`, "query 0: Flux: unbalanced brackets"},
+		{`x = (1]`, "query 0: Flux: unbalanced brackets"},
+		{`x = {a: (1}`, "query 0: Flux: unbalanced brackets"},
+		{`x = _to`, "query 0: Flux: _to is not accepted"},
+		{`__to(bucket: "c")`, "query 0: Flux: __to is not accepted"},
+		{`import array "influxdata/influxdb/schema" array._from(bucket: "b", host: "http://x")`, from},
+		{`import "influxdata/influxdb/schema" schema["_from"](bucket: "b", host: "http://x")`, guarded},
+		{`s = schema t = s["__to"]`, guarded},
+		{`x = ["_buckets"]`, guarded},
+		{`x = (t=<- /a/) => t`, slash},
+		{`x = r./a/`, slash},
+		{`x = 1_to(bucket: "c")`, number},
+		{`x = a ? b`, `query 0: Flux: character '?'`},
+		{`x = a \ b`, `query 0: Flux: character `},
+		{read + `|> aggregateWindow(every: $__interval, fn: mean)`, `query 0: Flux: character '$'`},
+		{`x = x.v.timeRangeStart`, macro},
+		{`x = v.timeRangeStart_`, macro},
+		{`x = v.windowPeriod1`, macro},
 		{" \n", needs},
 	} {
 		cases = append(cases, [2]string{fluxBody(t, c[0], ""), c[1]})
@@ -139,6 +162,12 @@ func TestGrafanaQueryFluxRefused(t *testing.T) {
 		{fluxBody(t, "buckets()", `,"rawSql":"x"`), `key \"rawSql\" ` + key},
 		{fluxBody(t, "buckets()", `,"rawQuery":"true"`), needs},
 		{fluxBody(t, "buckets()", `,"query":5`), needs},
+		{fluxBody(t, "buckets()", `,"rawQuery":false`), needs},
+		{dsBody(`{"datasource":{"uid":"flux"},"query":"buckets()"}`), needs},
+		{dsBody(`{"datasource":{"uid":"flux"},"rawQuery":true}`), needs},
+		{dsBody(`{"datasource":{"uid":"flux"},"rawQuery":true,"query":"buckets()"}`, `{"datasource":{"uid":"flux"},"rawQuery":true,"query":"to()"}`), "query 1: Flux: to is not accepted"},
+		{dsBody(dsRaw(""), `{"datasource":{"uid":"flux"},"rawQuery":true,"query":"to()"}`), "query 1: Flux: to is not accepted"},
+		{dsBody(`{"datasource":{"uid":"flux"},"rawQuery":true,"query":"buckets()"}`, dsRaw(`"query":"SELECT 1 INTO x"`)), "query 1: only raw InfluxQL SELECT/SHOW is allowed"},
 		{fluxBody(t, "buckets()", `,"datasourceId":3`), "query 0: datasourceId is not accepted"},
 		{fluxBody(t, "buckets()", `,"hide":{"datasource":{"uid":"x"}}`), "query 0: nested datasource reference not allowed"},
 		{dsBody(dsRaw(`"query":"buckets()"`)), "query 0: only raw InfluxQL SELECT/SHOW is allowed"},
@@ -161,7 +190,7 @@ func TestGrafanaQueryFluxDryRun(t *testing.T) {
 	if code, out := g.call(t, "grafana.query?dry_run=true", fluxBody(t, "buckets()", "")); code != 200 || !strings.Contains(out, `"decision":"allow"`) {
 		t.Errorf("read: %d %s", code, out)
 	}
-	if len(g.hits()) != 0 || g.runner.runs != 0 {
-		t.Errorf("dry run ran something: %q", g.hits())
+	if len(g.hits()) != 0 || g.runner.runs != 0 || len(g.runner.procs) != 0 {
+		t.Errorf("dry run ran something: %d runs, %d starts, %q", g.runner.runs, len(g.runner.procs), g.hits())
 	}
 }

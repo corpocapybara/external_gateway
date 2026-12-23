@@ -22,8 +22,13 @@ var fluxImports = map[string]bool{
 	"math": true, "regexp": true, "strings": true, "timezone": true, "types": true,
 }
 
+// The prelude functions that write or take a host (D5).
+var fluxGuarded = map[string]bool{"to": true, "wideTo": true, "cardinality": true, "from": true, "buckets": true}
+
+var fluxClosers = map[string]string{"(": ")", "[": "]", "{": "}"}
+
 var (
-	fluxIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*`)
+	fluxIdent =regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*`)
 	// Longest form first: a time, a duration, then a plain number.
 	fluxNumber = regexp.MustCompile(`^(?:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?` +
 		`|(?:\d+(?:mo|ms|us|ns|[ywdhms]))+|\d+(?:\.\d*)?)`)
@@ -195,10 +200,15 @@ func fluxTokensRefusal(tokens []fluxToken) string {
 			case "(", "[", "{":
 				open = append(open, t.text)
 			case ")", "]", "}":
-				if len(open) == 0 {
+				if len(open) == 0 || fluxClosers[open[len(open)-1]] != t.text {
 					return "unbalanced brackets"
 				}
 				open = open[:len(open)-1]
+			}
+		case fluxStringToken:
+			// x["_from"] is member access: schema["_from"] is from under another name.
+			if name := strings.Trim(t.text, `"`); strings.HasPrefix(name, "_") && fluxGuarded[strings.TrimLeft(name, "_")] {
+				return fmt.Sprintf("the string %s names a guarded function", t.text)
 			}
 		case fluxKeywordToken:
 			switch t.text {
@@ -224,7 +234,8 @@ func fluxTokensRefusal(tokens []fluxToken) string {
 				return fmt.Sprintf(`%s is not accepted; read a column of that name as r["%s"]`, t.text, t.text)
 			case "from":
 				plain := t.text == "from" && at(i+1).is("(") && at(i+2).is("bucket") && at(i+3).is(":") && at(i+4).kind == fluxStringToken && at(i+5).is(")")
-				if !plain && !(at(i-1).is(".") && at(i-2).is("array") && at(i+1).is("(")) {
+				// Only the exact name: array may be an alias of schema, whose _from is from.
+				if !plain && !(t.text == "from" && at(i-1).is(".") && at(i-2).is("array") && at(i+1).is("(")) {
 					return `from must read from(bucket: "<name>")`
 				}
 			case "buckets":
@@ -233,6 +244,9 @@ func fluxTokensRefusal(tokens []fluxToken) string {
 				}
 			}
 		}
+	}
+	if len(open) != 0 {
+		return "unbalanced brackets"
 	}
 	return ""
 }
