@@ -178,6 +178,10 @@ func TestGrafanaQueryFluxRefused(t *testing.T) {
 	} {
 		cases = append(cases, [2]string{fluxBody(t, c[0], ""), c[1]})
 	}
+	// After a keyword a / opens a regex, so the // behind it is no comment.
+	for _, keyword := range strings.Fields("return and or not if then else exists") {
+		cases = append(cases, [2]string{fluxBody(t, "x = "+keyword+` /a//to(bucket: "c")`, ""), to})
+	}
 	cases = append(cases, [][2]string{
 		{fluxBody(t, "buckets()", `,"options":{"bucket":"x\") |> to(bucket:\"y"}`), `key \"options\" ` + key},
 		{fluxBody(t, "buckets()", `,"Options":{}`), `key \"Options\" ` + key},
