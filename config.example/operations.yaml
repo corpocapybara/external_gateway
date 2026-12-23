@@ -421,6 +421,14 @@ operations:
       mr_iid:
         type: int
         required: true
+      per_page:
+        type: int
+        default: 100
+        max: 100
+      # 1-based page of per_page notes; a page shorter than per_page is the last.
+      page:
+        type: int
+        default: 1
     response:
       allow_fields:
         - id

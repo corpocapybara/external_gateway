@@ -15,8 +15,8 @@ import (
 )
 
 // TestExampleGitlabReadOps drives the three GitLab read ops of config.example/operations.yaml
-// through the HTTP handler against a recording upstream: paging on gitlab.mr_discussions, the
-// dates each op lets through, and the url-encoded project path (EG0120).
+// through the HTTP handler against a recording upstream: paging on gitlab.mr_discussions and
+// gitlab.mr_comments, the dates each op lets through, and the url-encoded project path (EG0120, EG0121).
 func TestExampleGitlabReadOps(t *testing.T) {
 	if err := audit.Init(t.TempDir(), 1, 0); err != nil {
 		t.Fatal(err)
@@ -117,22 +117,28 @@ func TestExampleGitlabReadOps(t *testing.T) {
 
 	code, out = call("gitlab.mr_comments", `{"project_id":"acmeco/core","mr_iid":7}`,
 		`[{"id":11,"body":"b","author":{"username":"ann","email":"a@x"},"created_at":"2026-12-01T10:00:00.000Z","noteable_id":5}]`)
-	wantReq("mr_comments", "GET /projects/acmeco%2Fcore/merge_requests/7/notes?")
+	wantReq("mr_comments", "GET /projects/acmeco%2Fcore/merge_requests/7/notes?page=1&per_page=100")
 	got, _ = json.Marshal(array(out))
 	if want = `[{"author":{"username":"ann"},"body":"b","created_at":"2026-12-01T10:00:00.000Z","id":11}]`; code != 200 || string(got) != want {
 		t.Errorf("mr_comments: HTTP %d\n got %s\nwant %s", code, got, want)
 	}
+	if code, out = call("gitlab.mr_comments", `{"project_id":"acmeco/core","mr_iid":7,"page":2,"per_page":1}`, `[]`); code != 200 {
+		t.Errorf("mr_comments page 2: HTTP %d: %v", code, out)
+	}
+	wantReq("mr_comments page 2", "GET /projects/acmeco%2Fcore/merge_requests/7/notes?page=2&per_page=1")
 
-	for _, body := range []string{
-		`{"project_id":"acmeco/core","mr_iid":7,"page":"x"}`,
-		`{"project_id":"acmeco/core","mr_iid":7,"per_page":101}`,
-	} {
-		code, out = call("gitlab.mr_discussions", body, `[]`)
-		if code != 403 || out["rule"] != "validation" {
-			t.Errorf("%s: HTTP %d: %v, want 403 validation", body, code, out)
-		}
-		if got := take(); len(got) != 0 {
-			t.Errorf("%s: upstream was called: %v", body, got)
+	for _, op := range []string{"gitlab.mr_discussions", "gitlab.mr_comments"} {
+		for _, body := range []string{
+			`{"project_id":"acmeco/core","mr_iid":7,"page":"x"}`,
+			`{"project_id":"acmeco/core","mr_iid":7,"per_page":101}`,
+		} {
+			code, out = call(op, body, `[]`)
+			if code != 403 || out["rule"] != "validation" {
+				t.Errorf("%s %s: HTTP %d: %v, want 403 validation", op, body, code, out)
+			}
+			if got := take(); len(got) != 0 {
+				t.Errorf("%s %s: upstream was called: %v", op, body, got)
+			}
 		}
 	}
 }
