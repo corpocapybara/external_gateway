@@ -25,6 +25,7 @@ func TestLoadMsearch(t *testing.T) {
 		ok             bool
 	}{
 		{"valid", "", "", true},
+		{"every logs index", "logs-acme.*", "logs-*", true},
 		{"GET", "method: POST", "method: GET", false},
 		{"no index", "      index: {type: string, required: true}\n", "", false},
 		{"optional query", "query: {type: object, required: true}", "query: {type: object}", false},
@@ -73,6 +74,7 @@ func TestMsearchMatchesWildcard(t *testing.T) {
 		{"logs-*", "logs-postgresql.log-*", true},
 		{"logs-*", "*", false},
 		{"logs-*", "logstash-x", false},
+		{"logs-*", "logs*", false},
 		{"logs-*", "metrics-*", false},
 		{"logs-*", ".kibana", false},
 		{"logs-*", "logs-a,logs-b", false},
