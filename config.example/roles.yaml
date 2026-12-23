@@ -49,6 +49,7 @@ roles:
       - bitbucket.commits
       - gitlab.mr
       - gitlab.mr_comments
+      - gitlab.mr_discussions
       - github.pr
       - github.pr_files
       - github.pr_comments
@@ -150,6 +151,7 @@ roles:
       - bitbucket.commits
       - gitlab.mr
       - gitlab.mr_comments
+      - gitlab.mr_discussions
       - github.pr
       - github.pr_files
       - github.pr_comments
