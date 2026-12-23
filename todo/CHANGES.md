@@ -17,3 +17,4 @@
 - 2026-12-22 EG0114 deploy/update.ps1 checks every workspace's config and ops with the new egw.exe --check-config and stops before touching any service when one is refused
 - 2026-12-22 EG0118 egw-desktop: publish checks config and ops with the installed egw.exe first and writes nothing if refused; failed elevated actions are reported and re-checked
 - 2026-12-22 EG0119 deploy/update.ps1 exits 1 and names the gateways that did not come up, instead of printing Deploy done
+- 2026-12-23 EG0116 grafana.es on the live workspace now searches any logs-* index (was one application's logs); docs/TELEPORT.md says what that exposes.
