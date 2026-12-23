@@ -380,12 +380,13 @@ operations:
         - values[].author.display_name
         - values[].date
 
-  # GitLab Operations (acme tenant)
+  # GitLab Operations (acme tenant). The site's base_url already ends in /api/v4, and project_id is
+  # a numeric id or a "group/repo" path, hence |urlencode.
   gitlab.mr:
     connector: http-rest
     site: gitlab
     method: GET
-    path: /api/v4/projects/{project_id}/merge_requests/{mr_iid}
+    path: /projects/{project_id|urlencode}/merge_requests/{mr_iid}
     params:
       project_id:
         type: string
@@ -404,12 +405,15 @@ operations:
         - author.username
         - created_at
         - updated_at
+        # null until the MR is merged
+        - merged_at
 
+  # Flat list of an MR's notes.
   gitlab.mr_comments:
     connector: http-rest
     site: gitlab
     method: GET
-    path: /api/v4/projects/{project_id}/merge_requests/{mr_iid}/notes
+    path: /projects/{project_id|urlencode}/merge_requests/{mr_iid}/notes
     params:
       project_id:
         type: string
@@ -419,10 +423,44 @@ operations:
         required: true
     response:
       allow_fields:
+        - id
+        - body
+        - author.username
+        - created_at
+
+  # Threads with resolvable/resolved flags (gitlab.mr_comments returns flat notes without them).
+  gitlab.mr_discussions:
+    connector: http-rest
+    site: gitlab
+    method: GET
+    path: /projects/{project_id|urlencode}/merge_requests/{mr_iid}/discussions
+    params:
+      project_id:
+        type: string
+        required: true
+      mr_iid:
+        type: int
+        required: true
+      per_page:
+        type: int
+        default: 100
+        max: 100
+      # 1-based page of per_page discussions; a page shorter than per_page is the last.
+      page:
+        type: int
+        default: 1
+    response:
+      allow_fields:
+        - id
         - notes[].id
         - notes[].body
         - notes[].author.username
         - notes[].created_at
+        - notes[].system
+        - notes[].resolvable
+        - notes[].resolved
+        - notes[].position.new_path
+        - notes[].position.new_line
 
   # GitHub Operations (initech tenant)
   github.pr:
