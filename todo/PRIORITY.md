@@ -15,7 +15,7 @@ none
 ## P2
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
-- EG0115 · designed · server · M — grafana.query: read-only Flux queries on listed Flux datasources
+- EG0115 · in-progress · server · M — grafana.query: read-only Flux queries on listed Flux datasources
 
 ## P3
 
