@@ -19,7 +19,7 @@ none
 
 ## P3
 
-- EG0122 · in-testing · server · S — Check jira-move and jira-worklog replies for integers above 2^53 losing digits (follow-up to EG0111)
+none
 
 ## Externally blocked
 
