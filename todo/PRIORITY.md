@@ -20,6 +20,7 @@ none
 ## P3
 
 - EG0121 · draft · ops-config · S — Follow-ups: ops-config
+- EG0122 · draft · server · S — Check jira-move and jira-worklog replies for integers above 2^53 losing digits (follow-up to EG0111)
 
 ## Externally blocked
 
