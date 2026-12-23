@@ -68,15 +68,64 @@ func TestRefusalHintRuneBoundary(t *testing.T) {
 }
 
 // review r2 blocking: empty matching elements with no </div made the scan
-// quadratic. A maxPageBytes page of them must finish fast.
+// quadratic. The cost of a maxPageBytes page of them is compared with that of
+// a page 32 times smaller: a linear scan costs 32 times more, a quadratic one
+// 1024 times. No absolute limit: under -race on a loaded machine one made the
+// test flaky (EG0112), while load slows both pages alike.
 func TestRefusalHintLinear(t *testing.T) {
+	const (
+		factor = 32  // big page size / small page size
+		limit  = 160 // most the big page may cost, in small pages
+		runs   = 5   // the small page's cost is the best of these
+	)
 	unit := `<b class="error">`
-	page := []byte(strings.Repeat(unit, maxPageBytes/len(unit)))
-	start := time.Now()
-	if got := refusalHint(page, "u"); got != "" {
-		t.Fatalf("refusalHint = %q, want empty", got)
+	big := []byte(strings.Repeat(unit, maxPageBytes/len(unit)))
+	small := big[:len(big)/len(unit)/factor*len(unit)]
+	timed := func(page []byte) (time.Duration, string) {
+		start := time.Now()
+		got := refusalHint(page, "u")
+		return time.Since(start), got
 	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("refusalHint on %d bytes took %v (quadratic?)", len(page), d)
+	best := time.Duration(0)
+	for i := 0; i < runs; i++ {
+		d, got := timed(small)
+		if got != "" {
+			t.Fatalf("refusalHint = %q, want empty", got)
+		}
+		if i == 0 || d < best {
+			best = d
+		}
+	}
+	if best <= 0 {
+		t.Fatalf("refusalHint on %d bytes took no measurable time", len(small))
+	}
+	budget := limit * best
+	type result struct {
+		d   time.Duration
+		got string
+	}
+	done := make(chan result, 1)
+	// refusalHint cannot be cancelled: a quadratic scan is left running in its
+	// goroutine and the test fails once the budget is spent.
+	go func() {
+		d, got := timed(big)
+		done <- result{d, got}
+	}()
+	timeout := time.NewTimer(budget)
+	defer timeout.Stop()
+	select {
+	case r := <-done:
+		if r.got != "" {
+			t.Fatalf("refusalHint = %q, want empty", r.got)
+		}
+		if r.d > budget {
+			t.Fatalf("refusalHint on %d bytes took %v, over %d times the %v of %d bytes (quadratic?)",
+				len(big), r.d, limit, best, len(small))
+		}
+		t.Logf("%d bytes: %v, %d bytes: %v (%.0fx, limit %dx)", len(small), best, len(big), r.d,
+			float64(r.d)/float64(best), limit)
+	case <-timeout.C:
+		t.Fatalf("refusalHint on %d bytes not done after %v, %d times the %v of %d bytes (quadratic?)",
+			len(big), budget, limit, best, len(small))
 	}
 }
