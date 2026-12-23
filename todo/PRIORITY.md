@@ -20,7 +20,6 @@ none
 ## P3
 
 - EG0111 · refined · server · S — Integers above 2^53 lose precision in op params and op responses (float64 decode): search_after cursors in msearch and ds_query bodies
-- EG0112 · tested · connectors · S — Flaky test: uonet TestRefusalHintLinear fails its timing limit under -race in a full run
 - EG0113 · refined · server · S — Dry run and load checks differ between msearch and ds_query (dry run allows a refused msearch index; ds_query does not pin Content-Type)
 - EG0121 · draft · ops-config · S — Follow-ups: ops-config
 
