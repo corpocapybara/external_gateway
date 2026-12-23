@@ -49,6 +49,12 @@ func TestLoadDsQuery(t *testing.T) {
 		{"msearch", "      to: {type: string, required: true}\n", "      to: {type: string, required: true}\n" +
 			"      index: {type: string, required: true}\n      query: {type: object, required: true}\n" +
 			"    headers: {Content-Type: application/x-ndjson}\n    msearch: {index_pattern: 'logs-acme.*'}\n", false},
+		{"json content type", path, after("    headers: {Content-Type: application/json}\n"), true},
+		{"unrelated header", path, after("    headers: {X-Grafana-Org-Id: '1'}\n"), true},
+		{"other content type", path, after("    headers: {Content-Type: text/plain}\n"), false},
+		{"content type with charset", path, after("    headers: {Content-Type: application/json; charset=utf-8}\n"), false},
+		{"lowercase content type", path, after("    headers: {content-type: application/json}\n"), false},
+		{"two content types", path, after("    headers: {Content-Type: application/json, content-type: application/json}\n"), false},
 		{"slack file", path, after("    slack_file_content: true\n"), false},
 		{"jira attachment", "      to: {type: string, required: true}\n", "      to: {type: string, required: true}\n" +
 			"      key: {type: string, required: true}\n      id: {type: string, required: true}\n" +

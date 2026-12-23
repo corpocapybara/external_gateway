@@ -104,7 +104,10 @@ indices the datasource reads (`docs/TELEPORT.md` "App tunnels").
 `ds_query: {datasource_uids: [<uid>, ...]}` builds the `/api/ds/query` body from the required params `queries`
 (array, with `max_items` from 1 to 10), `from` and `to` (strings, e.g. `now-1h`, `now`); none goes into the query string.
 Only on an `http-rest` `POST` op outside slack with `path: /api/ds/query`, without `body_template`, `multipart`,
-`msearch` or a file content handler; load refuses the other shapes and an empty uid list.
+`msearch` or a file content handler; load refuses the other shapes, an empty uid list and a `Content-Type` header
+(any letter case) other than exactly `Content-Type: application/json`. An integer above 2^53 in `queries`, or in an
+`msearch` `query` (a `search_after` value), is sent with the digits given, and every op's JSON reply keeps the
+upstream's digits (EG0111).
 
 Every query is checked before anything is sent, also on `?dry_run=true`; one refusal (403 `rule: constraint`) refuses the whole request:
 

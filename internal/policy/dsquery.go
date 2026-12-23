@@ -3,6 +3,7 @@ package policy
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // DsQuerySpec limits which Grafana datasources a /api/ds/query op may name.
@@ -32,6 +33,13 @@ func checkDsQuery(id string, op *Operation) error {
 	}
 	if n := op.Params["queries"].MaxItems; n < 1 || n > dsQueryMaxQueries {
 		return fmt.Errorf("operation %s: ds_query needs queries.max_items from 1 to %d", id, dsQueryMaxQueries)
+	}
+	// The body is JSON: no other Content-Type, and no other spelling of the
+	// key, which would be a second header (EG0113).
+	for k, v := range op.Headers {
+		if strings.EqualFold(k, "Content-Type") && (k != "Content-Type" || v != "application/json") {
+			return fmt.Errorf("operation %s: ds_query allows no Content-Type header other than Content-Type: application/json", id)
+		}
 	}
 	uids := op.DsQuery.DatasourceUIDs
 	if len(uids) == 0 || slices.Contains(uids, "") {
