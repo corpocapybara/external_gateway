@@ -25,6 +25,10 @@ logged it on); "today" is the calendar day in Europe/Warsaw. Weeks run Monday–
 
 ## Operations
 
+Each op is `connector: jira-worklog`, `site: jira`, with `path:` naming the action: `report`, `issue`, `add`,
+`update`, `delete`, `activities`, `activity_set` or `activity_remove`. None ships in `config.example/`; add the
+blocks to your `operations.<ws>.yaml`.
+
 | Operation | Params | Returns |
 |-----------|--------|---------|
 | `jira.worklog_report` | `period` day/week/month (default week), `date` YYYY-MM-DD (default today) | Days of the period with your worklogs and holidays, totals per issue, and `week` / `month` counters for `date` |
@@ -43,7 +47,8 @@ only your own; `time_tracking.time_spent_hours` is Jira's total for everyone.
 
 Counter fields (`week`, `month`, and `period.norm`): `working_days`, `norm_hours`, `norm_to_date_hours` (working
 days up to and including `date`), `logged_hours`, `left_hours` (to reach the norm, never below 0),
-`overtime_hours`, `balance_to_date_hours` (logged minus norm to date; negative means behind), `holidays`.
+`overtime_hours`, `balance_to_date_hours` (logged minus norm to date; negative means behind), `from`, `to`, and
+`holidays` (on `week` and `month` only; a period's holidays are on its `days[].holiday`).
 
 Only issues in the workspace's `jira_projects` are read or written. Time you log on other projects is not counted
 in the report, so the counters would understate it.

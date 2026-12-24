@@ -64,7 +64,7 @@ device code, you sign in in a browser, and it stores the access token and the re
 $clientId  = "<application-client-id>"
 $workspace = "<ws>"                      # the workspace whose config has the hotmail site
 $admin     = "http://127.0.0.1:<port>/admin/secrets"   # your workspace's port
-$adminTok  = "<admin token>"            # required: /admin/* is refused when admin_token_sha256 is unset
+$adminTok  = "<admin token>"            # required: /admin/* always needs the admin_token_sha256 token or the machine token
 $authority = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
 $scope     = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access"
 
@@ -100,7 +100,8 @@ Remove-Variable tok, body, dc
 On the consent screen, sign in with the mailbox account and accept. The token response has `expires_in`
 about 3600 and a `refresh_token` because of `offline_access`.
 
-The admin token is the one whose SHA-256 is the config's `admin_token_sha256`; a keys file that kept a retired
+The admin token is the one whose SHA-256 is the config's `admin_token_sha256`, or the machine token in
+`%ProgramFiles%\external_gateway\admin-token` (readable from an elevated shell only); a keys file that kept a retired
 admin token next to the current one gives `unauthorized` on the status check above.
 
 ## Config
@@ -152,7 +153,7 @@ How the gateway uses it:
   only after the window ends or the next `/admin/reload`. Any failed refresh counts, a brief token-endpoint
   outage too, and so does a retry refused for a reason other than the token; either holds refreshes off for one
   window.
-- `/admin/status` lists both secrets and does not try `LOGIN` with the access token (the env is an OAuth kind).
+- `/admin/secrets/status` lists both secrets and does not try `LOGIN` with the access token (the env is an OAuth kind).
 
 ## Operations
 
@@ -188,9 +189,9 @@ Expected, one object per environment: `{"prod":{"imap_login":"ok","secret_resolv
 Diag goes through the same refresh path, so an expired access token is refreshed here too. `imap_error` /
 `smtp_error` carry the server's text (never the token).
 
-**Check the refresh.** The gateway's "OAuth access token refreshed and stored" line goes to stderr, which a
-Windows service does not capture, and the audit log records only the op call. Watch the secrets' write times
-instead:
+**Check the refresh.** The gateway's "OAuth access token refreshed and stored" line is in the service log
+(`%ProgramData%\external_gateway\logs\<svc-name>.log`, or the config's `log.file`); the audit log records only
+the op call. The secrets' write times show it too:
 
 ```powershell
 Invoke-RestMethod -Uri "http://127.0.0.1:<port>/admin/secrets/status?workspace=<ws>&check=0" -Headers $h |

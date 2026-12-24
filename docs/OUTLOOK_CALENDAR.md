@@ -90,7 +90,8 @@ The action is the op's `path` (`calendars`, `event_create`, `event_delete`); loa
 | `outlook.event_create` | `calendar_id` or `calendar_name` (exactly one), `key`, `subject`, timed `start` + `end` or all-day `date` (+ `end_date`), `time_zone`, `location`, `body` | `{"created":true\|false,"event":{"id","subject","start","end","isAllDay","webLink"}}` |
 | `outlook.event_delete` | `calendar_id` or `calendar_name`, `key` | `{"deleted":true\|false,"count":n}` |
 
-Param rules (in the ops file and rechecked by the connector):
+Param rules (in the ops file; the connector rechecks `key`, `calendar_id`, `time_zone`, the time forms and a
+non-empty `subject`, while the length limits come from the ops file's `maxlen` and count UTF-8 bytes):
 - `key`: `^[A-Za-z0-9._:-]{1,128}$`, required. A stable id from the caller, e.g. the message id the event came from.
 - `calendar_id`: `^[A-Za-z0-9_=+-]{1,512}$`; `calendar_name`: exact, case-sensitive, must match exactly one calendar.
 - `subject` (required) and `location`: up to 255 characters; `body`: up to 8000, sent as plain text.

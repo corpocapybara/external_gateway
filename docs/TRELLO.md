@@ -123,7 +123,7 @@ allowed list IDs.
       trello_allowed_lists:
         - "5f88a1b..."   # To Do
         - "5f88a2c..."   # In Progress
-        # empty = deny all list-scoped writes
+        # an empty or missing list restricts nothing
 ```
 
 ### Enforced operations
@@ -138,7 +138,8 @@ allowed list IDs.
 
 ### Whitelist model
 
-- **Empty list = deny all** list-scoped operations (safest default)
-- Populate with list IDs to allow access
-- Operations that don't target a list (`boards`, `board`, `members`, `labels`, `checklists`)
-  are **not affected** by this policy
+- **An empty or missing `trello_allowed_lists` restricts nothing**: the check runs only once at least one
+  list id is configured.
+- With the list set, **every** `trello.*` op called without a `listId` or `idList` param is refused, read ops
+  included (`boards`, `board`, `lists`, `card`, `members`, `labels`, `checklists`, `add_comment`). Only
+  `trello.cards`, `trello.create_card` and `trello.update_card` with an allowed list id run.

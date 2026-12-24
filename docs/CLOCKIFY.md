@@ -15,7 +15,15 @@ All Clockify operations use the `api-key` auth type with the `X-Api-Key` header.
 | `clockify.add` | POST | `/workspaces/{workspace_id}/time-entries` | Create a time entry |
 | `clockify.edit_entry` | PUT | `/workspaces/{workspace_id}/time-entries/{id}` | Update a time entry |
 
-All use `site: clockify`. The `workspace_id` and `user_id` are auto-resolved from site config.
+All use `site: clockify`. The `workspace_id` and `user_id` are auto-resolved from site config
+(`{site.workspace_id}`, `{site.user_id}` in the op path).
+
+This table and the examples below describe a live catalog. `config.example/operations.yaml` ships five ops
+instead: `clockify.workspace`, `clockify.projects`, `clockify.entries`, `clockify.add_entry` and
+`clockify.edit_entry`. Their paths start with `/api/v1/` (so the site's `base_url` is `https://api.clockify.me`,
+without `/api/v1`), and they take `workspaceId` (required) and, for entries, `userId` as request params rather than
+site values; the other params are `active`, `start`, `end`, `projectId` (required on `add_entry`) and
+`description`. There is no shipped `clockify.user`, `clockify.today`, `clockify.active` or `clockify.add`.
 
 ## Examples
 

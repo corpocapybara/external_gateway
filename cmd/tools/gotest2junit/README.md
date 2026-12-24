@@ -30,7 +30,8 @@ tests and build failures and 2 for a usage error such as a bad flag value.
 - The file is written to a unique `junit.xml.*.tmp` and renamed over `junit.xml` (retried while the hub has it
   open, then written in place), so the hub never reads a half-written report.
 - When no report can be written (no `go.mod` found, a write error) or the run is killed, the previous report stays;
-  the non-zero exit says so. Turning `-json` off (`-json=false`) leaves nothing to convert and gives an empty report.
+  the non-zero exit says so. Turning `-json` off (`-json=false`) leaves nothing to convert: an empty report when the run passes, a single
+  `[go test failed]` case when it fails.
 
 ## Tests
 

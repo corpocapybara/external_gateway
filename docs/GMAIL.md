@@ -31,7 +31,7 @@ spaces Google shows and POSTs it to `/admin/secrets`:
 ```powershell
 $workspace = "<ws>"                                   # the workspace whose config has the gmail site
 $admin     = "http://127.0.0.1:<port>/admin"          # your workspace's port
-$adminTok  = "<admin token>"                          # /admin/* is refused when admin_token_sha256 is unset
+$adminTok  = "<admin token>"                          # the admin_token_sha256 token or the machine token; /admin/* always needs one
 $headers   = @{ Authorization = "Bearer $adminTok" }
 
 # Check the admin token first.
@@ -53,6 +53,11 @@ try {
 
 `egw-admin.exe -workspace <ws> -name gmail -token <admin token> -admin http://127.0.0.1:<port>/admin` with no
 `-value` reads the password from stdin instead; it trims only the ends, so type it without the inner spaces.
+
+The example catalog ships these ops as `email.*` on a site named `email` (`config.example/operations.yaml`).
+The `gmail.*` names used below need a site named `gmail` and the `email.*` op blocks copied as `gmail.*` with
+`site: gmail` (as the shipped `hotmail.*` ops do): the part of an op id before the first dot must be a site of
+the workspace.
 
 The `user` field in `config.<ws>.yaml` must be set to your full Gmail address
 (e.g. `yourname@gmail.com`), and the `gmail` site must not carry `disabled: true`: a disabled site refuses every
@@ -105,7 +110,7 @@ mailboxes and senders. The policy is defined in `config.<ws>.yaml` under `worksp
       email_allowed_mailboxes:
         - "INBOX"
         - "Praca"
-        - "[Gmail]/*"           # glob: all [Gmail] sub-mailboxes
+        - "?Gmail?/*"           # glob: all [Gmail] sub-mailboxes (see "Pattern matching" for the ?)
       email_denied_senders:
         - "*@spam-domain.com"   # hard block (takes precedence over allowed)
       email_denied_mailboxes:
@@ -116,7 +121,7 @@ mailboxes and senders. The policy is defined in `config.<ws>.yaml` under `worksp
 
 | Rule | Effect |
 |------|--------|
-| `email_allowed_senders` | Whitelist of sender addresses. Empty = allow all. Affects `read` and `search` results. |
+| `email_allowed_senders` | Whitelist of sender addresses. Empty = allow all. Affects `read` and `search` results and the recipient of `send`. |
 | `email_allowed_mailboxes` | Whitelist of mailbox names. Empty = allow all. Affects `list_mailboxes`, `search`, `read`. |
 | `email_denied_senders` | **Hard blacklist** — takes precedence over `allowed_senders`. Affects `send`, `read`, `search`. |
 | `email_denied_mailboxes` | **Hard blacklist** — takes precedence over `allowed_mailboxes`. Affects `list_mailboxes`, `search`, `read`. |
@@ -125,7 +130,11 @@ mailboxes and senders. The policy is defined in `config.<ws>.yaml` under `worksp
 
 - Exact match: `"INBOX"` matches only INBOX
 - Glob: `"*@company.com"` matches any address at company.com
-- Glob: `"[Gmail]/*"` matches all Gmail system folders
+- A pattern with `*` or `?` is a Go `filepath.Match` pattern, in which `[...]` is a character class. So
+  `"[Gmail]/*"` does **not** match `[Gmail]/Spam` (it matches one of the letters g, m, a, i, l followed by `/`):
+  as an allow entry it lets nothing through, as a deny entry it blocks nothing. Write `"?Gmail?/*"` for all
+  Gmail system folders, or list them by exact name
+- A pattern without `*` or `?` is compared as a whole, so `"[Gmail]/Spam"` matches that mailbox
 - Case-insensitive: `"inbox"` matches `"INBOX"`
 - Denied patterns always win over allowed patterns
 

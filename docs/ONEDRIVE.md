@@ -125,11 +125,13 @@ failed` instead of calling Graph without a bearer.
 ```
 
 > The gateway automatically overwrites `secret://<ws>/onedrive` with a fresh access token
-> on each refresh. The refresh token and client secret are read-only after setup.
+> on each refresh. It also overwrites the refresh-token secret when the token endpoint returns a rotated one;
+> only the client secret is never written.
 
 ## Operations
 
-## Operations
+No `onedrive.*` op and no `onedrive` site ship in `config.example/`: the table describes ops to add to your own
+`operations.<ws>.yaml`.
 
 | Op | Method | Path | Description |
 |----|--------|------|-------------|
@@ -176,9 +178,9 @@ Invoke-RestMethod -Uri "$base/onedrive.upload" -Method Post `
 - **Token expires** — Microsoft Graph access tokens last 1 hour. Configure `oauth` on the site environment for automatic refresh (see [Auto-refresh](#auto-refresh)); without it you must re-provision before expiry.
 - **`onedrive.upload` uses simple PUT** — file content is the raw request body. The current
   operation template generates a JSON body from `body_template`, which is incompatible with
-  raw binary upload. For real file uploads, the agent should use `onedrive.read` to get
-  the upload URL, then upload directly (the token is exposed as a bearer header). This is
-  a known limitation.
+  raw binary upload. The agent cannot upload directly either: the gateway never hands out
+  the Graph token (it is injected into the upstream request and redacted from replies).
+  Raw-body upload is not supported. This is a known limitation.
 - **Large files** — simple PUT is limited to 4MB. For larger files, use the upload session
   API (`POST /me/drive/root:/{name}:/createUploadSession`) — not yet implemented.
 - **No download commands** — `onedrive.read` returns `@microsoft.graph.downloadUrl` in the
