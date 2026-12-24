@@ -3,7 +3,7 @@
 ## Building
 
 ```powershell
-# Go 1.23+ required, on PATH in PowerShell and Git Bash: call `go` / `gofmt`, never the full go.exe path.
+# Go 1.26+ required (go.mod), on PATH in PowerShell and Git Bash: call `go` / `gofmt`, never the full go.exe path.
 go build -o egw.exe       ./cmd/egw/
 go build -o egw-admin.exe  ./cmd/egw-admin/
 go build -o egwctl.exe     ./cmd/egwctl/
@@ -96,11 +96,12 @@ them with a "slow tier" message under `-short`. The pre-merge run is without `-s
 
 ## Testing operations
 
-No unit tests exist. Testing is done manually via `Invoke-RestMethod` against the running gateway.
+Unit tests cover most packages ("Running tests" above). A live operation is still checked by hand with
+`Invoke-RestMethod` against the running gateway.
 
 Quick test pattern:
 ```powershell
-$token = "WpnrHLaY…REDACTED-see-agent-keys.txt"
+$token = "<agent-token>"   # from agent-keys.txt; never paste a real token, or part of one, into a tracked file
 $body = @{env = "prod"; param = "value"} | ConvertTo-Json -Compress
 $r = Invoke-RestMethod -Uri "http://127.0.0.1:<port>/v1/workspaces/acme/op/gitlab.branches" `
   -Method Post -Body $body -ContentType "application/json" `
@@ -151,17 +152,31 @@ Invoke-RestMethod http://127.0.0.1:<port>/healthz
 
 ## Audit logs
 
-Stored at `C:\ProgramData\external_gateway\audit\audit_YYYYMMDD.log` — append-only JSONL. `agent_id` is the
-calling agent's config `agents[].id` (EG0064; files written before it hold the token's SHA-256 there):
+Stored in the config's `audit.dir` (the example config uses `C:\ProgramData\external_gateway\audit`) as
+`audit_YYYYMMDD.log`, append-only JSONL, rolling to `audit_YYYYMMDD_<n>.log` at `audit.max_size_mb` (default 100).
+Files older than `audit.retention_days` (default 90; 0 keeps all) are deleted at startup and on the first record of
+each UTC day. `agent_id` is the calling agent's config `agents[].id` (EG0064; files written before it hold the
+token's SHA-256 there):
 ```json
 {"ts":"2026-07-09T10:06:40Z","request_id":"...","agent_id":"...","workspace":"acme","operation":"gitlab.projects","params":{...},"decision":"allow","upstream_status":200,"latency_ms":1411}
 ```
+
+A deny record has `rule` and `detail` and no `params`; a `postgres.exec` record adds `affected`, `committed` and, on
+failure, `error`.
+
+**`params` is the request as the agent sent it.** Only values under a credential-looking key (`password`, `token`,
+`secret`, `cookie`, `authorization`, ...; `sensitiveKeyParts` in `internal/audit/logger.go`) are masked, and known
+secret values are replaced with `***`. Everything else is stored in clear: mail recipients, subjects and bodies,
+chat messages, comments, search text, SQL. A multipart upload's content is recorded as its length only
+(`auditParams`). `detail` and `error` are written as they are, without the secret replacement. Treat the audit
+files as personal data: keep `retention_days` as short as the audit purpose allows, and do not copy them into
+chats, tickets or tracked files.
 
 ## Adding a new operation
 
 1. Add an entry in `operations.<workspace>.yaml` under `operations:`
 2. If it uses a new site or environment, add to `config.<workspace>.yaml`
-3. If a new connector type is needed, implement `connectors.Connector` interface and wire it into `server.go`
+3. If a new connector type is needed, add it to `knownConnectors` (`internal/policy/connectors.go`) and `connectorDispatches` (`internal/server/dispatch.go`); see CONNECTORS.md "Adding a new connector"
 4. Add the operation ID to the relevant role in `config.<workspace>.yaml`
 5. Build, deploy, restart
 
@@ -176,4 +191,20 @@ calling agent's config `agents[].id` (EG0064; files written before it hold the t
 
 ## Logging
 
-Zerolog writes to stderr. When running as a Windows service, stderr may not be captured — check `C:\ProgramData\external_gateway\audit\` for audit logs instead. Application logs include "upstream request" and "upstream response" entries with URL, method, status, and body previews.
+Zerolog writes to stderr. Under the SCM (running as a service), where stderr goes nowhere, it also writes to
+`%ProgramData%\external_gateway\logs\<svc-name>.log` (config `log.file` overrides the path; EG0065). The file is
+rotated at 10 MB to `<svc-name>_<UTC yyyymmdd-hhmmss>.log`, and rotated files older than `audit.retention_days` are
+deleted.
+
+Every http-rest call writes three info lines: "upstream request" (URL, method, `body_bytes`), "executing upstream
+request" (URL, method) and "upstream response" (URL, status, `body_len`, `body_preview`). The request body is never
+logged (EG0055). Two parts of these lines do carry request and upstream content:
+
+- **The URL includes the query string**, so the parameters of a GET op (search text, JQL, an email address) are in
+  the log.
+- **`body_preview` is the first 200 bytes of the upstream reply before `response.allow_fields` is applied**, with
+  known secret values replaced by `***`. Fields the agent never receives can be in the log.
+
+"basic auth resolved" logs the environment's `user`, and "worklog request" the Jira or Tempo URL with its query
+(an `accountId`). Treat the service log as personal data, like the audit files. `/feedback` text goes to
+`feedback.log` in the process's working directory (System32 for a service) as sent, with no rotation or pruning.

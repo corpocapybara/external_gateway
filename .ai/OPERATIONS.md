@@ -2,7 +2,7 @@
 
 ## Operation definition structure
 
-Operations are defined in YAML files (`operations.globex.yaml`, `operations.acme.yaml`) and loaded at startup into the operation registry.
+Operations are defined in YAML files (`operations.globex.yaml`, `operations.acme.yaml`) and loaded at startup, and again on `POST /admin/reload`, into the operation registry. An ops file that defines no operations is not an empty catalog: the registry then falls back to five built-in ops without constraints (`jira.search`, `jira.create`, `jira.comment`, `jira.status`, `pg.query`; `registerBuiltIn` in `internal/policy/registry.go`), so never deploy an empty ops file.
 
 ```yaml
 operations:
@@ -43,21 +43,27 @@ Raw `{param_name}` values are rejected if they contain `/`, `%`, `..`, `?`, `#`,
 
 ### URL encoding
 
-`{param_name|urlencode}` — replaced with URL-path-encoded value. Essential for GitLab project IDs containing `/`.
+`{param_name|urlencode}` — replaced with URL-path-encoded value. Essential for GitLab project IDs containing `/`. A value of `.` or `..` is refused. After a `?` in the path the value is query-escaped instead, so it cannot add query parameters.
+
+A raw `{param_name}` also refuses `;`, and after a `?` in the path `&`, `=` and `+`.
 
 ### Site variables
 
-- `{site.workspace_id}` — Bitbucket workspace ID
-- `{site.user_id}` — Bitbucket user ID
-- `{site.workspace}` — Bitbucket workspace slug
+Taken from the environment in `config.<ws>.yaml` (`expandPathTemplate`, `internal/server/pathtemplate.go`):
+
+- `{site.workspace_id}` — env `workspace_id` (Bitbucket or Clockify workspace ID)
+- `{site.user_id}` — env `user_id`
+- `{site.workspace}` — env `workspace` (Bitbucket workspace slug)
+- `{site.org}` — env `org` (GitHub organization or user)
+- `{site.group}` — env `group`
 
 ### Query parameter paths
 
-When a path contains `?path={key}` or `&path={key}`, the value is additionally URL-query-escaped (double-encoding for path-through-query scenarios, e.g., Kibana console proxy).
+When a path contains `?path={key}` or `&path={key}`, the value is URL-query-escaped (once) instead of checked as a path value, for path-through-query scenarios such as the Kibana console proxy.
 
 ## Body templates
 
-Use `{{param_name}}` for string values, `{{param_name}}` (no quotes) for numbers:
+Write `"{{param_name}}"` (quotes in the template) for string values, which are JSON-escaped, and a bare `{{param_name}}` for numbers, booleans, objects and lists. Placeholder names are `[A-Za-z0-9_]+`; `{{now}}` is the UTC time as `yyyymmddhhmmss`:
 
 ```yaml
 body_template: |
@@ -145,8 +151,8 @@ Every query is checked before anything is sent, also on `?dry_run=true`; one ref
 `^[0-9]+$`). egw reads `/rest/api/2/issue/{key}?fields=attachment`, checks that `id` (exact string) is listed
 on that issue and that the issue answers under the same key, then downloads `/secure/attachment/{id}/{filename}`
 from the site's `base_url` (the upstream `content` URL is never used; redirects are not followed). Basic (with
-`user`) or bearer auth only; `proxy_host` sites are not supported. Path, method, `body_template`,
-`response.allow_fields`, `multipart`, `slack_file_content` and `precheck` do not apply and are refused at load.
+`user`) or bearer auth only; `proxy_host` sites are not supported. The op's `path` and `method` are ignored;
+`body_template`, `response.allow_fields`, `multipart`, `slack_file_content` and `precheck` are refused at load.
 
 - Types: `image/png|jpeg|gif|webp` and `application/pdf` come back as `encoding: base64`; text types (`text/*`
   except `text/html`, JSON, XML, YAML) as `encoding: text` (invalid UTF-8 becomes U+FFFD). Anything else is refused.
@@ -206,18 +212,25 @@ above works for its replies too (`$r.content`, `$r.encoding`).
 
 | Feature | Example | Notes |
 |---------|---------|-------|
-| `type: string` | JQL query, project ID | String value |
-| `type: int` | `maxResults`, `per_page` | Integer (Go type conversion handled) |
-| `type: float` | Numeric thresholds | Float64 |
+| `type: string` | JQL query, project ID | Must be a JSON string |
+| `type: int` | `maxResults`, `per_page` | Must be a JSON number without a fraction; `"5"` (a string) is denied |
+| `type: bool` | `remove_source_branch` | Must be JSON `true`/`false` |
+| `type: enum` | `project`, `state` | A JSON string that must be one of `values:`, or, with `from: $workspace.<list>`, in that workspace policy list |
+| `type: array` | `values` (gsheets rows) | Must be a JSON array; `max_items: N` caps its length; `rows: true` makes every item an array of scalar cells (at most `max_items` wide) |
+| `type: float` | Numeric thresholds | No type check (`ValidateParams` has no case for it) |
 | `type: object` | `fields` | A JSON object, rendered into `{{name}}` as raw JSON (place it unquoted in the body template). Absent keys are simply not sent, so optional fields need no empty-string placeholder |
-| `type: list` | `labels`, jira.search `fields` | A JSON array, rendered into `{{name}}` as raw JSON (place it unquoted). No validation of its own: guard it with a constraint (e.g. `jira_fields`) |
+| `type: list` | `labels`, jira.search `fields` | A JSON array, rendered into `{{name}}` as raw JSON (place it unquoted). No validation of its own, not even that it is an array: guard it with a constraint (e.g. `jira_fields`), or use `type: array` |
 | `keys: [a, b]` | `[resolution]` | For `type: object`: every key the agent sends must be listed, otherwise the request is denied |
 | `pattern: '^KEY-[0-9]+$'` | Issue key scoped to one project | For `type: string`: the value must match this Go regexp (anchor it with `^`/`$`) |
 | `required: true` | `project_id` | Request fails if missing |
 | `default: "value"` | `per_page: 100` | Used when param not provided |
-| `max:` / `maxlen:` | `maxResults: 50` | Fails if exceeded |
-| `values: [a, b]` | Enum-like validation | Must be one of the listed values |
-| `from:` | (not currently used) | Reserved for future use |
+| `max:` / `min:` | `maxResults: 50` | For `type: int` only; each applies only when non-zero |
+| `maxlen:` | `text` | For `type: string` only; counts UTF-8 bytes |
+| `values: [a, b]` | `state: [opened, closed]` | For `type: enum` only: must be one of the listed values |
+| `from: $workspace.<list>` | `from: $workspace.gitlab_projects` | For `type: enum` only: the value must be in that policy list (`jira_projects`, `bitbucket_repos`, `gitlab_projects`, `github_repos`, `pg_allowed_tables`, `slack_channels`, `kibana_clusters`, `kibana_indices`, `clockify_projects`). An empty or unset list restricts nothing |
+| `multi_segment: true` | Jenkins `job`, GitHub file `path` | Lets a raw `{param}` path value contain `/` (see "Parameter substitution") |
+
+An unknown `type:` is not refused at load and gets no type check.
 
 A parameter the operation does not declare is denied (`env`/`cluster` are always accepted). A missing or unknown
 parameter is denied with rule `validation` and a detail naming the operation's parameters (`env` always among them),
@@ -295,7 +308,7 @@ default 100, 1..1000) and `preview` (bool). Any op with connector `postgres` who
 - The op may not have a `response` block (load check), so `affected`/`committed` are always returned.
 
 ### jql_scope
-For Jira JQL operations. Rewrites the `jql` param to `(<jql>) AND project in (<jira_projects>)`, so a query can never leave the workspace's `jira_projects` policy list.
+For Jira JQL operations. Rewrites the `jql` param to `(<jql>) AND project in (<jira_projects>)`, so a query cannot leave the workspace's `jira_projects` policy list. An empty or unset `jira_projects` (with no `projects` on the constraint) leaves the query unscoped. A missing or blank `jql` is denied.
 
 A trailing `ORDER BY` is split off first and re-appended after the scope (JQL rejects it inside parentheses): `status = Open ORDER BY updated DESC` becomes `(status = Open) AND project in (A,B) ORDER BY updated DESC`. The clause may only list sort fields (`created`, `"Story Points" DESC`, `cf[10117] ASC`, comma-separated). Anything else after `ORDER BY`, and unbalanced parentheses or quotes anywhere in the JQL, are denied with rule `constraint` — a stray `)` would otherwise close the wrapper early and let an `OR (...)` branch escape the scope.
 
@@ -313,8 +326,9 @@ policy:
     - Acme
 ```
 
-For a second Jira whose projects differ from `jira_projects`, pin the scope in the operation with a literal list.
-An empty literal list denies the request rather than leaving it unscoped:
+For a second Jira whose projects differ from `jira_projects`, pin the scope in the operation with a literal list,
+or name another policy list (`projects: $workspace.jira_projects`, `$workspace.bitbucket_repos` or
+`$workspace.pg_allowed_tables`). An empty literal list denies the request rather than leaving it unscoped:
 ```yaml
 constraints:
   - type: jql_scope
@@ -478,7 +492,9 @@ operation definition; `type: tunnel` under `constraints:` is refused at load.
 A request targets the environment named by `env` (or `cluster`, or an op param default), else the site's
 `default_env`, else the site's only environment. A site with several environments and no `default_env` denies
 an env-less request with `missing required parameter: env`; an unknown name is denied too. egw never guesses.
-Give a multi-environment site a default (checked at config load):
+Two connectors differ: a `postgres` op reads `env` (and `db`) only, so both must be sent or defaulted in the op
+(`default_env` and the single-environment fallback are not used), and a `teleport` op without `env` covers every
+cluster. Give a multi-environment site a default (checked at config load):
 ```yaml
 sites:
   jira:
@@ -501,7 +517,7 @@ response:
     - hits.hits[]._source.level
 ```
 
-Fields not listed are stripped from the response before returning to the agent. This is wired in `server.go:executeHttpConnector()` — JSON unmarshal → `ResponseShaper.Shape()` → re-marshal. Non-JSON responses pass through unchanged.
+Fields not listed are stripped from the response before returning to the agent. This is `shapeResponse` in `internal/server/server.go`, applied for every connector (`.ai/CONNECTORS.md` "Response shaping"): JSON unmarshal → `ResponseShaper.Shape()` → re-marshal. Non-JSON responses and upstream errors (status 400 or above) pass through unchanged, so an error body is not filtered. The service log's `body_preview` is taken before the filter (`.ai/DEVELOPMENT.md` "Logging").
 
 A listed path whose upstream field is present but empty or null stays in the response: an empty array projects to `[]` (`fields.fixVersions[].name` gives `"fixVersions": []`) and a null parent projects to `null` (`fields.customfield_10340.value` gives `"customfield_10340": null`). A path the upstream never sent is omitted.
 

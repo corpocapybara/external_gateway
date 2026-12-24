@@ -2,7 +2,11 @@
 
 ## Interface
 
-All connectors implement the `Connector` interface (`internal/connectors/connector.go`):
+A connector, as an op's `connector:` names it, is an executor on the server,
+`func (s *Server) executeX(ws, op, params, workspace) (int, []byte, error)`, registered in `connectorDispatches`
+(below). The `Connector` interface (`internal/connectors/connector.go`) is the HTTP transport underneath: only
+`httprest` and `localservice` implement `Execute`; the postgres, email, formsession, uonet and teleport packages
+have their own methods, and `ConnectorRegistry` in that file is not used.
 
 ```go
 type Connector interface {
@@ -16,6 +20,15 @@ type Request struct {
     Headers     map[string]string
     Body        []byte
     Credentials *Credentials
+    Insecure     bool  // skip TLS verification (env insecure_skip_verify)
+    MaxBodyBytes int64 // when > 0, a larger response body fails the request
+}
+
+type Response struct {
+    StatusCode int
+    Headers    map[string]string
+    Body       []byte
+    Error      error
 }
 
 type Credentials struct {
@@ -34,7 +47,7 @@ In `server.go`, the operation-execution path routes to the appropriate connector
 "http-rest"     → executeHttpConnector       → httprest.Connector
 "form-session"  → executeHttpConnector       → formsession login + httprest.Connector
 "postgres"      → executePostgresConnector    → postgres.Connector
-"local-service" → executeLocalServiceConnector → localservice.Connector
+"local-service" → executeLocalServiceConnector (inline: `sc query`, TCP dial)
 "mcp"           → executeMcpConnector         (JSON-RPC 2.0 over Streamable HTTP)
 "email"         → executeEmailConnector       → email.Connector (IMAP/SMTP)
 "jira-worklog"  → executeJiraWorklog          (Tempo API worklogs + Polish working-hours norm)
@@ -61,11 +74,13 @@ Key behaviors:
 - Handles Bearer Auth (`Authorization: Bearer <token>`)
 - Handles API Key auth (looks for `apikey` in header keys)
 - Taints credentials after execution (prevents accidental log leaks)
-- Returns `upstream_status` and `upstream_body` in the response
+- Returns status, headers and body; `executeOp` builds the reply envelope (`upstream_status`, `upstream_body`)
 
 Auth types the server injects before calling this connector (`env.auth.type`): `basic`,
-`bearer`, `api-key`, and `slack-session` (injects an `xoxc` Bearer token **and** an `xoxd`
-`d` cookie from two secrets — `secret_ref` + `cookie_secret_ref`; see `docs/SLACK.md`).
+`bearer`, `api-key`, `slack-session` (injects an `xoxc` Bearer token **and** an `xoxd`
+`d` cookie from two secrets — `secret_ref` + `cookie_secret_ref`; see `docs/SLACK.md`) and `trello`
+(key from `secret_ref`, token from `cookie_secret_ref`, sent as an `Authorization: OAuth ...` header, never in the
+URL; see `docs/TRELLO.md`). Email sites use `basic` or `oauth2` (`internal/server/email_auth.go`).
 
 **Important**: Credentials are typically passed via `Headers["Authorization"]` set by the server (not via `req.Credentials`). The server resolves secrets and injects the `Authorization` header before calling the connector.
 
@@ -77,7 +92,7 @@ supervises (`teleport.AppTunnels`, EG0109; `docs/TELEPORT.md` "App tunnels").
 
 ### Response shaping (wired)
 
-If an operation defines `response.allow_fields`, the server shapes the success body of every connector with `shapeResponse` (`internal/server/server.go`, using `ResponseShaper` from `internal/redact/hook.go`): the JSON body is unmarshalled, filtered to only the allowed fields (dot-notation and `[]` array paths), and re-marshalled. A top-level array is shaped element by element, dropping non-object items. Error bodies (upstream status >= 400 or a connector error) and non-JSON bodies pass through unchanged. http-rest, form-session and email shape inside the connector; postgres, local-service, jira-worklog, jira-move, mcp, uonet and outlook-calendar are shaped by `connectorDispatch.exec` (`shape` entries in `internal/server/dispatch.go`, EG0051). executeOp wraps only a JSON object; any other body, such as a shaped top-level array from mcp, reaches the agent as `upstream_body`.
+If an operation defines `response.allow_fields`, the server shapes the success body of every connector with `shapeResponse` (`internal/server/server.go`, using `ResponseShaper` from `internal/redact/hook.go`): the JSON body is unmarshalled, filtered to only the allowed fields (dot-notation and `[]` array paths), and re-marshalled. A top-level array is shaped element by element, dropping non-object items. Error bodies (upstream status >= 400 or a connector error) and non-JSON bodies pass through unchanged. http-rest, form-session and email shape inside the connector; postgres, local-service, jira-worklog, jira-move, mcp, uonet, outlook-calendar and teleport are shaped by `connectorDispatch.exec` (`shape` entries in `internal/server/dispatch.go`, EG0051). executeOp wraps only a JSON object; any other body, such as a shaped top-level array from mcp, reaches the agent as `upstream_body`.
 
 ### Cross-tenant isolation
 
@@ -85,7 +100,7 @@ All secret resolution calls in the HTTP connector path use `ResolveWithWorkspace
 
 ## PostgreSQL Connector (`postgres`)
 
-Read-only SQL execution with safety guards:
+SQL execution with safety guards. The read ops below are read-only; the one write op is `postgres.exec` (`exec.go`, EG0081; `.ai/OPERATIONS.md` "postgres.exec"):
 
 - The query is parsed to a Postgres AST (`validateQueryAST`): every statement must be a `SELECT` (incl. `WITH`, or
   `EXPLAIN` of one); anything else (DDL/DML, `COPY`, `SET`, ...) is refused
@@ -94,7 +109,7 @@ Read-only SQL execution with safety guards:
 - Connects using `lib/pq` driver; `sslmode` comes from the environment's `sslmode:` field (`disable|allow|prefer|require|verify-ca|verify-full`), default `prefer` (TLS if the server offers it, else plaintext). Set `sslmode: disable` to force the old behaviour.
 - `pg_allowed_tables` (workspace policy): the SELECT is walked generically (every node, scalar subqueries included) with CTE names scoped to their defining SELECT; any table outside the list is refused, as are SQL-executing / server-touching functions (`query_to_xml*`, `table_to_xml*`, `dblink*`, `pg_read_*`, `pg_ls_*`, `lo_*`, `pg_sleep*`, `set_config`, ...). `postgres.tables` lists only allowed tables and `postgres.schema` refuses others. See `internal/connectors/postgres/walk.go`.
 - `pg_allow_all_tables: true` (workspace policy) lets the read ops (`postgres.query`, `.tables`, `.schema`) read every table, `information_schema` included, ignoring `pg_allowed_tables`; the walk, its function denials, the read-only transaction and the 5 s timeout stay, and `postgres.exec` keeps the explicit list. Enabled on one workspace 2026-12-15 at the owner's request (see `.ai/LOCAL.md`); remove the line to return to the list.
-- Values interpolated into `information_schema` lookups (`postgres.tables`/`postgres.schema`) are escaped via `postgres.QuoteLiteral` — the read-only regex guard alone does **not** stop injection inside a single `SELECT`
+- Values interpolated into `information_schema` lookups (`postgres.tables`/`postgres.schema`) are escaped via `postgres.QuoteLiteral` — the read-only guard alone does **not** stop injection inside a single `SELECT`
 
 ### How to add a new PG environment
 
@@ -115,10 +130,14 @@ Read-only SQL execution with safety guards:
 
 ## Local Service Connector (`localservice`)
 
-Used for WireGuard tunnel checks and TCP connectivity tests.
+Used for WireGuard tunnel checks and TCP connectivity tests. `local-service` ops run inline in
+`executeLocalServiceConnector` (`internal/server/server.go`), switched on the op's `method`:
 
-- `wireguard.status` — runs `sc query WireGuardTunnel$<name>` to check if tunnel is running
-- `wireguard.test` — TCP connect to `<host>:<port>` to verify connectivity through the tunnel
+- `method: STATUS` (`wireguard.status`) — runs `sc query WireGuardTunnel$<name>` to check if tunnel is running
+- `method: TEST` (`wireguard.test`) — TCP connect to `<host>:<port>` to verify connectivity through the tunnel
+
+Package `internal/connectors/localservice` is the `requires_tunnel` checker (`cmd/egw/tunnel.go`), not the op
+executor. Its tunnel types are `wireguard`, `tcp` and `globalprotect`:
 - GlobalProtect check — connected when the `PANGP Virtual Ethernet Adapter*` network adapter is up. Not the
   `PanGPS` service: it keeps running while the VPN is disconnected.
 
@@ -205,15 +224,18 @@ cluster); package `internal/connectors/teleport`. `method` `STATUS` or `LOGIN`, 
 
 ## Adding a new connector
 
-1. Create `internal/connectors/<name>/connector.go`
-2. Implement the `Connector` interface
-3. If the connector needs secrets, use:
+1. Put the protocol code in `internal/connectors/<name>/`
+2. Write the executor `func (s *Server) executeMyConnector(ws, op, params, workspace) (int, []byte, error)` in
+   `internal/server/`
+3. If the connector needs secrets, resolve them with the cross-tenant check (never the plain
+   `GetResolver().Resolve`, which skips it); the resolved value is tainted for you:
    ```go
-   secret, err := secrets.GetResolver().Resolve(workspace, name)
+   wsName, secretName := parseSecretRef(env.SecretRef)
+   secret, err := secrets.ResolveWithWorkspaceCheck(wsName, secretName, workspace)
    ```
-4. Register taint after use:
+4. Taint what you derive from it (a session cookie, a refreshed token):
    ```go
-   secrets.GetTaintRegistry().Taint(secret)
+   secrets.GetTaintRegistry().Taint([]byte(cookie))
    ```
 5. Add the name to `knownConnectors` in `internal/policy/connectors.go` and an entry to
    `connectorDispatches` in `internal/server/dispatch.go` (`pickEnv: true` when it picks its
