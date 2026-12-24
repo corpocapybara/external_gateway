@@ -106,7 +106,8 @@ writes and `/admin/reload` (EG0006). GitLab is detected only when the base URL c
 | `internal/policy/registry.go` | Operation definitions, constraints, validation |
 | `internal/config/config.go` | YAML config loading, validation, checksum |
 | `internal/secrets/resolver.go` | Credential Manager w/ 30s cache, cross-tenant isolation |
-| `internal/connectors/*.go` | Connector implementations |
+| `internal/connectors/<name>/` | Connector packages (httprest, postgres, email, formsession, localservice, sessioncache, teleport, uonet); the mcp, jira-worklog, jira-move and outlook-calendar executors are in `internal/server/` |
+| `internal/audit/logger.go`, `internal/svclog/svclog.go` | Audit log and service log; both keep request content (`SECURITY.md` "Personal data") |
 | `deploy/update.ps1` | Quick deploy (rebuild egw.exe, copy it + configs + ops, restart) |
 | `tools/slack-provision/` | Slack session token provisioning |
 

@@ -24,4 +24,6 @@ Lazy-load by reading the file relevant to your task.
 | `../docs/UONET.md` | UONET+ e-diary (edu.gdansk.pl) — site config, password secret, nine read ops, read-flag side effect, e2e |
 | `../docs/TELEPORT.md` | Teleport tsh logins — status per cluster, login window (password + OTP) as the desktop user, config, reply shape |
 | `../docs/WORKLOG.md` | Jira worklogs (Tempo) — period reports vs Polish working-hours norm, writes, activity map |
+| `shared/rules/*.md`, `shared/pitfalls/*.md` | Shared rules and pitfalls (core, todo, review lanes; Windows shell, git), maintained outside this repo |
+| `../SECURITY.md` | Security model, accepted risks, what personal data the gateway keeps and where |
 | `LOCAL.md` | **(gitignored)** Workspace-specific deployment details, real URLs, tokens |
