@@ -15,6 +15,7 @@ none
 ## P2
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
+- EG0123 · draft · deploy · S — The deploy of operations.thp.yaml refuses hunks that do not belong to the deployed todo
 
 ## P3
 
