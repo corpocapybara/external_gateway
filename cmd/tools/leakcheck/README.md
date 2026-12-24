@@ -12,7 +12,7 @@ From the main checkout, once per clone and again after changing this tool:
 go run ./cmd/tools/leakcheck install
 ```
 
-(or `go run ./cmd/tools/leakcheck install` with Go on PATH). It copies the checker to `.git/hooks/leakcheck.exe` and writes `.git/hooks/pre-commit.local` and
+It copies the checker to `.git/hooks/leakcheck.exe` and writes `.git/hooks/pre-commit.local` and
 `commit-msg.local`, which the todo tool's managed `pre-commit` and `commit-msg` hooks run first. The hooks dir
 is shared by every worktree. `install` refuses when `core.hooksPath` is set or when a `.local` hook it did not
 write is in the way.

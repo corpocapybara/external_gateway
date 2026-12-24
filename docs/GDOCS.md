@@ -192,7 +192,8 @@ failed` instead of calling Google without a bearer.
 ```
 
 > The gateway automatically overwrites `secret://<ws>/gdocs` with a fresh access token
-> on each refresh. The refresh token and client secret are read-only after setup.
+> on each refresh. It also overwrites the refresh-token secret when the token endpoint returns a rotated one,
+> and writes both tokens on an owner consent; only the client secret is never written.
 
 ## Operations
 
@@ -202,6 +203,10 @@ failed` instead of calling Google without a bearer.
 | `gdocs.read` | `gdocs` | GET | `/v1/documents/{documentId}` | Full document content + structure |
 | `gdocs.search` | `gdrive` | GET | `/drive/v3/files` | Files matching a Drive `q` query (default: all documents; max 100) |
 | `gdocs.create` | `gdocs` | POST | `/v1/documents` | Create a blank document with given title |
+
+`config.example/operations.yaml` ships `gdocs.list` and `gdocs.search` (and the `gsheets.*` ops below).
+`gdocs.read` and `gdocs.create` are not in the example catalog: add their blocks to your `operations.<ws>.yaml`
+before using the examples that call them.
 
 ## Sheets operations (EG0099)
 

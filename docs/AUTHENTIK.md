@@ -24,6 +24,10 @@ The Authentik site uses `bearer` auth with a token stored in Windows Credential 
 
 ## Operations
 
+No `authentik.*` op and no `authentik` site ship in `config.example/`: the tables describe ops to add to your own
+`operations.<ws>.yaml`. A `{id}` path value may not contain `/` unless its param sets `multi_segment: true`, so the
+group examples below need the group's UUID (`pk`) as `id`, not a path-like name such as `tenants/umbrella/admins`.
+
 ### User operations
 
 | Operation | Method | Endpoint | Description |
