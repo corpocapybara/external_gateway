@@ -80,9 +80,9 @@ The config stores `token_sha256` (SHA256 hex digest). If a token is regenerated,
 
 Secrets are stored under `egw/<workspace>/<name>` in the SYSTEM account's Windows Credential Manager (the service runs as LocalSystem). Setting secrets via `egw-admin.exe` POSTs to the gateway's admin API, which writes to the SYSTEM store. Direct `cmdkey` or per-user vault operations won't affect the gateway.
 
-### Admin API auth requires `admin_token_sha256` in config
+### Admin API auth is fail-closed
 
-**Fixed**: `authenticateAdmin()` now validates the Bearer token SHA against `config.admin_token_sha256`. If the field is empty/unset, admin auth is bypassed for backwards compatibility. To lock down admin: set `admin_token_sha256` in the config file, deploy, restart, and pass the token as `Authorization: Bearer <token>` on all admin requests.
+`authenticateAdmin()` accepts a Bearer token whose SHA-256 equals `config.admin_token_sha256`, or one equal to the machine token file (`internal/admintoken`, readable by Administrators and SYSTEM only). With neither configured, or with no token sent, every `/admin/*` call is `401`. There is no unauthenticated mode (an earlier version bypassed auth when the field was unset). Details: `.ai/SECRETS.md` "Admin API authentication".
 
 ### Cross-tenant isolation checks against workspace name, not site name
 
@@ -90,7 +90,7 @@ Secrets are stored under `egw/<workspace>/<name>` in the SYSTEM account's Window
 
 ### Config hot-reload replaces in-memory state atomically
 
-`POST /admin/reload` loads config and ops from disk, validates both, then atomically swaps `s.cfgPtr` (`atomic.Pointer`) and replaces `s.reg`. If either load fails, the running state is unchanged. All config reads go through `s.cfg()` which calls `s.cfgPtr.Load()`.
+`POST /admin/reload` loads config and ops from disk, validates both and their fit (`CheckConfigOps`), then swaps one `s.state` (`atomic.Pointer[runtimeState]`, config and registry together). If a load or the fit check fails, the running state is unchanged. Reads go through `s.cfg()` and `s.registry()`, which call `s.state.Load()`.
 
 ### Empty base_url now returns a clear error at request time
 
@@ -108,17 +108,17 @@ Before, an unset `base_url` silently caused the upstream URL to be malformed (e.
 
 JSON config files must stay valid UTF-8. The PowerShell 5.1 encoding rule itself is the global core rule "Windows PowerShell 5.1 corrupts UTF-8".
 
-### Jira API version: /rest/api/3/ required
+### Jira API version: search needs /rest/api/3/
 
-Jira Cloud deprecated `/rest/api/2/search`. All Jira operations in both workspaces use `/rest/api/3/` paths. Do not use v2 endpoints.
+Jira Cloud removed `/rest/api/2/search`; search uses `/rest/api/3/search/jql`. v2 is still used on purpose in the example ops for issue create (`/rest/api/2/issue`, wiki-markup description) and issue links (`/rest/api/2/issueLink`), and by the gateway itself for the link precheck and the attachment list (`jira_attachment.go`).
 
 ### GitLab project ID encoding
 
 GitLab API requires URL-encoded project paths: `group/project` → `group%2Fproject`. The `{project_id|urlencode}` template handle is the correct way — don't pre-encode values in params.
 
-### PostgreSQL SQL guard uses regex, not AST
+### PostgreSQL SQL guard parses to an AST
 
-The read-only enforcement in `postgres/connector.go` uses `\b` word-boundary regex to block DDL/DML keywords. This is simpler than a full SQL parser but can miss edge cases (e.g., SQL keywords in string literals). The solution proposal calls for `pg_query_go` AST parsing as a future enhancement.
+The read guard in `postgres/connector.go` (`validateQueryAST`) parses the SQL with `github.com/pgplex/pgparser` and accepts only `SELECT` (and `EXPLAIN` of one); the query then runs in a `READ ONLY` transaction. With `pg_allowed_tables` set, `walk.go` checks every table reference and a function deny-list. The one write path is `postgres.exec` (`exec.go`, EG0081). An earlier version used a keyword regex.
 
 ### Shared rule files are hard links into the kit
 
@@ -133,8 +133,7 @@ Check after every delivery that touches these files: `fsutil hardlink list <repo
 
 ## Stalled / incomplete features
 
-- **Postgres proxy/Teleport**: Not implemented — direct connections only
-- **Unit tests**: only `internal/redact/hook_test.go` (response-shaper array projection) exists; the rest of the project is untested
+- **Postgres through Teleport**: not implemented. `proxy_host`/`proxy_port` replace the host and port of a postgres env; `teleport_app` tunnels are http-rest only
 - **No rate limiting**
 - **form-session** (CodiMD) is wired through `executeHttpConnector` (EG0042) but proven against httptest only; CodiMD's real login responses (cookie, 302 target, re-login signal) are unverified
 - **Response shaping array paths**: wildcard `[]` now projects across all elements (fixed 2026-07-10); numeric indices (`[0]`) are still unsupported

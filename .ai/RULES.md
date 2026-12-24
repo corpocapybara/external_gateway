@@ -24,7 +24,8 @@ prose is correct.
 - **Imports**: standard library first, then third-party, separated by blank line.
 - **Logging**: use `s.logger.Info()/.Error()/.Debug()` with structured fields (`.Str()`, `.Int()`, `.Err()`). Never use `fmt.Println` for operational logging.
 - **Secrets in `[]byte`**, never `string`. This allows zeroing after use.
-- **Audit logs vs app logs**: `audit.LogAllow()`/`LogDeny()` for operational audit trail; `zerolog` for debugging.
+- **Audit logs vs app logs**: `s.auditLog.LogAllow()`/`LogAllowWrite()`/`LogDeny()` for the audit trail (written by `executeOp` and `writeDeny`, not by connectors); `zerolog` for debugging.
+- **No request or upstream content in the app log.** Log sizes, statuses, site and env names, never a body, a parameter value or a URL query: both logs are kept on disk for `audit.retention_days` (`.ai/DEVELOPMENT.md` "Logging" lists the lines that still break this).
 
 ## Workspace convention — `config.<x>.yaml` is the single source of truth
 
@@ -54,11 +55,11 @@ from each config too) — so add or remove a workspace just by adding/removing i
 
 ## Config rules
 
-- **Config is the source of truth.** The deploy script copies config files verbatim — no sed-like patching.
+- **Config is the source of truth.** The deploy script copies config files as they are (only trailing whitespace is trimmed) — no sed-like patching.
 - **Secret references** use `secret://<workspace>/<name>` format. Never put plaintext secrets in config.
 - **Operations are separate from config**: `operations.<ws>.yaml` defines what operations exist; `config.<ws>.yaml` defines workspaces, sites, roles, and agents.
 - **YAML keys use underscores**: `base_url`, `secret_ref`, `body_template`, `allow_fields`. No camelCase in config keys.
-- **Role operations** list must only reference operations that exist in the operations file. Config validation checks this.
+- **Role operations** list must only reference operations that exist in the operations file. Config validation checks only that each granted op's site prefix (the part before the first `.`) is a site of the workspace; an op id missing from the ops file loads and answers 404 when called.
 
 ## Adding operations — checklist
 
@@ -71,22 +72,22 @@ from each config too) — so add or remove a workspace just by adding/removing i
 
 ## Adding a new connector — checklist
 
-1. Implement `connectors.Connector` interface in `internal/connectors/<name>/connector.go`
+1. Write an executor `func (s *Server) executeX(ws, op, params, workspace) (int, []byte, error)`; protocol code goes in `internal/connectors/<name>/` (only httprest and localservice implement the `connectors.Connector` interface)
 2. Add the name to `knownConnectors` (`internal/policy/connectors.go`) and an entry to `connectorDispatches` (`internal/server/dispatch.go`); `TestConnectorDispatchMatchesPolicy` catches a missed one
-3. If it resolves secrets, use `secrets.ResolveWithWorkspaceCheck()` for cross-tenant enforcement
-4. Register taint after use: `secrets.GetTaintRegistry().Taint(secret)`
-5. Audit all responses with `s.audit.LogAllow()` or `LogDeny()`
+3. If it resolves secrets, use `secrets.ResolveWithWorkspaceCheck()` for cross-tenant enforcement; it taints the resolved value
+4. Taint derived credentials yourself (a session cookie, a refreshed token): `secrets.GetTaintRegistry().Taint(value)`
+5. Do not audit in the connector: `executeOp` writes the allow record and `writeDeny` the deny record. Return a `*policy.ConstraintDenied` for a policy refusal so it is audited as a deny
 
 ## Security rules
 
 - **Never log secrets.** The redaction hook scans for tainted values, but don't rely on it — just don't log `[]byte(secret)` values.
 - **Tunnel checks are detect-only.** The gateway never auto-connects or brings up VPNs. It reports status and denies operations that require a down tunnel.
-- **Postgres is READ ONLY.** The SQL guard enforces this. Don't weaken the regex or add write operations without serious consideration.
+- **Postgres read ops are read-only.** The SQL guard (AST parse, `SELECT` only) and the `READ ONLY` transaction enforce this. The one write path is `postgres.exec` (EG0081: one statement, `env_scope`, row cap, `pg_allowed_tables`). Don't weaken the guard or add another write path without serious consideration.
 - **Cross-tenant isolation**: the secret resolver refuses `secret://` references whose workspace prefix doesn't match the request's workspace.
 
 ## Go-specific rules
 
-- **`sync.Once` for singletons**: resolver, taint registry, audit logger use `sync.Once` with package-level initialization functions.
+- **`sync.Once` for singletons**: the resolver and the taint registry use `sync.Once` with package-level initialization functions; the audit logger is created once by `audit.Init` at startup.
 - **Context-aware HTTP calls**: always use `http.NewRequestWithContext(ctx, ...)` — connectors receive context from the server.
 - **Deferred close**: always `defer resp.Body.Close()` after HTTP calls.
 - **No `panic()`**: all errors are returned or logged via `zerolog.Fatal()` (only at startup for unrecoverable errors).

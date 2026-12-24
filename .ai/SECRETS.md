@@ -4,6 +4,10 @@
 
 Secrets are stored in Windows Credential Manager under `egw/<workspace>/<name>` as generic credentials for the `LocalSystem` account. The gateway (running as `LocalSystem`) resolves them at runtime — agents never see credentials.
 
+Credential Manager is the default store (`secret_store.backend: wincred`, or unset). Two other backends exist (`cmd/egw/main.go` `setup`, `internal/secrets/`):
+- `pass`: gpg files `<pass_dir>/egw/<workspace>/<name>.gpg` (default dir `~/.password-store`), decrypted with `gpg --decrypt --batch`.
+- `keepass`: entries titled `egw/<workspace>/<name>` in the database `kdbx_path`. Read-only: `/admin/secrets` writes and deletes fail. The database password is the config key `kdbx_secret`, in clear text in the config file.
+
 ```
 Admin API (POST /admin/secrets)
     │
@@ -56,7 +60,7 @@ Flags:
 
 Workspace and name must match `^[A-Za-z0-9_-]+$`; the admin API refuses anything else (and bodies over 1 MiB).
 - `-admin` — admin API address (default: `http://127.0.0.1:8443/admin`)
-- `-token` — admin bearer token (required if `admin_token_sha256` is set in config; see below)
+- `-token` — admin bearer token; default `EGW_ADMIN_TOKEN`, else the Administrators-only machine token file (see below)
 
 **Note**: The default admin address is port 8443 (the egw-admin default). For any other workspace, use `-admin http://127.0.0.1:<port>/admin`.
 
@@ -64,12 +68,13 @@ Workspace and name must match `^[A-Za-z0-9_-]+$`; the admin API refuses anything
 
 ```powershell
 $body = @{workspace = "acme"; name = "kibana-prod"; value = "password"} | ConvertTo-Json -Compress
-Invoke-RestMethod -Uri "http://127.0.0.1:<port>/admin/secrets" -Method Post -Body $body -ContentType "application/json"
+Invoke-RestMethod -Uri "http://127.0.0.1:<port>/admin/secrets" -Method Post -Body $body -ContentType "application/json" `
+  -Headers @{Authorization = "Bearer $adminToken"}
 ```
 
 ### Admin API authentication
 
-If `admin_token_sha256` is set in the config, all admin API calls must include an `Authorization: Bearer <token>` header where the SHA256 of `<token>` matches the configured hash. Create an admin token:
+Every admin API call must include an `Authorization: Bearer <token>` header. The token is accepted when its SHA256 matches the config's `admin_token_sha256`, or when it equals the machine token (below). Create an admin token:
 
 ```powershell
 # Generate a token and its SHA
@@ -136,7 +141,7 @@ Slack secrets are a **pair** (token + cookie) and expire; provision/rotate them 
 ## Cache & taint
 
 - **30-second TTL cache**: resolved secrets are cached in memory for 30 seconds
-- **Taint registry**: when a secret is resolved, its SHA256 is registered. The redaction hook (`internal/redact/hook.go`) scans response bodies for tainted hashes to prevent accidental leak.
+- **Taint registry** (`internal/secrets/resolver.go`): every resolved secret of 5 bytes or more is registered with its trimmed, URL-escaped and JSON-escaped forms. Each occurrence is replaced with `***` in every op reply (`writeRedactedJSON`), in the service log's `body_preview` and in audit `params` strings. It matches exact secret values only: it is not a filter for personal data, and nothing in the gateway is (`redact.Hook`'s pattern list has no caller; only `ResponseShaper` in that package is used).
 
 ## Troubleshooting
 
@@ -155,6 +160,8 @@ The credential wasn't found in Credential Manager. Verify:
 
 Windows Credential Manager doesn't expose secrets easily. You can verify secret presence indirectly:
 ```powershell
-# Test by calling the admin API (no GET, but you'll get an error if not found)
-# Or check the audit log for successful upstream requests
+# Lists every secret the workspace's config references and whether it is set (admin token needed;
+# check=0 skips the live validity check)
+Invoke-RestMethod -Uri "http://127.0.0.1:<port>/admin/secrets/status?workspace=acme&check=0" `
+  -Headers @{Authorization = "Bearer $adminToken"}
 ```
