@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/external_gateway/internal/config"
+	"github.com/rs/zerolog"
 )
 
 // ---- helpers ----
@@ -102,10 +104,9 @@ func writeFile(t *testing.T, p, s string) {
 func toolConfig(t *testing.T, repo string) config.FeedbackConfig {
 	t.Helper()
 	dir := t.TempDir()
-	tool := filepath.Join(dir, "todo.py")
+	tool := filepath.Join(dir, "todo.exe")
 	writeFile(t, tool, "")
-	return config.FeedbackConfig{TodoRepo: repo, TodoTool: tool, TodoPython: filepath.Join(dir, "py", "python.exe"),
-		TodoBucket: "feedback"}
+	return config.FeedbackConfig{TodoRepo: repo, TodoTool: tool, TodoBucket: "feedback"}
 }
 
 // handConfig files into repo with no tool, so the built-in writer runs.
@@ -246,15 +247,16 @@ func logKept(t *testing.T, text string) {
 	}
 }
 
-// wantTodoEnv asserts the seven git variables and the PATH prefix on every call.
+// wantTodoEnv asserts the seven git variables, the no-rebuild marker and an unchanged PATH on every call.
 func wantTodoEnv(t *testing.T, rec *runRecorder, fbc config.FeedbackConfig) {
 	t.Helper()
 	want := []string{
 		"GIT_AUTHOR_NAME=egw-feedback", "GIT_COMMITTER_NAME=egw-feedback",
 		"GIT_AUTHOR_EMAIL=egw-feedback@localhost", "GIT_COMMITTER_EMAIL=egw-feedback@localhost",
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=" + filepath.ToSlash(fbc.TodoRepo),
+		"TODO_CLI_RESTARTED=1",
 	}
-	path := "PATH=" + filepath.Dir(fbc.TodoPython) + ";" + os.Getenv("PATH")
+	isPath := func(v string) bool { return len(v) > 5 && strings.EqualFold(v[:5], "PATH=") }
 	if len(rec.calls) == 0 {
 		t.Fatal("no calls")
 	}
@@ -264,8 +266,10 @@ func wantTodoEnv(t *testing.T, rec *runRecorder, fbc config.FeedbackConfig) {
 				t.Errorf("%q: env lacks %s", c.argv, w)
 			}
 		}
-		if last := c.env[len(c.env)-1]; last != path {
-			t.Errorf("%q: last env %q, want %q", c.argv, last, path)
+		for _, v := range c.env {
+			if isPath(v) && v[5:] != os.Getenv("PATH") {
+				t.Errorf("%q: env %q, want PATH unchanged", c.argv, v)
+			}
 		}
 		if c.dir != fbc.TodoRepo {
 			t.Errorf("%q: dir %q", c.argv, c.dir)
@@ -279,14 +283,14 @@ func TestFeedbackTodoViaToolArgvEnv(t *testing.T) {
 	repo := fakeAdoptedRepo(t)
 	fbc := toolConfig(t, repo)
 	rec := useRunner(t, adoptedRunner(func(argv []string) ([]byte, error) {
-		if argv[5] == "new" {
+		if argv[1] == "new" {
 			return []byte("T0042 created: fix -x (pending)\nwarning\n"), nil
 		}
 		return []byte("1 commit (abc)\n"), nil
 	}))
 	s := todoServer(t, fbc)
 	wantResp(t, postFeedback(s, `{"type":"todo","text":"fix  -x"}`), 200, `{"status":"added","todo":"T0042"}`)
-	tool := []string{fbc.TodoPython, "-I", "-X", "utf8", fbc.TodoTool}
+	tool := []string{fbc.TodoTool}
 	want := []string{
 		"git rev-parse --verify -q HEAD",
 		"git ls-tree HEAD -- todo/_config.yaml",
@@ -312,6 +316,7 @@ func TestFeedbackTodoToolFailures(t *testing.T) {
 	}{
 		"new fails":                {newErr: &cmdExitError{code: 2, stderr: "boom"}, calls: 3},
 		"commit fails after new":   {newOut: "T0001 created: x (pending)\n", commitErr: &cmdExitError{code: 1}, calls: 4},
+		"commit does not start":    {newOut: "T0001 created: x (pending)\n", commitErr: exec.ErrNotFound, calls: 4},
 		"new output has no id":     {newOut: "something else\n", calls: 4},
 		"new id on a later line":   {newOut: "note\nT0001 created: x (pending)\n", calls: 4},
 		"new id with other prefix": {newOut: "X0001 created: x (pending)\n", calls: 4},
@@ -319,7 +324,7 @@ func TestFeedbackTodoToolFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			repo := fakeAdoptedRepo(t)
 			rec := useRunner(t, adoptedRunner(func(argv []string) ([]byte, error) {
-				if argv[5] == "new" {
+				if argv[1] == "new" {
 					return []byte(tc.newOut), tc.newErr
 				}
 				return nil, tc.commitErr
@@ -346,7 +351,7 @@ func TestFeedbackTodoTimeouts(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	for _, blocked := range []string{"rev-parse", "ls-tree", "new"} {
+	for _, blocked := range []string{"rev-parse", "ls-tree", "new", "commit"} {
 		t.Run(blocked, func(t *testing.T) {
 			repo := fakeAdoptedRepo(t)
 			rec := record(t, func(ctx context.Context, argv, _ []string, _ string) ([]byte, error) {
@@ -488,52 +493,63 @@ func noNoVerify(t *testing.T, rec *runRecorder) {
 	}
 }
 
-// The tool is not available (no file, or python does not start): the built-in writer files it.
+// The tool is not available (no file, or it does not start, as an old config's todo.py run directly): the built-in
+// writer files it, and a warning names the tool.
 func TestFeedbackTodoToolUnavailableFallsBack(t *testing.T) {
-	for _, mode := range []string{"tool file missing", "python does not start"} {
+	for _, mode := range []string{"tool file missing", "tool does not start"} {
 		t.Run(mode, func(t *testing.T) {
 			repo := fakeAdoptedRepo(t)
 			fbc := toolConfig(t, repo)
 			if mode == "tool file missing" {
-				fbc.TodoTool = filepath.Join(t.TempDir(), "todo.py")
+				fbc.TodoTool = filepath.Join(t.TempDir(), "todo.exe")
+			} else {
+				fbc.TodoTool = filepath.Join(filepath.Dir(fbc.TodoTool), "todo.py")
+				writeFile(t, fbc.TodoTool, "print('T0042 created: x')\n")
 			}
-			rec := useRunner(t, adoptedRunner(func(argv []string) ([]byte, error) {
+			rec := record(t, func(ctx context.Context, argv, env []string, dir string) ([]byte, error) {
 				if argv[0] != "git" {
-					return nil, exec.ErrNotFound
+					return runTodoCmd(ctx, argv, env, dir) // the real start error of a file that is no exe
 				}
-				return nil, nil
-			}))
+				return adoptedRunner(func([]string) ([]byte, error) { return nil, nil })(argv)
+			})
 			s := todoServer(t, fbc)
+			var log bytes.Buffer
+			s.logger = zerolog.New(&log)
 			wantResp(t, postFeedback(s, `{"type":"todo","text":"x"}`), 200, `{"status":"added","todo":"T0001"}`)
 			var got []string
 			for _, a := range rec.argvs()[2:] {
 				got = append(got, strings.SplitN(a, " ", 3)[1])
 			}
 			want := []string{"log", "add", "commit"}
-			if mode == "python does not start" {
-				want = []string{"-I", "log", "add", "commit"}
+			if mode == "tool does not start" {
+				want = []string{"new", "log", "add", "commit"}
 			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("calls %q", rec.argvs())
 			}
 			readFile(t, filepath.Join(repo, "todo", "T0001.md"))
+			tool, _ := json.Marshal(fbc.TodoTool)
+			if l := log.String(); !strings.Contains(l, `"level":"warn"`) || !strings.Contains(l, `"tool":`+string(tool)) {
+				t.Fatalf("no warning naming the tool: %q", l)
+			}
 		})
 	}
 }
 
-// todoCheck runs the ToDo tool's validator on repo, skipped when the tool or python is absent.
+// todoCheck runs the ToDo tool's validator on repo, skipped when the tool is absent.
 func todoCheck(t *testing.T, repo string) {
 	t.Helper()
 	tool := os.Getenv("TODO_TOOL")
 	if tool == "" {
-		tool = "C:/dev/shared/todo/todo.py"
+		tool = "C:/dev/shared/todo/server-go/bin/todo.exe"
 	}
-	py, err := exec.LookPath("python")
-	if _, serr := os.Stat(tool); err != nil || serr != nil {
-		t.Logf("todo check skipped: tool %s or python not found", tool)
+	if _, err := os.Stat(tool); err != nil {
+		t.Logf("todo check skipped: tool %s not found", tool)
 		return
 	}
-	out, err := exec.Command(py, "-I", "-X", "utf8", tool, "check", "--repo", repo).CombinedOutput()
+	cmd := exec.Command(tool, "check", "--repo", repo)
+	cmd.Env = append(os.Environ(), "TODO_CLI_RESTARTED=1") // no rebuild of a stale todo.exe from a test
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("todo check: %v\n%s", err, out)
 	}

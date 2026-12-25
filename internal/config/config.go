@@ -29,12 +29,11 @@ type Config struct {
 // FeedbackConfig controls where POST /feedback items of type "todo" are also
 // recorded. An empty TodoRepo keeps feedback.log as the only destination.
 // Once TodoRepo has todo/_config.yaml committed in HEAD, todos are filed there as
-// draft todo files (through the ToDo tool at TodoTool when it runs, else by the
+// draft todo files (through the ToDo tool's exe at TodoTool when it runs, else by the
 // gateway itself); before that they are appended to TodoPath, the legacy to-do list.
 type FeedbackConfig struct {
 	TodoRepo   string `yaml:"todo_repo"`
 	TodoTool   string `yaml:"todo_tool"`
-	TodoPython string `yaml:"todo_python"`
 	TodoBucket string `yaml:"todo_bucket"`
 	TodoPath   string `yaml:"todo_path"`
 }
@@ -63,9 +62,6 @@ func (f FeedbackConfig) validate() error {
 			return fmt.Errorf("feedback.todo_path is set but feedback.todo_repo is not: set todo_repo (the repo todos are filed in)")
 		}
 		return nil
-	}
-	if f.TodoPython == "" || !filepath.IsAbs(f.TodoPython) {
-		return fmt.Errorf("feedback.todo_python %q must be an absolute path to python when feedback.todo_repo is set", f.TodoPython)
 	}
 	if f.TodoBucket == "" {
 		return fmt.Errorf("feedback.todo_bucket is required when feedback.todo_repo is set")
