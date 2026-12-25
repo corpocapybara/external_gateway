@@ -28,7 +28,7 @@ func feedbackServer(t *testing.T, todoPath string) *Server {
 	fbc := config.FeedbackConfig{}
 	if todoPath != "" {
 		fbc = config.FeedbackConfig{TodoRepo: filepath.Dir(todoPath), TodoPath: todoPath,
-			TodoPython: filepath.Join(t.TempDir(), "python.exe"), TodoBucket: "feedback"}
+			TodoBucket: "feedback"}
 		useRunner(t, func(argv []string) ([]byte, error) {
 			if strings.Join(argv, " ") == "git rev-parse --verify -q HEAD" {
 				return nil, &cmdExitError{code: 1}
@@ -306,12 +306,12 @@ func TestFeedbackTodoConcurrentSameTextAddedOnce(t *testing.T) {
 	var mu sync.Mutex
 	n := 0
 	useRunner(t, adoptedRunner(func(argv []string) ([]byte, error) {
-		if argv[5] == "new" {
+		if argv[1] == "new" {
 			mu.Lock()
 			n++
 			id := fmt.Sprintf("T%04d", n)
 			mu.Unlock()
-			doc := "---\nid: " + id + "\n---\n" + strings.TrimPrefix(argv[11], "--body=") + "\n"
+			doc := "---\nid: " + id + "\n---\n" + strings.TrimPrefix(argv[7], "--body=") + "\n"
 			if err := os.WriteFile(filepath.Join(repo, "todo", id+".md"), []byte(doc), 0644); err != nil {
 				t.Error(err)
 			}
