@@ -59,7 +59,7 @@ func runTodoCmd(ctx context.Context, argv, env []string, dir string) ([]byte, er
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env, cmd.Dir = env, dir
 	// After a timeout kills the child, stop waiting for grandchildren (hooks, git under
-	// python) that still hold the output pipes, so todoToolTimeout really bounds the call.
+	// the tool) that still hold the output pipes, so todoToolTimeout really bounds the call.
 	cmd.WaitDelay = 2 * time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -100,9 +100,9 @@ func isStartError(err error) bool {
 	return !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled)
 }
 
-// todoEnv is the environment of every git and python child: fixed identity, safe.directory for R
-// by command-scope config, and PATH prefixed with the directory of todo_python (LocalSystem has no
-// user PATH, and R's hooks look for python on PATH).
+// todoEnv is the environment of every git and tool child: fixed identity, safe.directory for R
+// by command-scope config, and the marker that keeps todo.exe from rebuilding itself when its source
+// is newer (its clishim.go, shimMarker): a cold `go build` as LocalSystem would outlast todoToolTimeout.
 func todoEnv(fb config.FeedbackConfig) []string {
 	return append(os.Environ(),
 		"GIT_AUTHOR_NAME="+gitIdentity,
@@ -112,7 +112,7 @@ func todoEnv(fb config.FeedbackConfig) []string {
 		"GIT_CONFIG_COUNT=1",
 		"GIT_CONFIG_KEY_0=safe.directory",
 		"GIT_CONFIG_VALUE_0="+filepath.ToSlash(fb.TodoRepo),
-		"PATH="+filepath.Dir(fb.TodoPython)+string(filepath.ListSeparator)+os.Getenv("PATH"),
+		"TODO_CLI_RESTARTED=1",
 	)
 }
 
@@ -150,7 +150,7 @@ func (s *Server) recordTodo(ctx context.Context, fb config.FeedbackConfig, text,
 		return "", "", errTodoNotFiled
 	}
 	if adopted {
-		if id, err = fileTodo(ctx, fb, text, agentID); err != nil {
+		if id, err = s.fileTodo(ctx, fb, text, agentID); err != nil {
 			s.logger.Error().Err(err).Str("repo", fb.TodoRepo).Msg("feedback: todo not filed")
 			return "", "", errTodoNotFiled
 		}
@@ -268,8 +268,9 @@ func readTodoRepoConfig(repo string) (todoRepoConfig, error) {
 }
 
 // fileTodo files text as a draft todo in the adopted repo, under feedbackTodoMu. It returns
-// the new id, or "" for a duplicate.
-func fileTodo(ctx context.Context, fb config.FeedbackConfig, text, agentID string) (string, error) {
+// the new id, or "" for a duplicate. A configured tool that does not run is logged as a warning,
+// and the built-in writer files the todo.
+func (s *Server) fileTodo(ctx context.Context, fb config.FeedbackConfig, text, agentID string) (string, error) {
 	feedbackTodoMu.Lock()
 	defer feedbackTodoMu.Unlock()
 	dup, err := todoDuplicate(fb.TodoRepo, text)
@@ -278,12 +279,18 @@ func fileTodo(ctx context.Context, fb config.FeedbackConfig, text, agentID strin
 	}
 	title, body := todoTitle(text), todoBody(text, agentID)
 	if fb.TodoTool != "" {
-		if st, err := os.Stat(fb.TodoTool); err == nil && st.Mode().IsRegular() {
-			id, started, err := fileViaTool(ctx, fb, title, body)
-			if started {
+		st, err := os.Stat(fb.TodoTool)
+		if err == nil && !st.Mode().IsRegular() {
+			err = errors.New("not a regular file")
+		}
+		if err == nil {
+			var id string
+			var started bool
+			if id, started, err = fileViaTool(ctx, fb, title, body); started {
 				return id, err
 			}
 		}
+		s.logger.Warn().Err(err).Str("tool", fb.TodoTool).Msg("feedback: the ToDo tool did not run; the gateway writes the todo itself")
 	}
 	return fileByHand(ctx, fb, title, body)
 }
@@ -292,10 +299,9 @@ func fileTodo(ctx context.Context, fb config.FeedbackConfig, text, agentID strin
 // (the tool is not available) and the caller falls back to the built-in writer; with
 // started=true every failure is final.
 func fileViaTool(ctx context.Context, fb config.FeedbackConfig, title, body string) (id string, started bool, err error) {
-	base := []string{fb.TodoPython, "-I", "-X", "utf8", fb.TodoTool}
-	out, err := todoCall(ctx, fb, append(base, "new", "--repo", fb.TodoRepo, "--by", "agent",
+	out, err := todoCall(ctx, fb, fb.TodoTool, "new", "--repo", fb.TodoRepo, "--by", "agent",
 		"--title="+title, "--body="+body, "--bucket="+fb.TodoBucket,
-		"--priority="+todoPriority, "--size="+todoSize)...)
+		"--priority="+todoPriority, "--size="+todoSize)
 	if isStartError(err) {
 		return "", false, err
 	}
@@ -308,7 +314,7 @@ func fileViaTool(ctx context.Context, fb config.FeedbackConfig, title, body stri
 	}
 	first, _, _ := strings.Cut(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n")
 	m := regexp.MustCompile(`^(` + prefix + `\d{4,}) created: `).FindStringSubmatch(first)
-	if _, err := todoCall(ctx, fb, append(base, "commit", "--repo", fb.TodoRepo, "--by", "agent")...); err != nil {
+	if _, err := todoCall(ctx, fb, fb.TodoTool, "commit", "--repo", fb.TodoRepo, "--by", "agent"); err != nil {
 		return "", true, fmt.Errorf("todo commit: %w", err)
 	}
 	if m == nil {
@@ -413,12 +419,12 @@ func hasBucket(c todoRepoConfig, name string) bool {
 
 var (
 	numberLike = regexp.MustCompile(`^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?$`)
-	// YAML 1.1 words the tool's loader (PyYAML) reads as booleans or null.
+	// YAML 1.1 words the tool's loader reads as booleans or null.
 	yaml11Words = regexp.MustCompile(`^(?:y|Y|yes|Yes|YES|n|N|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF|null|Null|NULL|~)$`)
 )
 
-// yamlScalar writes s the way the ToDo tool's canonical serializer does (todofmt/serialize.py
-// scalar): plain when it reads back as the same string in block context, else JSON-quoted.
+// yamlScalar writes s the way the ToDo tool's canonical serializer does: plain when it reads back
+// as the same string in block context, else JSON-quoted.
 func yamlScalar(s string) (string, error) {
 	plain := s != "" && s == strings.TrimSpace(s) && !numberLike.MatchString(s) && !yaml11Words.MatchString(s) &&
 		!strings.ContainsFunc(s, func(r rune) bool {
