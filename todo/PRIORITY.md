@@ -6,7 +6,7 @@ same commit as the todo change (todo rules, section "Without the tool").
 
 ## P0
 
-- EG0124 · reviewed · connectors · S — Add: gmail.move and hotmail.move operations that move one message to the mailbox's trash · part of FI0064
+- EG0124 · tested · connectors · S — Add: gmail.move and hotmail.move operations that move one message to the mailbox's trash · part of FI0064
 
 ## P1
 
