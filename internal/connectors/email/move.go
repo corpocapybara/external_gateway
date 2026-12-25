@@ -163,17 +163,31 @@ func fetchMessageID(c *client.Client, uid uint32) (id, from string, err error) {
 		return "", "", fmt.Errorf("message uid %d not found", uid)
 	}
 	for _, literal := range msg.Body {
-		header, err := textproto.NewReader(bufio.NewReader(literal)).ReadMIMEHeader()
-		if err != nil && !errors.Is(err, io.EOF) {
-			return "", "", fmt.Errorf("reading the Message-ID of uid %d: %w", uid, err)
+		if id, err = headerMessageID(literal); err != nil {
+			return "", "", fmt.Errorf("uid %d: %w", uid, err)
 		}
-		id = normalizeMessageID(header.Get("Message-ID"))
 		break // one section was asked for
 	}
 	return id, formatAddresses(msg.Envelope.From), nil
 }
 
-// normalizeMessageID removes line folding and outer white space.
+// headerMessageID returns the first Message-ID of a header section, normalized,
+// or "" when there is none. A server that answers NIL gives a nil section.
+func headerMessageID(section io.Reader) (string, error) {
+	if section == nil {
+		return "", nil
+	}
+	header, err := textproto.NewReader(bufio.NewReader(section)).ReadMIMEHeader()
+	if err != nil && !errors.Is(err, io.EOF) {
+		// Not wrapped: textproto quotes the line, which is mail content.
+		return "", errors.New("its Message-ID header is malformed; nothing was moved")
+	}
+	return normalizeMessageID(header.Get("Message-ID")), nil
+}
+
+// normalizeMessageID turns each run of white space, line folding included, into
+// one space and drops it at both ends: textproto unfolds the header that way, so
+// a caller's raw, folded value compares equal.
 func normalizeMessageID(s string) string {
-	return strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "").Replace(s))
+	return strings.Join(strings.Fields(s), " ")
 }

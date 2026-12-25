@@ -185,12 +185,19 @@ func TestMoveMessageRefusals(t *testing.T) {
 		{"uid 0", MoveRequest{MessageID: "<target@x>"}, "uid must be at least 1"},
 		{"no destination", MoveRequest{UID: 2, MessageID: "<target@x>", Destination: "-"}, "must not be empty"},
 		{"same mailbox", MoveRequest{UID: 2, MessageID: "<target@x>", Destination: "inbox"}, "already in"},
+		{"no mailbox", MoveRequest{Mailbox: "-", UID: 2, MessageID: "<target@x>"}, "must not be empty"},
+		{"missing mailbox", MoveRequest{Mailbox: "Nowhere", UID: 2, MessageID: "<target@x>"}, "selecting Nowhere"},
 		{"sender refused", MoveRequest{UID: 2, MessageID: "<target@x>",
 			CheckFrom: func(string) error { return errors.New("sender refused") }}, "sender refused"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := tc.req
-			req.Mailbox = "INBOX"
+			switch req.Mailbox {
+			case "":
+				req.Mailbox = "INBOX"
+			case "-":
+				req.Mailbox = ""
+			}
 			switch req.Destination {
 			case "":
 				req.Destination = "Trash"
@@ -285,5 +292,32 @@ func TestMoveMessageLostReply(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNormalizeMessageID(t *testing.T) {
+	for in, want := range map[string]string{
+		"<a@x>":               "<a@x>",
+		"\r\n <a@x>\t":        "<a@x>",
+		"<a\r\n\t b@x>":       "<a b@x>", // as textproto unfolds it
+		" \r\n\t":             "",
+		"<a@x>\r\nX-Other: 1": "<a@x> X-Other: 1",
+	} {
+		if got := normalizeMessageID(in); got != want {
+			t.Errorf("normalizeMessageID(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHeaderMessageID(t *testing.T) {
+	if id, err := headerMessageID(nil); id != "" || err != nil {
+		t.Errorf("NIL section: %q, %v, want no id and no error", id, err)
+	}
+	if id, err := headerMessageID(strings.NewReader("Message-ID: <a\r\n\tb@x>\r\n\r\n")); id != normalizeMessageID("<a\r\n\tb@x>") || err != nil {
+		t.Errorf("id folded inside: %q, %v", id, err)
+	}
+	id, err := headerMessageID(strings.NewReader("Message-ID: <secret\x01@x>\r\n\r\n"))
+	if id != "" || err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("malformed header: %q, %v, want an error without the line", id, err)
 	}
 }

@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -32,22 +34,32 @@ const (
 // Trash mailbox.
 func emailMoveHarness(t *testing.T, destYAML, policyYAML string) (*credHarness, *emailtest.IMAPServer) {
 	t.Helper()
+	return emailMoveHarnessOps(t, emailMoveOps+destYAML, "Trash", policyYAML)
+}
+
+// emailMoveHarnessOps serves the ops hotmail.move and gmail.move of opsYAML, both
+// sites on one IMAP fake with the mailbox trash.
+func emailMoveHarnessOps(t *testing.T, opsYAML, trash, policyYAML string) (*credHarness, *emailtest.IMAPServer) {
+	t.Helper()
 	imap := emailtest.StartIMAP(t, emailtest.IMAPOptions{TLS: testEmailTLS(t).Server, ValidToken: "tok"})
 	user, err := imap.Backend.Login(nil, emailtest.MemUser, emailtest.MemPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := user.CreateMailbox("Trash"); err != nil {
+	if err := user.CreateMailbox(trash); err != nil {
 		t.Fatal(err)
 	}
-	ws := "      hotmail:\n        environments:\n          prod:\n" +
-		"            host: 127.0.0.1\n            imap_port: " + strconv.Itoa(imap.Port) + "\n" +
-		"            user: me@example.com\n            auth:\n              type: oauth2\n" +
-		"            secret_ref: secret://w/hotmail\n"
+	var ws string
+	for _, site := range []string{"hotmail", "gmail"} {
+		ws += "      " + site + ":\n        environments:\n          prod:\n" +
+			"            host: 127.0.0.1\n            imap_port: " + strconv.Itoa(imap.Port) + "\n" +
+			"            user: me@example.com\n            auth:\n              type: oauth2\n" +
+			"            secret_ref: secret://w/hotmail\n"
+	}
 	if policyYAML != "" {
 		ws += "    policy:\n" + policyYAML
 	}
-	h := newCredHarness(t, map[string]string{"w": ws}, []string{"hotmail.move"}, emailMoveOps+destYAML)
+	h := newCredHarness(t, map[string]string{"w": ws}, []string{"hotmail.move", "gmail.move"}, opsYAML)
 	h.s.emailRootCAs = testEmailTLS(t).Roots
 	h.store.Set("w", "hotmail", []byte("tok"))
 	return h, imap
@@ -219,6 +231,13 @@ func TestExampleMoveOps(t *testing.T) {
 		if err := reg.ValidateParams(op, body(), nil); err != nil {
 			t.Errorf("%s.move refuses a valid call: %v", site, err)
 		}
+		for name, bad := range map[string]interface{}{"uid": float64(0), "UID": float64(math.MaxUint32 + 1), "message_id": strings.Repeat("a", 999)} {
+			p := body()
+			p[strings.ToLower(name)] = bad
+			if err := reg.ValidateParams(op, p, nil); err == nil {
+				t.Errorf("%s.move accepts an out-of-range %s", site, name)
+			}
+		}
 		for name := range body() {
 			p := body()
 			delete(p, name)
@@ -231,6 +250,57 @@ func TestExampleMoveOps(t *testing.T) {
 			p["destination"] = dest
 			if err := reg.ValidateParams(op, p, nil); err == nil {
 				t.Errorf("%s.move accepts destination %q", site, dest)
+			}
+		}
+	}
+}
+
+// TestEmailMoveUIDWithoutLimits: the executor checks uid itself, so an op
+// definition without min and max cannot wrap a large uid onto another mail.
+func TestEmailMoveUIDWithoutLimits(t *testing.T) {
+	ops := strings.Replace(emailMoveOps, "{type: int, min: 1, max: 4294967295, required: true}", "{type: float}", 1)
+	if ops == emailMoveOps {
+		t.Fatal("uid is still limited")
+	}
+	h, imap := emailMoveHarnessOps(t, ops+trashOnly, "Trash", "")
+	for _, uid := range []string{`"uid":4294967302`, `"uid":0`, `"uid":-6`, `"uid":6.5`, `"x":1`} {
+		body := strings.Replace(emailMoveBody, `"uid":6`, uid, 1)
+		if uid == `"x":1` {
+			body = strings.Replace(emailMoveBody, `"uid":6,`, "", 1)
+		}
+		code, out := postEmailMove(t, h, body)
+		if msg, _ := out["error"].(string); code != 200 || out["status"] != "error" || !strings.Contains(msg, "uid must be an integer from 1") {
+			t.Errorf("%s: got %d %v, want the uid error", uid, code, out)
+		}
+		assertNotMoved(t, imap)
+	}
+}
+
+// TestExampleMoveOpsRun moves a mail with each shipped op definition through the
+// HTTP handler, into the trash that definition names.
+func TestExampleMoveOpsRun(t *testing.T) {
+	ops, err := os.ReadFile("../../config.example/operations.globex.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for site, trash := range map[string]string{"gmail": "[Gmail]/Kosz", "hotmail": "Deleted"} {
+		h, imap := emailMoveHarnessOps(t, string(ops), trash, "")
+		out := emailOp(t, h, site+".move", strings.Replace(emailMoveBody, "Trash", trash, 1))
+		want := map[string]interface{}{"status": "moved", "uid": float64(6), "destination": trash}
+		if !reflect.DeepEqual(out, want) {
+			t.Errorf("%s.move reply = %v, want %v", site, out, want)
+		}
+		user, err := imap.Backend.Login(nil, emailtest.MemUser, emailtest.MemPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, n := range map[string]int{"INBOX": 0, trash: 1} {
+			mb, err := user.GetMailbox(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(mb.(*memory.Mailbox).Messages); got != n {
+				t.Errorf("%s.move: %s holds %d mails, want %d", site, name, got, n)
 			}
 		}
 	}
