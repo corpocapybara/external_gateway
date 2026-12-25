@@ -24,3 +24,4 @@
 - 2026-12-23 EG0121 gitlab.mr_comments takes per_page (default 100, max 100) and page; the default reply now holds up to 100 notes (thp live ops and the sample ops)
 - 2026-12-23 EG0115 grafana.query takes read-only Flux queries on datasources listed in ds_query.flux_datasource_uids (new optional operations key); writes, hosts and unknown forms are refused (403 constraint).
 - 2026-12-25 EG0124 [contract] new ops gmail.move and hotmail.move move one mail, checked by message_id, to the mailbox's trash
+- 2026-12-25 EG0126 [contract] feedback.todo_tool names the ToDo exe (todo.exe), run directly; feedback.todo_python is gone and ignored
