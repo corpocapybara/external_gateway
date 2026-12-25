@@ -82,4 +82,7 @@ func TestReadBodyCapsAndReportsTruncation(t *testing.T) {
 	if err != nil || trunc || got != "abcde" {
 		t.Fatalf("exact-limit body: got %q trunc=%v err=%v", got, trunc, err)
 	}
+	if got, trunc, err = readBody(nil, 5); err != nil || trunc || got != "" {
+		t.Fatalf("NIL body: got %q trunc=%v err=%v", got, trunc, err)
+	}
 }

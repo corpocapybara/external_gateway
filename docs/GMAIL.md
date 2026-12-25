@@ -102,7 +102,7 @@ delete mail. All params are required:
 |-------|---------|
 | `env`, `mailbox`, `uid` | the mail, as `search` lists it |
 | `message_id` | the mail's raw `Message-ID` header, from the `body` of `read`. It must match the mail at `uid` (line folding and outer white space aside), else nothing is moved |
-| `destination` | the trash folder, exactly as the op definition lists it (`[Gmail]/Kosz`, `Deleted`); anything else is 403 `rule:"validation"`. The name follows the account's language: take it from `list_mailboxes` |
+| `destination` | the trash folder, exactly as the op definition lists it (`[Gmail]/Kosz`, `Deleted`); anything else is 403 `rule:"validation"`. The name follows the account's language: for another one, put the name `list_mailboxes` shows into the op's `values` |
 
 - Success is `"status":"moved"` with `uid` and `destination`. A refused or failed move is, like every email op error,
   HTTP 200 with `"status":"error"`: test `status`, not the HTTP code.
@@ -110,7 +110,8 @@ delete mail. All params are required:
   deleted stay. A server with neither `MOVE` nor `UIDPLUS` is an error and nothing changes.
 - If the reply is lost, repeat the call: a mail that did move is no longer at that `uid`, so the answer is "not found".
 - An error with "was copied to" is a `COPY` whose clean-up failed: the mail is in the trash and may still be in the
-  source. Repeating the call removes it there but can leave a second copy in the trash.
+  source. Repeating the call removes it there but can leave a second copy in the trash. So can repeating after a
+  connection error in the `COPY` itself ("copying uid").
 
 ## Email policy (whitelist/blacklist)
 

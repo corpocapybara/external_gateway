@@ -1317,6 +1317,7 @@ operations:
         - destination
 
   # === Gmail Operations (site gmail, docs/GMAIL.md) ===
+  # For gmail.list_mailboxes, search, read and send copy the hotmail.* ops with site: gmail.
   # Moves one mail to the trash, only when message_id is the Message-ID header of the mail at uid (EG0124).
   # destination lists this mailbox's own trash folder and nothing else; the name follows the account's language.
   gmail.move:
