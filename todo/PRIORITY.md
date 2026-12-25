@@ -17,7 +17,7 @@ none
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0123 · draft · deploy · S — The deploy of operations.thp.yaml refuses hunks that do not belong to the deployed todo
 - EG0125 · draft · connectors · S — Fix: email policy glob [Gmail]/* never matches, and a malformed untagged FETCH panics the gateway
-- EG0126 · draft · server · S — Gateway feedback files todos through the todo command instead of todo.py
+- EG0126 · tested · server · S — Gateway feedback files todos through the todo command instead of todo.py
 
 ## P3
 
