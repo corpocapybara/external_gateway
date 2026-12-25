@@ -80,6 +80,9 @@ func (c *Connector) MoveMessage(cfg *Config, req MoveRequest) error {
 	if err != nil {
 		return err
 	}
+	if gotID == "" {
+		return fmt.Errorf("message at uid %d in %s has no Message-ID header; nothing was moved", req.UID, req.Mailbox)
+	}
 	if gotID != wantID {
 		return fmt.Errorf("message_id does not match the message at uid %d in %s; nothing was moved", req.UID, req.Mailbox)
 	}

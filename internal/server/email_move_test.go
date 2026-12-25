@@ -106,6 +106,8 @@ func TestEmailMoveOp(t *testing.T) {
 		{"no message_id", `"message_id":"<0000000@localhost/>",`, "", "validation", "message_id"},
 		{"no destination", `,"destination":"Trash"`, "", "validation", "destination"},
 		{"uid 0", `"uid":6`, `"uid":0`, "validation", "uid"},
+		{"fractional uid", `"uid":6`, `"uid":6.5`, "validation", "uid"},
+		{"uid as text", `"uid":6`, `"uid":"6"`, "validation", "uid"},
 		{"uid over 32 bits", `"uid":6`, `"uid":4294967302`, "validation", "uid"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
