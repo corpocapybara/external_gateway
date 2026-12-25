@@ -25,6 +25,7 @@ import (
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/backend"
 	"github.com/emersion/go-imap/backend/memory"
+	"github.com/emersion/go-imap/responses"
 	"github.com/emersion/go-imap/server"
 	"github.com/emersion/go-sasl"
 )
@@ -110,12 +111,13 @@ type IMAPServer struct {
 	Backend *memory.Backend
 	opts    IMAPOptions
 
-	mu        sync.Mutex
-	irs       [][]byte
+	mu         sync.Mutex
+	irs        [][]byte
 	nextCalls  int
 	logins     [][2]string
 	fetchItems [][]imap.FetchItem
 	traffic    bytes.Buffer
+	conn       server.Conn // the newest connection
 }
 
 // IMAPOptions configures StartIMAP.
@@ -130,6 +132,7 @@ type IMAPOptions struct {
 	ReadOnly       bool // SELECT answers READ-ONLY, like EXAMINE
 	FailStore      bool // every STORE / UID STORE answers NO
 	FailUIDExpunge bool // UID EXPUNGE answers NO
+	DropReply      bool // UID MOVE and UID EXPUNGE are carried out, then the connection closes without a reply
 }
 
 // Traffic returns the raw IMAP lines both ways so far (go-imap's server Debug
@@ -266,29 +269,51 @@ func (m fetchMailbox) MoveMessages(uid bool, set *imap.SeqSet, dest string) erro
 	if err := m.Mailbox.CopyMessages(uid, set, dest); err != nil {
 		return err
 	}
-	m.remove(func(msg *memory.Message) bool { return set.Contains(msg.Uid) })
-	return nil
+	return m.expunge(func(msg *memory.Message) bool { return set.Contains(msg.Uid) })
 }
 
-// remove drops the messages match selects from the memory mailbox.
-func (m fetchMailbox) remove(match func(*memory.Message) bool) {
+// expunge drops the messages match selects from the memory mailbox and announces
+// each with an untagged EXPUNGE on the newest connection (backend calls do not
+// name theirs), or closes that connection with DropReply.
+func (m fetchMailbox) expunge(match func(*memory.Message) bool) error {
+	m.s.mu.Lock()
+	conn := m.s.conn
+	m.s.mu.Unlock()
 	mb := m.Mailbox.(*memory.Mailbox)
 	var kept []*memory.Message
+	var gone []uint32
 	for _, msg := range mb.Messages {
-		if !match(msg) {
+		if match(msg) {
+			gone = append(gone, uint32(len(kept)+1)) // its number once the earlier ones are gone
+		} else {
 			kept = append(kept, msg)
 		}
 	}
 	mb.Messages = kept
+	if m.s.opts.DropReply {
+		return conn.Close()
+	}
+	seqNums := make(chan uint32, len(gone))
+	for _, n := range gone {
+		seqNums <- n
+	}
+	close(seqNums)
+	return conn.WriteResp(&responses.Expunge{SeqNums: seqNums})
 }
 
 // moveExtension applies the NoMove, UIDPlus and ReadOnly options: go-imap
-// always announces MOVE and knows neither UIDPLUS nor UID EXPUNGE.
+// always announces MOVE (and ignores an extension that serves it, hence
+// MoveMessages) and knows neither UIDPLUS nor UID EXPUNGE.
 type moveExtension struct{ s *IMAPServer }
 
 func (moveExtension) Capabilities(server.Conn) []string { return nil }
 
-func (e moveExtension) NewConn(c server.Conn) server.Conn { return capsConn{c, e.s.opts} }
+func (e moveExtension) NewConn(c server.Conn) server.Conn {
+	e.s.mu.Lock()
+	defer e.s.mu.Unlock()
+	e.s.conn = c
+	return capsConn{c, e.s.opts}
+}
 
 func (e moveExtension) Command(name string) server.HandlerFactory {
 	switch {
@@ -357,10 +382,9 @@ func (h *uidExpunge) UidHandle(conn server.Conn) error {
 	if !ok {
 		return errors.New("no mailbox selected")
 	}
-	mb.remove(func(msg *memory.Message) bool {
+	return mb.expunge(func(msg *memory.Message) bool {
 		return h.set.Contains(msg.Uid) && slices.Contains(msg.Flags, imap.DeletedFlag)
 	})
-	return nil
 }
 
 // xoauth2Server is one AUTHENTICATE XOAUTH2 exchange. go-imap's server passes

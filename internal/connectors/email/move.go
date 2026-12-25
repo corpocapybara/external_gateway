@@ -103,14 +103,15 @@ func (c *Connector) MoveMessage(cfg *Config, req MoveRequest) error {
 	if err := imapClient.UidCopy(set, req.Destination); err != nil {
 		return fmt.Errorf("copying uid %d to %s: %w", req.UID, req.Destination, err)
 	}
-	// From here a failure leaves a copy in the destination and the original in
-	// the source; removing the copy would need another delete (EG0124 D7).
+	// From here a failure leaves a copy in the destination and, unless only the
+	// reply was lost, the original in the source; removing the copy would need
+	// another delete (EG0124 D7).
 	item := imap.FormatFlagsOp(imap.AddFlags, true)
 	if err := imapClient.UidStore(set, item, []interface{}{imap.DeletedFlag}, nil); err != nil {
-		return fmt.Errorf("uid %d was copied to %s but is still in %s: flagging it deleted: %w", req.UID, req.Destination, req.Mailbox, err)
+		return fmt.Errorf("uid %d was copied to %s but may still be in %s: flagging it deleted: %w", req.UID, req.Destination, req.Mailbox, err)
 	}
 	if err := runUID(imapClient, uidExpunge{set}); err != nil {
-		return fmt.Errorf("uid %d was copied to %s but is still in %s, flagged deleted: removing it: %w", req.UID, req.Destination, req.Mailbox, err)
+		return fmt.Errorf("uid %d was copied to %s but may still be in %s, flagged deleted: removing it: %w", req.UID, req.Destination, req.Mailbox, err)
 	}
 	return nil
 }

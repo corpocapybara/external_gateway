@@ -12,6 +12,7 @@ import (
 
 	"github.com/emersion/go-imap/backend/memory"
 
+	"github.com/external_gateway/internal/config"
 	"github.com/external_gateway/internal/connectors/email/emailtest"
 	"github.com/external_gateway/internal/policy"
 )
@@ -187,9 +188,13 @@ func TestEmailMoveNeedsDestinationList(t *testing.T) {
 	}
 }
 
-// TestExampleMoveOps: the shipped move ops take only their site's trash and
-// require every param.
+// TestExampleMoveOps: the shipped move ops run on a configured email site, take
+// only that site's trash and require every param.
 func TestExampleMoveOps(t *testing.T) {
+	cfg, err := config.Load("../../config.example/config.globex.yaml")
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
 	reg, err := policy.NewRegistry("../../config.example/operations.globex.yaml")
 	if err != nil {
 		t.Fatalf("policy.NewRegistry: %v", err)
@@ -201,6 +206,12 @@ func TestExampleMoveOps(t *testing.T) {
 		}
 		if op.Connector != "email" || op.Site != site || !slices.Equal(op.Params["destination"].Values, []string{trash}) {
 			t.Errorf("%s.move: connector %q site %q destination %+v", site, op.Connector, op.Site, op.Params["destination"])
+		}
+		if env := cfg.Workspaces["globex"].Sites[site].Environments["prod"]; env.Host == "" || env.ImapPort != 993 || env.SecretRef != "secret://globex/"+site {
+			t.Errorf("site %s prod env = %+v", site, env)
+		}
+		if !slices.Contains(cfg.Roles["dev-bot"].Operations, site+".move") {
+			t.Errorf("role dev-bot does not grant %s.move", site)
 		}
 		body := func() map[string]interface{} {
 			return map[string]interface{}{"env": "prod", "mailbox": "INBOX", "uid": float64(6), "message_id": "<a@x>", "destination": trash}
