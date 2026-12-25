@@ -1285,6 +1285,70 @@ operations:
         - status
         - to
 
+  # Moves one mail to the trash, only when message_id is the Message-ID header of the mail at uid (EG0124).
+  # destination lists this mailbox's own trash folder and nothing else; the name follows the account's language.
+  hotmail.move:
+    connector: email
+    site: hotmail
+    params:
+      env:
+        type: string
+        required: true
+      mailbox:
+        type: string
+        required: true
+      uid:
+        type: int
+        min: 1
+        max: 4294967295
+        required: true
+      message_id:
+        type: string
+        maxlen: 998
+        required: true
+      destination:
+        type: enum
+        values: ["Deleted"]
+        required: true
+    response:
+      allow_fields:
+        - status
+        - uid
+        - destination
+
+  # === Gmail Operations (site gmail, docs/GMAIL.md) ===
+  # For gmail.list_mailboxes, search, read and send copy the hotmail.* ops with site: gmail.
+  # Moves one mail to the trash, only when message_id is the Message-ID header of the mail at uid (EG0124).
+  # destination lists this mailbox's own trash folder and nothing else; the name follows the account's language.
+  gmail.move:
+    connector: email
+    site: gmail
+    params:
+      env:
+        type: string
+        required: true
+      mailbox:
+        type: string
+        required: true
+      uid:
+        type: int
+        min: 1
+        max: 4294967295
+        required: true
+      message_id:
+        type: string
+        maxlen: 998
+        required: true
+      destination:
+        type: enum
+        values: ["[Gmail]/Kosz"]
+        required: true
+    response:
+      allow_fields:
+        - status
+        - uid
+        - destination
+
   # === WireGuard Operations (read-only) ===
   wireguard.status:
     connector: local-service

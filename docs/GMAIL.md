@@ -93,6 +93,26 @@ with an agent token for that.
   them, so search the amount in the form the mail writes it; non-ASCII (`zamówienie`) works. Outlook matched a
   body word case-insensitively inside a quoted-printable body.
 
+## Moving a mail to the trash
+
+`gmail.move` / `hotmail.move` (EG0124) move one mail to that mailbox's trash. Grant them only to roles that may
+delete mail. All params are required:
+
+| Param | Meaning |
+|-------|---------|
+| `env`, `mailbox`, `uid` | the mail, as `search` lists it |
+| `message_id` | the mail's raw `Message-ID` header, from the `body` of `read`. It must match the mail at `uid` (line folding and outer white space aside), else nothing is moved |
+| `destination` | the trash folder, exactly as the op definition lists it (`[Gmail]/Kosz`, `Deleted`); anything else is 403 `rule:"validation"`. The name follows the account's language: for another one, put the name `list_mailboxes` shows into the op's `values` |
+
+- Success is `"status":"moved"` with `uid` and `destination`. A refused or failed move is, like every email op error,
+  HTTP 200 with `"status":"error"`: test `status`, not the HTTP code.
+- The mail server's `MOVE` is used, else `COPY`, `\Deleted` and `UID EXPUNGE` of that one mail; other mails flagged
+  deleted stay. A server with neither `MOVE` nor `UIDPLUS` is an error and nothing changes.
+- If the reply is lost, repeat the call: a mail that did move is no longer at that `uid`, so the answer is "not found".
+- An error with "was copied to" is a `COPY` whose clean-up failed: the mail is in the trash and may still be in the
+  source. Repeating the call removes it there but can leave a second copy in the trash. So can repeating after a
+  connection error in the `COPY` itself ("copying uid").
+
 ## Email policy (whitelist/blacklist)
 
 The gateway enforces workspace-level email policies to restrict access to specific
@@ -116,10 +136,10 @@ mailboxes and senders. The policy is defined in `config.<ws>.yaml` under `worksp
 
 | Rule | Effect |
 |------|--------|
-| `email_allowed_senders` | Whitelist of sender addresses. Empty = allow all. Affects `read` and `search` results. |
-| `email_allowed_mailboxes` | Whitelist of mailbox names. Empty = allow all. Affects `list_mailboxes`, `search`, `read`. |
-| `email_denied_senders` | **Hard blacklist** — takes precedence over `allowed_senders`. Affects `send`, `read`, `search`. |
-| `email_denied_mailboxes` | **Hard blacklist** — takes precedence over `allowed_mailboxes`. Affects `list_mailboxes`, `search`, `read`. |
+| `email_allowed_senders` | Whitelist of sender addresses. Empty = allow all. Affects `read`, `move` and `search` results. |
+| `email_allowed_mailboxes` | Whitelist of mailbox names. Empty = allow all. Affects `list_mailboxes`, `search`, `read`, `move`. |
+| `email_denied_senders` | **Hard blacklist** — takes precedence over `allowed_senders`. Affects `send`, `read`, `search`, `move`. |
+| `email_denied_mailboxes` | **Hard blacklist** — takes precedence over `allowed_mailboxes`. Affects `list_mailboxes`, `search`, `read`, `move`. |
 
 ### Pattern matching
 
@@ -134,4 +154,5 @@ mailboxes and senders. The policy is defined in `config.<ws>.yaml` under `worksp
 - `list_mailboxes`: returns only allowed + non-denied mailboxes
 - `search`: rejects denied mailboxes; filters out denied senders from results
 - `read`: rejects denied mailboxes; denies messages from denied senders
+- `move`: rejects a denied source or destination mailbox; refuses messages from denied senders
 - `send`: rejects recipients matching denied patterns or not matching allowed patterns
