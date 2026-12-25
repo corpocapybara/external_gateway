@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -3009,6 +3010,47 @@ func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operatio
 			return 0, nil, err
 		}
 		result = map[string]string{"status": "sent", "to": to}
+
+	case "move":
+		// The op definition names the allowed destinations (the site's trash) and
+		// ValidateParams enforces them; without that list nothing would (EG0124).
+		if d := op.Params["destination"]; d.Type != "enum" || len(d.Values) == 0 || d.From != "" {
+			return 0, nil, fmt.Errorf("%s must declare destination as an enum with values", op.ID)
+		}
+		mailbox, _ := params["mailbox"].(string)
+		destination, _ := params["destination"].(string)
+		messageID, _ := params["message_id"].(string)
+		if mailbox == "" || destination == "" || messageID == "" {
+			return 0, nil, fmt.Errorf("mailbox, destination and message_id parameters required")
+		}
+		uid, ok := params["uid"].(float64)
+		if !ok || uid < 1 || uid > math.MaxUint32 || uid != math.Trunc(uid) {
+			return 0, nil, fmt.Errorf("uid must be an integer from 1 to %d", uint32(math.MaxUint32))
+		}
+		// Again after ApplyDefaults, which runs after ValidateParams.
+		if !slices.Contains(op.Params["destination"].Values, destination) {
+			return 0, nil, fmt.Errorf("destination %s is not one of %v", destination, op.Params["destination"].Values)
+		}
+		for _, name := range []string{mailbox, destination} {
+			if denyResource(name, ws.Policy.EmailDeniedMailboxes, ws.Policy.EmailAllowedMailboxes) {
+				return 0, nil, fmt.Errorf("mailbox %s denied by policy", name)
+			}
+		}
+		req := email.MoveRequest{
+			Mailbox: mailbox, UID: uint32(uid), MessageID: messageID, Destination: destination,
+			CheckFrom: func(from string) error {
+				if denyMessageByFrom(map[string]interface{}{"from": from}, ws.Policy.EmailAllowedSenders, ws.Policy.EmailDeniedSenders) {
+					return fmt.Errorf("message from %v denied by policy", from)
+				}
+				return nil
+			},
+		}
+		if err := s.withEmail(env, workspace, func(cfg *email.Config) error {
+			return s.emailConn.MoveMessage(cfg, req)
+		}); err != nil {
+			return 0, nil, err
+		}
+		result = map[string]interface{}{"status": "moved", "uid": req.UID, "destination": destination}
 
 	default:
 		return 0, nil, fmt.Errorf("unknown email operation: %s", op.ID)

@@ -137,10 +137,13 @@ Speaks JSON-RPC 2.0 over MCP Streamable HTTP to an upstream MCP server (e.g. Atl
 
 ## Email Connector (`email`)
 
-IMAP read + SMTP send, implemented in `internal/connectors/email/` and dispatched via `executeEmailConnector`. Defaults to IMAP `:993` (TLS) and SMTP `:587` (TLS). Works with Gmail app passwords. Sender/mailbox access is gated by the workspace `email_allowed_senders/mailboxes` and `email_denied_senders/mailboxes` policy lists. See `docs/GMAIL.md`.
+IMAP read and move-to-trash + SMTP send, implemented in `internal/connectors/email/` and dispatched via `executeEmailConnector`. Defaults to IMAP `:993` (TLS) and SMTP `:587` (TLS). Works with Gmail app passwords. Sender/mailbox access is gated by the workspace `email_allowed_senders/mailboxes` and `email_denied_senders/mailboxes` policy lists. See `docs/GMAIL.md`.
 
 - Send: CR/LF or other control characters in subject/from/to are refused; `to` must be one bare address
   (`net/mail`), checked against the policy as sent. Non-ASCII subjects are Q-encoded.
+- Move (`move.go`, EG0124): one uid, only when its Message-ID header equals `message_id`; `UID MOVE`, else `UID COPY`,
+  `\Deleted`, `UID EXPUNGE`, never go-imap's `UidMove` (its fallback is a plain `EXPUNGE`). The op must declare
+  `destination` as an enum (the site's trash), or the server refuses to run it.
 - Read: message bodies are capped at 10 MB (`body_truncated: true`). IMAP has a 10 s dial timeout and a 60 s
   per-command deadline; on a plaintext IMAP port STARTTLS is used when the server offers it.
 
