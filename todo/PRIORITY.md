@@ -20,7 +20,7 @@ none
 
 ## P3
 
-none
+- EG0126 · draft · unset · S — Gateway feedback files todos through the todo command instead of todo.py
 
 ## Externally blocked
 
