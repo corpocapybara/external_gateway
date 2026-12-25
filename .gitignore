@@ -44,6 +44,7 @@ feedback.log
 /config.*.yaml
 /operations.*.yaml
 /config.*.yaml.*.bak
+/operations.*.yaml.*.bak
 
 # Local domain knowledge (workspace specifics, tokens, URLs)
 .ai/LOCAL.md

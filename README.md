@@ -297,7 +297,7 @@ external_gateway/
 │       ├── httprest/     # Generic HTTP (Jira, GitLab, Kibana, etc.)
 │       ├── postgres/     # Read-only SQL with safety guards
 │       ├── localservice/ # WireGuard + TCP connectivity checks
-│       ├── email/        # IMAP read + SMTP send
+│       ├── email/        # IMAP read, move to trash + SMTP send
 │       ├── formsession/  # Form-based login + session cache for form-session ops (CodiMD)
 │       └── connector.go  # Connector interface + request/response types
 ├── deploy/

@@ -244,8 +244,12 @@ func searchEntry(msg *imap.Message, criteria string) (map[string]interface{}, bo
 // maxBodyBytes caps how much of a message body ReadMessage returns.
 const maxBodyBytes = 10 << 20
 
-// readBody reads at most limit bytes from r and reports whether more data followed.
+// readBody reads at most limit bytes from r and reports whether more data
+// followed. A server that answers NIL for a body gives a nil r: an empty body.
 func readBody(r io.Reader, limit int64) (string, bool, error) {
+	if r == nil {
+		return "", false, nil
+	}
 	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if int64(len(data)) > limit {
 		return string(data[:limit]), true, err
