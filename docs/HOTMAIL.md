@@ -2,7 +2,7 @@
 
 Personal Microsoft mailboxes (`@hotmail.com`, `@outlook.com`, `@live.com`) through the gateway's `email`
 connector, over IMAP and SMTP with **XOAUTH2**. Agents call `hotmail.list_mailboxes`, `hotmail.search`,
-`hotmail.read` and `hotmail.send`; the gateway holds the OAuth tokens in the SYSTEM Credential Manager and
+`hotmail.read`, `hotmail.send` and `hotmail.move`; the gateway holds the OAuth tokens in the SYSTEM Credential Manager and
 refreshes the access token itself.
 
 ## Why basic auth fails
@@ -156,8 +156,8 @@ How the gateway uses it:
 
 ## Operations
 
-`config.example/operations.globex.yaml` has the four ops; they mirror `email.*` with `site: hotmail`, and every
-role that grants `email.X` should grant `hotmail.X`.
+`config.example/operations.globex.yaml` has the five ops; all but `hotmail.move` mirror `email.*` with
+`site: hotmail`, and every role that grants `email.X` should grant `hotmail.X`.
 
 | Op | Params | Returns |
 |----|--------|---------|
@@ -165,6 +165,7 @@ role that grants `email.X` should grant `hotmail.X`.
 | `hotmail.search` | `env`, `mailbox` (default `INBOX`), `criteria` (substring of subject/from), `since` / `before` (`YYYY-MM-DD`, received date, `before` exclusive), `text` (server-side IMAP `TEXT` search, see [GMAIL.md](GMAIL.md#known-issues)) | the last 50 messages, or with `since`/`before`/`text` the newest 200 matches: `uid`, `subject`, `from`, `date`, `flags` |
 | `hotmail.read` | `env`, `mailbox`, `uid` (from search) | `uid`, `subject`, `from`, `to`, `date`, `body`, `flags` |
 | `hotmail.send` | `env`, `to` (one bare address), `subject`, `body` | `status`, `to` |
+| `hotmail.move` | `env`, `mailbox`, `uid`, `message_id`, `destination` (only `Deleted`), all required; see [GMAIL.md](GMAIL.md#moving-a-mail-to-the-trash) | `status` (`moved`), `uid`, `destination` |
 
 The workspace email policy (`email_allowed_mailboxes`, `email_denied_mailboxes`, `email_allowed_senders`,
 `email_denied_senders`) applies as for any email site; see [GMAIL.md](GMAIL.md#email-policy-whitelistblacklist).

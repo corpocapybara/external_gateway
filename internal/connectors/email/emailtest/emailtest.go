@@ -16,6 +16,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -123,6 +124,12 @@ type IMAPOptions struct {
 	ValidToken string      // the only XOAUTH2 token accepted
 	FailFetch  bool        // every message listing (FETCH, UID FETCH) answers NO
 	FailSearch bool        // every SEARCH / UID SEARCH answers NO
+
+	NoMove         bool // MOVE is not in CAPABILITY
+	UIDPlus        bool // UIDPLUS is in CAPABILITY and UID EXPUNGE works
+	ReadOnly       bool // SELECT answers READ-ONLY, like EXAMINE
+	FailStore      bool // every STORE / UID STORE answers NO
+	FailUIDExpunge bool // UID EXPUNGE answers NO
 }
 
 // Traffic returns the raw IMAP lines both ways so far (go-imap's server Debug
@@ -242,6 +249,120 @@ func (m fetchMailbox) SearchMessages(uid bool, c *imap.SearchCriteria) ([]uint32
 	return m.Mailbox.SearchMessages(uid, c)
 }
 
+// UpdateMessagesFlags fails with FailStore (go-imap answers the STORE with NO).
+func (m fetchMailbox) UpdateMessagesFlags(uid bool, set *imap.SeqSet, op imap.FlagsOp, flags []string) error {
+	if m.s.opts.FailStore {
+		return errors.New("store refused by test server")
+	}
+	return m.Mailbox.UpdateMessagesFlags(uid, set, op, flags)
+}
+
+// MoveMessages serves UID MOVE, which the memory backend lacks: it copies, then
+// removes exactly the messages in set, whatever flags other messages carry.
+func (m fetchMailbox) MoveMessages(uid bool, set *imap.SeqSet, dest string) error {
+	if m.s.opts.NoMove || !uid {
+		return errors.New("MOVE refused by test server")
+	}
+	if err := m.Mailbox.CopyMessages(uid, set, dest); err != nil {
+		return err
+	}
+	m.remove(func(msg *memory.Message) bool { return set.Contains(msg.Uid) })
+	return nil
+}
+
+// remove drops the messages match selects from the memory mailbox.
+func (m fetchMailbox) remove(match func(*memory.Message) bool) {
+	mb := m.Mailbox.(*memory.Mailbox)
+	var kept []*memory.Message
+	for _, msg := range mb.Messages {
+		if !match(msg) {
+			kept = append(kept, msg)
+		}
+	}
+	mb.Messages = kept
+}
+
+// moveExtension applies the NoMove, UIDPlus and ReadOnly options: go-imap
+// always announces MOVE and knows neither UIDPLUS nor UID EXPUNGE.
+type moveExtension struct{ s *IMAPServer }
+
+func (moveExtension) Capabilities(server.Conn) []string { return nil }
+
+func (e moveExtension) NewConn(c server.Conn) server.Conn { return capsConn{c, e.s.opts} }
+
+func (e moveExtension) Command(name string) server.HandlerFactory {
+	switch {
+	case name == "EXPUNGE" && e.s.opts.UIDPlus:
+		return func() server.Handler { return &uidExpunge{s: e.s} }
+	case name == "SELECT" && e.s.opts.ReadOnly:
+		return func() server.Handler { return &readOnlySelect{} }
+	}
+	return nil
+}
+
+type capsConn struct {
+	server.Conn
+	opts IMAPOptions
+}
+
+func (c capsConn) Capabilities() []string {
+	var caps []string
+	for _, name := range c.Conn.Capabilities() {
+		if name != "MOVE" || !c.opts.NoMove {
+			caps = append(caps, name)
+		}
+	}
+	if c.opts.UIDPlus {
+		caps = append(caps, "UIDPLUS")
+	}
+	return caps
+}
+
+type readOnlySelect struct{ server.Select }
+
+func (h *readOnlySelect) Handle(conn server.Conn) error {
+	h.ReadOnly = true
+	return h.Select.Handle(conn)
+}
+
+// uidExpunge is EXPUNGE plus UID EXPUNGE (RFC 4315): the latter removes the
+// messages that are both in the set and flagged \Deleted.
+type uidExpunge struct {
+	server.Expunge
+	s   *IMAPServer
+	set *imap.SeqSet
+}
+
+func (h *uidExpunge) Parse(fields []interface{}) error {
+	if len(fields) == 0 {
+		return nil // plain EXPUNGE
+	}
+	s, ok := fields[0].(string)
+	if !ok {
+		return errors.New("invalid sequence set")
+	}
+	var err error
+	h.set, err = imap.ParseSeqSet(s)
+	return err
+}
+
+func (h *uidExpunge) UidHandle(conn server.Conn) error {
+	if h.set == nil {
+		return errors.New("UID EXPUNGE needs a uid set")
+	}
+	if h.s.opts.FailUIDExpunge {
+		return errors.New("expunge refused by test server")
+	}
+	mb, ok := conn.Context().Mailbox.(fetchMailbox)
+	if !ok {
+		return errors.New("no mailbox selected")
+	}
+	mb.remove(func(msg *memory.Message) bool {
+		return h.set.Contains(msg.Uid) && slices.Contains(msg.Flags, imap.DeletedFlag)
+	})
+	return nil
+}
+
 // xoauth2Server is one AUTHENTICATE XOAUTH2 exchange. go-imap's server passes
 // the SASL-IR on the first Next; after the error challenge it skips the
 // client's empty line and calls Next again with the same IR, so the second call
@@ -291,6 +412,7 @@ func StartIMAP(t testing.TB, opts IMAPOptions) *IMAPServer {
 	srv.EnableAuth("XOAUTH2", func(conn server.Conn) sasl.Server {
 		return &xoauth2Server{s: is, conn: conn}
 	})
+	srv.Enable(moveExtension{is})
 	var l net.Listener
 	var err error
 	if opts.TLS != nil {

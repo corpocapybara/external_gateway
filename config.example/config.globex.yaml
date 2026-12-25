@@ -68,6 +68,8 @@ roles:
       - hotmail.search
       - hotmail.read
       - hotmail.send
+      - hotmail.move
+      - gmail.move
       - wireguard.status
       - wireguard.test
 
@@ -155,6 +157,18 @@ workspaces:
             auth:
               type: basic
             secret_ref: secret://globex/email
+      # Gmail: IMAP and SMTP with an app password. Setup: docs/GMAIL.md.
+      gmail:
+        environments:
+          prod:
+            host: imap.gmail.com
+            imap_port: 993
+            smtp_host: smtp.gmail.com
+            smtp_port: 587
+            user: you@gmail.com  # TODO: Set the mailbox address
+            auth:
+              type: basic
+            secret_ref: secret://globex/gmail
       # Outlook.com / Hotmail: IMAP and SMTP with XOAUTH2 (basic auth is refused).
       # secret_ref holds the OAuth access token (about 1 h); the gateway refreshes
       # it with the refresh token on a rejected login. Setup: docs/HOTMAIL.md.
