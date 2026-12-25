@@ -178,7 +178,7 @@ func TestMoveMessageRefusals(t *testing.T) {
 		{"other id", MoveRequest{UID: 2, MessageID: "<one@x>"}, mismatch},
 		{"id of another case", MoveRequest{UID: 2, MessageID: "<TARGET@x>"}, mismatch},
 		{"id without brackets", MoveRequest{UID: 2, MessageID: "target@x"}, mismatch},
-		{"mail without the header", MoveRequest{UID: 4, MessageID: "<target@x>"}, mismatch},
+		{"mail without the header", MoveRequest{UID: 4, MessageID: "<target@x>"}, "has no Message-ID header"},
 		{"second of two ids", MoveRequest{UID: 6, MessageID: "<second@x>"}, mismatch},
 		{"missing uid", MoveRequest{UID: 99, MessageID: "<target@x>"}, "message uid 99 not found"},
 		{"blank id", MoveRequest{UID: 4, MessageID: " \r\n"}, "message_id must not be blank"},
