@@ -105,7 +105,7 @@ func TestMoveMessage(t *testing.T) {
 		trash     string
 		sent, not []string
 	}{
-		{"MOVE", emailtest.IMAPOptions{UIDPlus: true}, "target", []string{"UID MOVE 2 "}, []string{"UID COPY", "UID STORE", "EXPUNGE"}},
+		{"MOVE", emailtest.IMAPOptions{UIDPlus: true}, "target", []string{"UID MOVE 2 "}, []string{"UID COPY", "UID STORE", "UID EXPUNGE"}},
 		{"COPY+UID EXPUNGE", emailtest.IMAPOptions{NoMove: true, UIDPlus: true}, "target",
 			[]string{"UID COPY 2 ", "UID STORE 2 ", "UID EXPUNGE 2"}, []string{"UID MOVE"}},
 	} {
@@ -235,8 +235,8 @@ func TestMoveMessageServerErrors(t *testing.T) {
 	}{
 		{"MOVE to a missing mailbox", "Nowhere", "moving uid 2 to Nowhere", untouched, "", emailtest.IMAPOptions{}},
 		{"COPY to a missing mailbox", "Nowhere", "copying uid 2 to Nowhere", untouched, "", fallback},
-		{"STORE fails", "Trash", "copied to Trash but is still in INBOX", untouched, "target", failStore},
-		{"UID EXPUNGE fails", "Trash", "still in INBOX, flagged deleted",
+		{"STORE fails", "Trash", "copied to Trash but may still be in INBOX", untouched, "target", failStore},
+		{"UID EXPUNGE fails", "Trash", "may still be in INBOX, flagged deleted",
 			`one target[\Deleted] flagged[\Deleted] no-id folded twice`, "target", failExpunge},
 		{"FETCH fails", "Trash", "fetching uid 2", untouched, "", emailtest.IMAPOptions{FailFetch: true}},
 	} {
@@ -254,6 +254,35 @@ func TestMoveMessageServerErrors(t *testing.T) {
 			}
 			if cmd := plainExpungeRE.FindString(srv.Traffic()); cmd != "" {
 				t.Errorf("%q sent", cmd)
+			}
+		})
+	}
+}
+
+// TestMoveMessageLostReply: a connection that drops after the server moved the
+// mail is an error, and repeating the call finds no mail at the uid instead of
+// moving another one or adding a second copy (EG0124 D6).
+func TestMoveMessageLostReply(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		opts       emailtest.IMAPOptions
+	}{
+		{"MOVE", "moving uid 2 to Trash", emailtest.IMAPOptions{DropReply: true}},
+		{"UID EXPUNGE", "may still be in INBOX, flagged deleted", emailtest.IMAPOptions{NoMove: true, UIDPlus: true, DropReply: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, cfg := moveServer(t, tc.opts)
+			req := MoveRequest{Mailbox: "INBOX", UID: 2, MessageID: "<target@x>", Destination: "Trash"}
+			for _, want := range []string{tc.want, "message uid 2 not found"} {
+				if err := NewConnector().MoveMessage(cfg, req); err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("err = %v, want %q", err, want)
+				}
+				if got, want := contents(t, srv, "INBOX"), `one flagged[\Deleted] no-id folded twice`; got != want {
+					t.Errorf("INBOX = %s, want %s", got, want)
+				}
+				if got := contents(t, srv, "Trash"); got != "target" {
+					t.Errorf("Trash = %s, want one target", got)
+				}
 			}
 		})
 	}

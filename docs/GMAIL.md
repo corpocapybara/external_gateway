@@ -109,6 +109,8 @@ delete mail. All params are required:
 - The mail server's `MOVE` is used, else `COPY`, `\Deleted` and `UID EXPUNGE` of that one mail; other mails flagged
   deleted stay. A server with neither `MOVE` nor `UIDPLUS` is an error and nothing changes.
 - If the reply is lost, repeat the call: a mail that did move is no longer at that `uid`, so the answer is "not found".
+- An error with "was copied to" is a `COPY` whose clean-up failed: the mail is in the trash and may still be in the
+  source. Repeating the call removes it there but can leave a second copy in the trash.
 
 ## Email policy (whitelist/blacklist)
 
