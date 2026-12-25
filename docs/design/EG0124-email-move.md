@@ -49,7 +49,8 @@ since go-imap v1 has none.
 
 **D3 - comparing the id.** The header, not the envelope: callers read the id from the raw mail `read` returns, and a
 server may normalise ENVELOPE. Of repeated Message-ID headers the first counts. Both sides lose CR/LF and surrounding white space, then must be byte-equal. The error
-names the uid and mailbox, never the stored id. The id also protects against a uid that means another message after a
+names the uid and mailbox, never the stored id; a mail without the header has its own error, so a mismatch proves that
+the header was read. The id also protects against a uid that means another message after a
 UIDVALIDITY change. A mail that another client removes between this check and the move still answers "moved": servers
 answer OK for a uid that is gone, and the mail is out of the source either way.
 
@@ -64,8 +65,9 @@ and compares the value with the list itself, because `ApplyDefaults` runs after 
 
 **D6 - reply.** `{"status":"moved","uid":N,"destination":"..."}` plus the handler's envelope fields. Errors keep the
 email connector's shape (`"status":"error"`, `"error"`), as for `read`; validation, grant and disabled stay 403.
-If the reply is lost (the HTTP server's 30 s write limit, a dropped connection), a repeat is safe: a uid that did move
-is gone from the source and the call answers "not found".
+If the reply is lost (the HTTP server's 30 s write limit, a dropped connection), a repeat after a move that went through is safe: the uid
+is gone from the source and the call answers "not found". Repeating after a halfway failure (D7) can leave a second
+copy in the trash, never lose the mail.
 
 **D7 - halfway failures (fallback only).** STORE or UID EXPUNGE failing after COPY returns an error saying that the
 copy is in the destination and the original still in the source; after a failed UID EXPUNGE the original also stays
@@ -87,7 +89,11 @@ EXPUNGE, `ReadOnly` answers SELECT with READ-ONLY, `FailStore` and `FailUIDExpun
   default outside the list) refused:
   `TestEmailMoveOp`, `TestEmailMovePolicy`, `TestEmailMoveNeedsDestinationList`.
 - Example ops: only the trash passes, every param required, other destination refused: `TestExampleMoveOps`.
-- Live: one call per site with a wrong `message_id` answers `status:"error"`; the uid is still listed by search.
+- Live: one call per site with a wrong `message_id` answers the mismatch error; the uid is still listed by
+  search. That error comes after the capability, read-write SELECT and header checks, so it proves those on the real
+  server; `list_mailboxes` proves the trash name. A real move is not made (the task's brief forbids moving real
+  mail), so the MOVE itself is proven on the test server only.
+- Grants: a grep of the live config shows both ops under the one role the todo names and under no other role.
 
 ## Not changed
 
