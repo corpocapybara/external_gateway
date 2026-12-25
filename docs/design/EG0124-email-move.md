@@ -48,8 +48,10 @@ MOVE is sent as `commands.Uid{commands.Move}` only after `Support("MOVE")`; UID 
 since go-imap v1 has none.
 
 **D3 - comparing the id.** The header, not the envelope: callers read the id from the raw mail `read` returns, and a
-server may normalise ENVELOPE. Of repeated Message-ID headers the first counts. Both sides lose CR/LF and surrounding white space, then must be byte-equal. The error
-names the uid and mailbox, never the stored id; a mail without the header has its own error, so a mismatch proves that
+server may normalise ENVELOPE. Of repeated Message-ID headers the first counts. On both sides each run of white space, folding
+included, becomes one space (none at the ends), then they must be byte-equal. The error
+names the uid and mailbox, never the stored id, also when the header is
+malformed; a mail without the header (or a NIL section) has its own error, so a mismatch proves that
 the header was read. The id also protects against a uid that means another message after a
 UIDVALIDITY change. Accepted race: if another client removes the mail between this check and the move, servers answer
 OK for the uid that is gone, so the call answers "moved" though the mail is where that client put it, not in the trash.
@@ -88,20 +90,23 @@ untagged EXPUNGE a real server sends. Assertions read the memory mailboxes and `
 - Neither extension: error, no change: `TestMoveMessageNeedsMoveOrUIDPlus`.
 - READ-ONLY answer to SELECT: error, no change: `TestMoveMessageReadOnly`.
 - `message_id` mismatch, missing uid, mail without the header, empty id, sender callback refusal, same mailbox, uid 0,
-  the second of two ids: `TestMoveMessageRefusals`; folded header and first of two ids accepted: `TestMoveMessageFoldedID`.
+  the second of two ids: `TestMoveMessageRefusals`; folded header and first of two ids accepted: `TestMoveMessageFoldedID`;
+  NIL, inside-folded and malformed header: `TestHeaderMessageID`.
 - Missing destination, STORE and UID EXPUNGE failure: `TestMoveMessageServerErrors`.
 - Connection dropped after the server moved the mail, both paths, then the call repeated: error, then "not found", one
   copy in the trash: `TestMoveMessageLostReply`.
 - Server: reply shape, param checks, mailbox (source, destination) and sender policy, loose definition (free string, `from:`,
   default outside the list) refused:
   `TestEmailMoveOp`, `TestEmailMovePolicy`, `TestEmailMoveNeedsDestinationList`.
+- An op definition without uid limits: `TestEmailMoveUIDWithoutLimits`. Shipped ops moved through the handler:
+  `TestExampleMoveOpsRun`.
 - Example ops: the site is configured and granted, only the trash passes, every param required, other destination
   refused: `TestExampleMoveOps`.
 - Live: one call per site with a wrong `message_id` answers the mismatch error; the uid is still listed by
   search; it is taken from a search made just before (search lists only the newest 50). That error comes after the capability, read-write SELECT and header checks, so it proves those on the real
   server; `list_mailboxes` proves the trash name. A real move is not made (the task's brief forbids moving real
   mail), so the MOVE itself is proven on the test server only.
-- Grants: a grep of the live config shows both ops under the one role the todo names and under no other role.
+- Grants: a grep of the live config, line numbers read against the role headers, shows both ops under the one role the todo names and under no other role.
 
 ## Not changed
 
