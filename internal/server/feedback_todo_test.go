@@ -266,10 +266,17 @@ func wantTodoEnv(t *testing.T, rec *runRecorder, fbc config.FeedbackConfig) {
 				t.Errorf("%q: env lacks %s", c.argv, w)
 			}
 		}
+		paths := 0
 		for _, v := range c.env {
-			if isPath(v) && v[5:] != os.Getenv("PATH") {
-				t.Errorf("%q: env %q, want PATH unchanged", c.argv, v)
+			if isPath(v) {
+				paths++
+				if v[5:] != os.Getenv("PATH") {
+					t.Errorf("%q: env %q, want PATH unchanged", c.argv, v)
+				}
 			}
+		}
+		if paths != 1 {
+			t.Errorf("%q: %d PATH entries, want 1", c.argv, paths)
 		}
 		if c.dir != fbc.TodoRepo {
 			t.Errorf("%q: dir %q", c.argv, c.dir)
@@ -280,6 +287,7 @@ func wantTodoEnv(t *testing.T, rec *runRecorder, fbc config.FeedbackConfig) {
 // ---- tool path ----
 
 func TestFeedbackTodoViaToolArgvEnv(t *testing.T) {
+	t.Setenv("TODO_CLI_RESTARTED", "") // restored after the test; wantTodoEnv must see the gateway's own value
 	repo := fakeAdoptedRepo(t)
 	fbc := toolConfig(t, repo)
 	rec := useRunner(t, adoptedRunner(func(argv []string) ([]byte, error) {
@@ -493,16 +501,19 @@ func noNoVerify(t *testing.T, rec *runRecorder) {
 	}
 }
 
-// The tool is not available (no file, or it does not start, as an old config's todo.py run directly): the built-in
+// The tool is not available (no file, a folder, or it does not start, as an old config's todo.py run directly): the built-in
 // writer files it, and a warning names the tool.
 func TestFeedbackTodoToolUnavailableFallsBack(t *testing.T) {
-	for _, mode := range []string{"tool file missing", "tool does not start"} {
+	for _, mode := range []string{"tool file missing", "tool is a folder", "tool does not start"} {
 		t.Run(mode, func(t *testing.T) {
 			repo := fakeAdoptedRepo(t)
 			fbc := toolConfig(t, repo)
-			if mode == "tool file missing" {
+			switch mode {
+			case "tool file missing":
 				fbc.TodoTool = filepath.Join(t.TempDir(), "todo.exe")
-			} else {
+			case "tool is a folder":
+				fbc.TodoTool = t.TempDir()
+			default:
 				fbc.TodoTool = filepath.Join(filepath.Dir(fbc.TodoTool), "todo.py")
 				writeFile(t, fbc.TodoTool, "print('T0042 created: x')\n")
 			}
