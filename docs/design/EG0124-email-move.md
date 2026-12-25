@@ -51,11 +51,12 @@ since go-imap v1 has none.
 server may normalise ENVELOPE. Of repeated Message-ID headers the first counts. Both sides lose CR/LF and surrounding white space, then must be byte-equal. The error
 names the uid and mailbox, never the stored id; a mail without the header has its own error, so a mismatch proves that
 the header was read. The id also protects against a uid that means another message after a
-UIDVALIDITY change. A mail that another client removes between this check and the move still answers "moved": servers
-answer OK for a uid that is gone, and the mail is out of the source either way.
+UIDVALIDITY change. Accepted race: if another client removes the mail between this check and the move, servers answer
+OK for the uid that is gone, so the call answers "moved" though the mail is where that client put it, not in the trash.
 
 **D4 - policy.** Mailboxes via `denyResource`; From via `denyMessageByFrom`, passed to the connector as a callback
-that runs after D3 and before any change. A workspace whose `email_allowed_mailboxes` lacks the trash refuses every move.
+that runs after D3 and before any change. A missing From or one with several addresses is matched exactly as in `read`: the
+formatted list as one string. A workspace whose `email_allowed_mailboxes` lacks the trash refuses every move.
 
 **D5 - trash only.** `destination: {type: enum, values: [<trash>], required: true}`, so `ValidateParams` answers 403
 `rule:"validation"`. Trash names are localised (`[Gmail]/Kosz`, `Deleted`), so code cannot know them. The executor
@@ -66,15 +67,19 @@ and compares the value with the list itself, because `ApplyDefaults` runs after 
 **D6 - reply.** `{"status":"moved","uid":N,"destination":"..."}` plus the handler's envelope fields. Errors keep the
 email connector's shape (`"status":"error"`, `"error"`), as for `read`; validation, grant and disabled stay 403.
 If the reply is lost (the HTTP server's 30 s write limit, a dropped connection), a repeat after a move that went through is safe: the uid
-is gone from the source and the call answers "not found". Repeating after a halfway failure (D7) can leave a second
+is gone from the source and the call answers "not found". The write limit is realistic (an IMAP command may take
+60 s), and a dropped connection also shows as an error of the MOVE itself; the limit is not raised, the repeat covers it. Repeating after a halfway failure (D7) can leave a second
 copy in the trash, never lose the mail.
 
 **D7 - halfway failures (fallback only).** STORE or UID EXPUNGE failing after COPY returns an error saying that the
-copy is in the destination and the original still in the source; after a failed UID EXPUNGE the original also stays
-flagged \Deleted, which the error says. Removing the copy would need another delete, so it stays.
+copy is in the destination and the original "may still be" in the source: after a NO it is there, after a dropped
+connection it may be gone. A failed UID EXPUNGE also leaves it flagged \Deleted, which the error says; a repeat can
+copy that flag along. Removing the copy would need another delete, so it stays.
 
 **D8 - test server.** `IMAPOptions.NoMove` hides MOVE from CAPABILITY, `UIDPlus` announces UIDPLUS and serves UID
-EXPUNGE, `ReadOnly` answers SELECT with READ-ONLY, `FailStore` and `FailUIDExpunge` answer NO. Assertions read the memory mailboxes and `Traffic()`.
+EXPUNGE, `ReadOnly` answers SELECT with READ-ONLY, `FailStore` and `FailUIDExpunge` answer NO,
+`DropReply` carries out UID MOVE or UID EXPUNGE and closes the connection without a reply. Both commands send the
+untagged EXPUNGE a real server sends. Assertions read the memory mailboxes and `Traffic()`.
 
 ## Test plan
 
@@ -85,12 +90,15 @@ EXPUNGE, `ReadOnly` answers SELECT with READ-ONLY, `FailStore` and `FailUIDExpun
 - `message_id` mismatch, missing uid, mail without the header, empty id, sender callback refusal, same mailbox, uid 0,
   the second of two ids: `TestMoveMessageRefusals`; folded header and first of two ids accepted: `TestMoveMessageFoldedID`.
 - Missing destination, STORE and UID EXPUNGE failure: `TestMoveMessageServerErrors`.
+- Connection dropped after the server moved the mail, both paths, then the call repeated: error, then "not found", one
+  copy in the trash: `TestMoveMessageLostReply`.
 - Server: reply shape, param checks, mailbox (source, destination) and sender policy, loose definition (free string, `from:`,
   default outside the list) refused:
   `TestEmailMoveOp`, `TestEmailMovePolicy`, `TestEmailMoveNeedsDestinationList`.
-- Example ops: only the trash passes, every param required, other destination refused: `TestExampleMoveOps`.
+- Example ops: the site is configured and granted, only the trash passes, every param required, other destination
+  refused: `TestExampleMoveOps`.
 - Live: one call per site with a wrong `message_id` answers the mismatch error; the uid is still listed by
-  search. That error comes after the capability, read-write SELECT and header checks, so it proves those on the real
+  search; it is taken from a search made just before (search lists only the newest 50). That error comes after the capability, read-write SELECT and header checks, so it proves those on the real
   server; `list_mailboxes` proves the trash name. A real move is not made (the task's brief forbids moving real
   mail), so the MOVE itself is proven on the test server only.
 - Grants: a grep of the live config shows both ops under the one role the todo names and under no other role.
