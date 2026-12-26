@@ -86,10 +86,11 @@ In the copied client package. The server keeps the connection open and sends no 
 
 - 1: `TestResponseLimits` (nested, nested in a status, nested after closed lists, greeting nested) over `net.Pipe`, 100,001 lists, so the unfixed
   code fails without a stack overflow; for the op `TestMalformedFetch/nested` (internal/connectors/email), with
-  its own response and an assertion on the lists limit instead of the panic.
+  its own response and an assertion on the lists limit instead of the panic, and `TestMalformedFetch/greeting nested`.
+  `TestLimitsAfterStartTLS`: the limit holds on the upgraded connection.
 - 2: `TestResponseLimits` (literal, literal+, literals together, text, text without a line end, unended literal length, atom,
   list in an atom, quoted item name, item names together, also as `* fetch 1 (...)`, a literal in an item name, quoted or not): the connection is closed. The item name cases assert the error:
-  100,001 `(` do not crash the unfixed code. One atom case is the second field, whose error `imap.ReadResp` drops, so it
+  100,001 `(` do not crash the unfixed code. One atom case is the field right after the tag, whose error `imap.ReadResp` drops, so it
   fails without the sticky error. In every case the connection is closed and the error names the limit. `TestLimitBoundaries` parses one response, item names
   included, through the function `readOnce` uses,
   exactly at each limit and one over it, and checks with `runtime.MemStats` that a

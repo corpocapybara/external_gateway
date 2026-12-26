@@ -74,8 +74,7 @@ func (u *MessageUpdate) update() {}
 // Client is an IMAP client.
 type Client struct {
 	conn       *imap.Conn
-	limit      *limitReader // EG0130: reads from conn
-	resps      *imap.Reader // EG0130: the parser on limit
+	limit      *limitReader // EG0130: reads the responses from conn
 	isTLS      bool
 	serverName string
 
@@ -172,7 +171,7 @@ func (c *Client) readOnce() (connected bool, err error) {
 		return false, nil
 	}
 
-	resp, err := c.limit.readResp(c.resps) // EG0130: upstream imap.ReadResp(c.conn.Reader)
+	resp, err := c.limit.readResp() // EG0130: upstream imap.ReadResp(c.conn.Reader)
 	if err == io.EOF || c.State() == imap.LogoutState {
 		return false, nil
 	} else if err != nil {
@@ -686,14 +685,12 @@ func newClient(conn net.Conn, timeout time.Duration) (*Client, error) {
 
 	c := &Client{
 		conn:      imap.NewConn(conn, r, w),
+		limit:     newLimitReader(r), // EG0130
 		loggedOut: make(chan struct{}),
 		continues: continues,
 		state:     imap.ConnectingState,
 		ErrorLog:  log.New(os.Stderr, "imap/client: ", log.LstdFlags),
 	}
-
-	c.limit = &limitReader{Reader: r}
-	c.resps = imap.NewReader(c.limit)
 
 	c.handleContinuationReqs()
 	c.handleUnilateral()

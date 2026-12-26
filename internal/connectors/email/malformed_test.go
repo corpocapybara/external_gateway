@@ -16,8 +16,8 @@ import (
 )
 
 // malformedServer is a plain-text IMAP server without LITERAL+ that sends resp as
-// the answer to the command bad, or, for "literal", in place of a continuation. It
-// keeps the connection open.
+// the answer to the command bad, or in place of a continuation ("literal") or of
+// the greeting ("greeting"). It keeps the connection open.
 func malformedServer(t *testing.T, bad, resp string) *Config {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -31,7 +31,11 @@ func malformedServer(t *testing.T, bad, resp string) *Config {
 			return
 		}
 		defer conn.Close()
-		fmt.Fprint(conn, "* OK hi\r\n")
+		greeting := "* OK hi\r\n"
+		if bad == "greeting" {
+			greeting = resp
+		}
+		fmt.Fprint(conn, greeting)
 		for r := bufio.NewReader(conn); ; {
 			line, err := r.ReadString('\n')
 			if err != nil {
@@ -54,8 +58,8 @@ func malformedServer(t *testing.T, bad, resp string) *Config {
 	return &Config{ImapHost: "127.0.0.1", ImapPort: l.Addr().(*net.TCPAddr).Port, User: "u", Password: "p"}
 }
 
-// TestMalformedFetch: a FETCH response without a field list (EG0128) or with too
-// many lists (EG0130) fails the op that is running, not the process, and no command
+// TestMalformedFetch: a FETCH response without a field list (EG0128) or with lists
+// nested too deep (EG0130), also in the greeting, fails the op that is running, not the process, and no command
 // waits on after it.
 func TestMalformedFetch(t *testing.T) {
 	c := NewConnector()
@@ -64,6 +68,7 @@ func TestMalformedFetch(t *testing.T) {
 		return err
 	}
 	const noList, panics = "* 5 FETCH\r\n", "panic on a server response"
+	nested, tooDeep := "* 5 "+strings.Repeat("(", 100_001), "nests more than 100000 lists"
 	for _, tc := range []struct {
 		name, bad, resp, want string
 		op                    func(*Config) error
@@ -74,7 +79,8 @@ func TestMalformedFetch(t *testing.T) {
 			_, err := c.SearchWith(cfg, "INBOX", SearchQuery{Text: "żółw"})
 			return err
 		}},
-		{"nested", "FETCH", "* 5 " + strings.Repeat("(", 100_001), "more than 100000 lists", read},
+		{"nested", "FETCH", nested, tooDeep, read},
+		{"greeting nested", "greeting", nested, tooDeep, read},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := malformedServer(t, tc.bad, tc.resp)
