@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,10 +79,9 @@ func TestMalformedFetch(t *testing.T) {
 			go func() { done <- tc.op(cfg) }()
 			select {
 			case err := <-done:
-				if err == nil || errors.Is(err, ErrAuthRejected) {
-					t.Errorf("got error %v, want one that is not ErrAuthRejected", err)
+				if err == nil || errors.Is(err, ErrAuthRejected) || !strings.Contains(err.Error(), "panic on a server response") {
+					t.Errorf("got error %v, want one that names the panic and is not ErrAuthRejected", err)
 				}
-				t.Log(err)
 			case <-time.After(10 * time.Second):
 				t.Error("the op still waits")
 			}
@@ -89,5 +91,26 @@ func TestMalformedFetch(t *testing.T) {
 	srv := emailtest.StartIMAP(t, emailtest.IMAPOptions{TLS: testTLS.Server, ValidToken: "tok"})
 	if err := read(imapCfg(srv.Port, AuthOAuth2, "tok")); err != nil {
 		t.Errorf("healthy server afterwards: %v", err)
+	}
+}
+
+// TestNoUnpatchedClient: the module's own client package still panics on such a
+// response, so no code imports it (EG0128).
+func TestNoUnpatchedClient(t *testing.T) {
+	unpatched := `"github.com/emersion/go-imap/` + `client"`
+	for _, dir := range []string{"../../../internal", "../../../cmd"} {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || filepath.Ext(path) != ".go" {
+				return err
+			}
+			src, err := os.ReadFile(path)
+			if strings.Contains(string(src), unpatched) {
+				t.Errorf("%s imports %s, use the copy in internal/connectors/third_party", path, unpatched)
+			}
+			return err
+		})
+		if err != nil {
+			t.Error(err)
+		}
 	}
 }
