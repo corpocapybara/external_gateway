@@ -57,7 +57,7 @@ put-back. Text the parser takes through `ReadString` (a status or `+` info, a li
 The `)` that ends a list is likewise put back and read again, once in effect, and lowers the depth. At first all lists of a
 response were counted; the code review showed that a mail with 33,334 From addresses, which a server repeats as Sender and
 Reply-To, reached that limit, so a sender could block a mailbox (owner's decision of 2026-12-27: count the depth). Lists
-side by side cost memory only, which the 16 MiB bound: 8,000,000 `()` take about 350 MiB. This
+side by side cost memory only, which the 16 MiB bound: 8,000,000 `()` take 350 to 520 MiB, no more than atoms do. This
 rests on the parser of v1.2.1, the last v1 release; the tests of acceptance 1 and 3 fail when it changes.
 
 `imap.Message.Parse` hands each FETCH item name it does not know to `imap.ParseBodySectionName`, which parses it with a
