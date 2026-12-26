@@ -48,7 +48,8 @@ is far below: an ENVELOPE needs two lists plus one per address, a SEARCH answer 
 
 **D3 - lists, not depth, and only real ones.** go-imap recurses only from `ReadFields`, which looks at a field's first
 character, puts it back, and reads it again. So a `(` read right after a put-back opens a list, and any other `(` is text
-of a quoted string or an atom. In the same way a `"` read again starts a quoted string; every other run of characters
+of a quoted string or an atom. In the same way a `"` read again starts a quoted string, also when the parser looks at it twice (`* "x"`: first as an
+atom, then as a field); every other run of characters
 between two put-backs is an atom with its separators, and falls under the 8 KiB. An `UnreadRune` that fails sets no
 put-back. Text the parser takes through `ReadString` (a status or `+` info, a literal's length) counts only toward the
 16 MiB. A sender can therefore not block a mailbox with a subject full of `(`. A `(` looked at twice counts once. This
@@ -57,7 +58,8 @@ rests on the parser of v1.2.1, the last v1 release; the tests of acceptance 1 an
 `imap.Message.Parse` hands each FETCH item name it does not know to `imap.ParseBodySectionName`, which parses it with a
 recursive reader of its own that the counting reader never sees. The name may be a quoted string, which has no limit but
 the 16 MiB, so `* 1 FETCH ("BODY[((((...]" x)` overflows the stack too (8,000,000 `(` end the process). `readOnce` therefore adds up the item
-names of a FETCH response after `imap.ReadResp` and before any handler, and past 8 KiB the response is over a limit like
+names of a FETCH response, found with `imap.ParseNamedResp` as the handlers do (it also takes `* fetch 1 (...)`), after
+`imap.ReadResp` and before any handler, and past 8 KiB the response is over a limit like
 any other (D4). The sum, not each name: the reader's deadline does not end the handlers, and the time per name grows with
 the square of its length: one name of 8 KiB takes 20 ms, 100 of them 2.4 s. The gateway's own requests name at most
 five items.
@@ -80,12 +82,14 @@ In the copied client package. The server keeps the connection open and sends no 
   code fails without a stack overflow; for the op `TestMalformedFetch/nested` (internal/connectors/email), with
   its own response and an assertion on the lists limit instead of the panic.
 - 2: `TestResponseLimits` (literal, literal+, literals together, text, text without a line end, unended literal length, atom,
-  list in an atom, quoted item name, item names together): the connection is closed. The item name cases assert the error:
+  list in an atom, quoted item name, item names together, also as `* fetch 1 (...)`): the connection is closed. The item name cases assert the error:
   100,001 `(` do not crash the unfixed code. One atom case is the second field, whose error `imap.ReadResp` drops, so it
-  fails without the sticky error. In every case the connection is closed and the error names the limit. `TestLimitBoundaries` parses one response
+  fails without the sticky error. In every case the connection is closed and the error names the limit. `TestLimitBoundaries` parses one response, item names
+  included, through the function `readOnce` uses,
   exactly at each limit and one over it, adjacent and nested lists included, and checks with `runtime.MemStats` that a
   refused literal allocates nothing of its size.
-- 3: `TestWithinLimits`: each of the named responses twice, the SEARCH through `Client.Search`.
+- 3: `TestWithinLimits`: each of the named responses twice, the SEARCH through `Client.Search`; and, so that every limit is
+  shown to start anew, on one connection two responses exactly at each limit, and 17 MiB literals past 256 MiB in total.
 - Live: the scratch gateway of EG0128's check with a server that answers LOGIN and FETCH with 20,000,000 `(`.
 
 ## Not changed
