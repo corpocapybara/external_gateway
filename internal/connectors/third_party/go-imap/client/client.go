@@ -1,5 +1,11 @@
 // Package client provides an IMAP client.
 //
+// It is a copy of github.com/emersion/go-imap/client v1.2.1 (MIT, see ../LICENSE),
+// the last v1 release, without its tests. The changes are marked EG0128: a
+// response that makes the reader panic ends the connection instead of the
+// process, and nothing waits for ever once the reader has ended. Reasons:
+// docs/design/EG0128-imap-reader-panic.md.
+//
 // It is not safe to use the same Client from multiple goroutines. In general,
 // the IMAP protocol doesn't make it possible to send multiple independent
 // IMAP commands on the same connection.
@@ -67,7 +73,7 @@ type Client struct {
 	serverName string
 
 	loggedOut chan struct{}
-	continues chan<- bool
+	continues chan bool // EG0128: upstream chan<- bool
 	upgrading bool
 
 	handlers       []responses.Handler
@@ -114,17 +120,16 @@ func (c *Client) registerHandler(h responses.Handler) {
 
 func (c *Client) handle(resp imap.Resp) error {
 	c.handlersLocker.Lock()
+	defer c.handlersLocker.Unlock() // EG0128: also when a handler panics
 	for i := len(c.handlers) - 1; i >= 0; i-- {
 		if err := c.handlers[i].Handle(resp); err != responses.ErrUnhandled {
 			if err == errUnregisterHandler {
 				c.handlers = append(c.handlers[:i], c.handlers[i+1:]...)
 				err = nil
 			}
-			c.handlersLocker.Unlock()
 			return err
 		}
 	}
-	c.handlersLocker.Unlock()
 	return responses.ErrUnhandled
 }
 
@@ -142,7 +147,17 @@ func (c *Client) reader() {
 	}
 }
 
-func (c *Client) readOnce() (bool, error) {
+func (c *Client) readOnce() (connected bool, err error) {
+	// EG0128: the parser and the handlers index server data unchecked, and no
+	// caller can recover the reader goroutine. The handlers' state is unknown
+	// after a panic, so the connection ends. The error never holds the response.
+	defer func() {
+		if p := recover(); p != nil {
+			c.conn.Close()
+			connected, err = false, fmt.Errorf("imap: panic on a server response: %v", p)
+		}
+	}()
+
 	if c.State() == imap.LogoutState {
 		return false, nil
 	}
@@ -170,6 +185,25 @@ func (c *Client) writeReply(reply []byte) error {
 	}
 	// Flush reply
 	return c.conn.Writer.Flush()
+}
+
+// writeCommand sends cmd. EG0128: a literal waits for the server's continuation
+// on c.continues only, so once the reader has ended this answers false, which
+// makes that write fail.
+func (c *Client) writeCommand(cmd *imap.Command) error {
+	written := make(chan struct{})
+	defer close(written)
+	go func() {
+		select {
+		case <-c.loggedOut:
+			select {
+			case c.continues <- false:
+			case <-written:
+			}
+		case <-written:
+		}
+	}()
+	return cmd.WriteTo(c.conn.Writer)
 }
 
 type handleResult struct {
@@ -246,7 +280,7 @@ func (c *Client) execute(cmdr imap.Commander, h responses.Handler) (*imap.Status
 	}))
 
 	// Send the command to the server
-	if err := cmd.WriteTo(c.conn.Writer); err != nil {
+	if err := c.writeCommand(cmd); err != nil {
 		// Error while sending the command
 		close(unregister)
 
@@ -357,6 +391,21 @@ func (c *Client) gotStatusCaps(args []interface{}) {
 	c.locker.Unlock()
 }
 
+// updateMailbox applies set to the selected mailbox, if there still is one, and
+// marks item as seen. EG0128: a panic here leaves neither lock held.
+func (c *Client) updateMailbox(item imap.StatusItem, set func(*imap.MailboxStatus)) {
+	c.locker.Lock()
+	defer c.locker.Unlock()
+	if c.mailbox == nil {
+		return
+	}
+	set(c.mailbox)
+
+	c.mailbox.ItemsLocker.Lock()
+	defer c.mailbox.ItemsLocker.Unlock()
+	c.mailbox.Items[item] = nil
+}
+
 // The server can send unilateral data. This function handles it.
 func (c *Client) handleUnilateral() {
 	c.registerHandler(responses.HandlerFunc(func(resp imap.Resp) error {
@@ -400,13 +449,7 @@ func (c *Client) handleUnilateral() {
 				}
 
 				if messages, err := imap.ParseNumber(fields[0]); err == nil {
-					c.locker.Lock()
-					c.mailbox.Messages = messages
-					c.locker.Unlock()
-
-					c.mailbox.ItemsLocker.Lock()
-					c.mailbox.Items[imap.StatusMessages] = nil
-					c.mailbox.ItemsLocker.Unlock()
+					c.updateMailbox(imap.StatusMessages, func(m *imap.MailboxStatus) { m.Messages = messages })
 				}
 
 				if c.Updates != nil {
@@ -418,13 +461,7 @@ func (c *Client) handleUnilateral() {
 				}
 
 				if recent, err := imap.ParseNumber(fields[0]); err == nil {
-					c.locker.Lock()
-					c.mailbox.Recent = recent
-					c.locker.Unlock()
-
-					c.mailbox.ItemsLocker.Lock()
-					c.mailbox.Items[imap.StatusRecent] = nil
-					c.mailbox.ItemsLocker.Unlock()
+					c.updateMailbox(imap.StatusRecent, func(m *imap.MailboxStatus) { m.Recent = recent })
 				}
 
 				if c.Updates != nil {
@@ -575,6 +612,13 @@ func (c *Client) SetDebug(w io.Writer) {
 
 // New creates a new client from an existing connection.
 func New(conn net.Conn) (*Client, error) {
+	return newClient(conn, 0)
+}
+
+// newClient is New with a timeout for the CAPABILITY it may send. EG0128: with
+// none, that command clears the deadline the dialer set for the greeting, and a
+// server that falls silent after it blocks the dial for ever.
+func newClient(conn net.Conn, timeout time.Duration) (*Client, error) {
 	continues := make(chan bool)
 	w := imap.NewClientWriter(nil, continues)
 	r := imap.NewReader(nil)
@@ -593,8 +637,20 @@ func New(conn net.Conn) (*Client, error) {
 		return c, err
 	}
 
+	c.Timeout = timeout
 	plusOk, _ := c.Support("LITERAL+")
 	minusOk, _ := c.Support("LITERAL-")
+	select {
+	case <-c.loggedOut: // Support's errors are not enough: a server may refuse CAPABILITY
+		conn.Close()
+		return c, errClosed
+	default:
+	}
+	if c.Timeout = 0; timeout > 0 {
+		if err := conn.SetDeadline(time.Time{}); err != nil {
+			return c, err
+		}
+	}
 	// We don't use non-sync literal if it is bigger than 4096 bytes, so
 	// LITERAL- is fine too.
 	c.conn.AllowAsyncLiterals = plusOk || minusOk
@@ -626,14 +682,16 @@ func DialWithDialer(dialer Dialer, addr string) (*Client, error) {
 	// there is no way to set the client's Timeout for that action. As a
 	// workaround, if the dialer has a timeout set, use that for the connection's
 	// deadline.
+	var timeout time.Duration // EG0128
 	if netDialer, ok := dialer.(*net.Dialer); ok && netDialer.Timeout > 0 {
+		timeout = netDialer.Timeout
 		err := conn.SetDeadline(time.Now().Add(netDialer.Timeout))
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	c, err := New(conn)
+	c, err := newClient(conn, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -671,14 +729,16 @@ func DialWithDialerTLS(dialer Dialer, addr string, tlsConfig *tls.Config) (*Clie
 	// there is no way to set the client's Timeout for that action. As a
 	// workaround, if the dialer has a timeout set, use that for the connection's
 	// deadline.
+	var timeout time.Duration // EG0128
 	if netDialer, ok := dialer.(*net.Dialer); ok && netDialer.Timeout > 0 {
+		timeout = netDialer.Timeout
 		err := tlsConn.SetDeadline(time.Now().Add(netDialer.Timeout))
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	c, err := New(tlsConn)
+	c, err := newClient(tlsConn, timeout)
 	if err != nil {
 		return nil, err
 	}
