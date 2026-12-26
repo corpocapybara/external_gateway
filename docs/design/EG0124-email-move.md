@@ -57,8 +57,9 @@ UIDVALIDITY change. Accepted race: if another client removes the mail between th
 OK for the uid that is gone, so the call answers "moved" though the mail is where that client put it, not in the trash.
 
 **D4 - policy.** Mailboxes via `denyResource`; From via `denyMessageByFrom`, passed to the connector as a callback
-that runs after D3 and before any change. A missing From or one with several addresses is matched exactly as in `read`: the
-formatted list as one string. A workspace whose `email_allowed_mailboxes` lacks the trash refuses every move.
+that runs after D3 and before any change. A missing From or one with several addresses is matched exactly as in `read`: each
+address on its own, one refused address refusing the mail (since EG0129; before, the formatted list as one string). A
+workspace whose `email_allowed_mailboxes` lacks the trash refuses every move.
 
 **D5 - trash only.** `destination: {type: enum, values: [<trash>], required: true}`, so `ValidateParams` answers 403
 `rule:"validation"`. Trash names are localised (`[Gmail]/Kosz`, `Deleted`), so code cannot know them. The executor

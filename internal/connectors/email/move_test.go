@@ -113,7 +113,7 @@ func TestMoveMessage(t *testing.T) {
 			srv, cfg := moveServer(t, tc.opts)
 			var from string
 			req := target
-			req.CheckFrom = func(f string) error { from = f; return nil }
+			req.CheckFrom = func(f Addresses) error { from = f.String(); return nil }
 			if err := NewConnector().MoveMessage(cfg, req); err != nil {
 				t.Fatalf("MoveMessage: %v", err)
 			}
@@ -188,7 +188,7 @@ func TestMoveMessageRefusals(t *testing.T) {
 		{"no mailbox", MoveRequest{Mailbox: "-", UID: 2, MessageID: "<target@x>"}, "must not be empty"},
 		{"missing mailbox", MoveRequest{Mailbox: "Nowhere", UID: 2, MessageID: "<target@x>"}, "selecting Nowhere"},
 		{"sender refused", MoveRequest{UID: 2, MessageID: "<target@x>",
-			CheckFrom: func(string) error { return errors.New("sender refused") }}, "sender refused"},
+			CheckFrom: func(Addresses) error { return errors.New("sender refused") }}, "sender refused"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := tc.req

@@ -3038,8 +3038,8 @@ func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operatio
 		}
 		req := email.MoveRequest{
 			Mailbox: mailbox, UID: uint32(uid), MessageID: messageID, Destination: destination,
-			CheckFrom: func(from string) error {
-				if denyMessageByFrom(map[string]interface{}{"from": from}, ws.Policy.EmailAllowedSenders, ws.Policy.EmailDeniedSenders) {
+			CheckFrom: func(from email.Addresses) error {
+				if denySenders(from, ws.Policy.EmailDeniedSenders, ws.Policy.EmailAllowedSenders) {
 					return fmt.Errorf("message from %v denied by policy", from)
 				}
 				return nil
@@ -3120,8 +3120,7 @@ func filterMessagesByFrom(msgs []map[string]interface{}, allowed, denied []strin
 	}
 	var out []map[string]interface{}
 	for _, m := range msgs {
-		from, _ := m["from"].(string)
-		if denyResource(from, denied, allowed) {
+		if denyMessageByFrom(m, allowed, denied) {
 			continue
 		}
 		out = append(out, m)
@@ -3130,6 +3129,17 @@ func filterMessagesByFrom(msgs []map[string]interface{}, allowed, denied []strin
 }
 
 func denyMessageByFrom(msg map[string]interface{}, allowed, denied []string) bool {
-	from, _ := msg["from"].(string)
-	return denyResource(from, denied, allowed)
+	from, ok := msg["from"].(email.Addresses)
+	return !ok || denySenders(from, denied, allowed)
+}
+
+// denySenders reports whether the policy refuses a mail with these From
+// addresses: one refused address is enough, so a second address neither hides a
+// denied sender nor lets in one that is not allowed (EG0129). A mail without a
+// From is matched as the empty text.
+func denySenders(from email.Addresses, denied, allowed []string) bool {
+	if len(from) == 0 {
+		return denyResource("", denied, allowed)
+	}
+	return slices.ContainsFunc(from, func(addr string) bool { return denyResource(addr, denied, allowed) })
 }
