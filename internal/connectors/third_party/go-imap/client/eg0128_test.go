@@ -124,35 +124,48 @@ func TestLiteralWaitEnds(t *testing.T) {
 }
 
 // TestDialSilentServer: a server that greets without its capabilities and then
-// falls silent fails the dial at the dialer's timeout (EG0128).
+// falls silent fails the dial at the dialer's timeout, also when it answers the
+// first CAPABILITY without listing any, which makes New ask again (EG0128).
 func TestDialSilentServer(t *testing.T) {
 	certs, err := emailtest.NewTLS()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, useTLS := range []bool{false, true} {
-		t.Run(fmt.Sprintf("tls=%v", useTLS), func(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		useTLS, answers bool
+	}{
+		{"plain", false, false},
+		{"tls", true, false},
+		{"second CAPABILITY", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			l, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer l.Close()
-			if useTLS {
+			if tc.useTLS {
 				l = tls.NewListener(l, certs.Server)
 			}
 			asked := make(chan string, 1)
 			go func() {
 				if conn, err := l.Accept(); err == nil {
 					io.WriteString(conn, "* OK hi\r\n")
-					line, _ := bufio.NewReader(conn).ReadString('\n')
+					r := bufio.NewReader(conn)
+					line, _ := r.ReadString('\n')
+					if tc.answers {
+						io.WriteString(conn, strings.Fields(line)[0]+" OK done\r\n")
+						line, _ = r.ReadString('\n')
+					}
 					asked <- line
 				}
 			}()
 			dialer := &net.Dialer{Timeout: 500 * time.Millisecond}
 			within(t, "the dial", func() {
 				var err error
-				if useTLS {
+				if tc.useTLS {
 					_, err = DialWithDialerTLS(dialer, l.Addr().String(), &tls.Config{RootCAs: certs.Roots})
 				} else {
 					_, err = DialWithDialer(dialer, l.Addr().String())
