@@ -19,6 +19,7 @@ none
 - EG0125 · draft · connectors · S — Fix: email policy glob [Gmail]/* never matches, and a malformed untagged FETCH panics the gateway
 - EG0127 · draft · server · S — Fix: email policy glob [Gmail]/* never matches, so a deny entry fails open · part of EG0125
 - EG0128 · draft · connectors · S — Fix: a malformed untagged FETCH from an IMAP server panics the gateway · part of EG0125
+- EG0129 · draft · server · S — Fix: a mail with several From addresses slips past the email sender deny and allow lists
 
 ## P3
 
