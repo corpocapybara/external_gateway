@@ -16,8 +16,6 @@ none
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0123 · draft · deploy · S — The deploy of operations.thp.yaml refuses hunks that do not belong to the deployed todo
-- EG0125 · draft · connectors · S — Fix: email policy glob [Gmail]/* never matches, and a malformed untagged FETCH panics the gateway
-- EG0128 · tested · connectors · S — Fix: a malformed untagged FETCH from an IMAP server panics the gateway · part of EG0125
 - EG0129 · draft · server · S — Fix: a mail with several From addresses slips past the email sender deny and allow lists
 - EG0130 · draft · connectors · S — Fix: an IMAP response with millions of nested lists overflows the stack and ends the gateway
 
