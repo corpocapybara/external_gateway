@@ -39,14 +39,15 @@ func pipeClient(t *testing.T) (*Client, net.Conn, logLines) {
 	return c, srv, lines
 }
 
-// within fails the test when f has not returned after 10 s.
+// within fails the test when f has not returned after 30 s (EG0130: 16 MiB take
+// over 10 s in a race build).
 func within(t *testing.T, what string, f func()) {
 	t.Helper()
 	done := make(chan struct{})
 	go func() { defer close(done); f() }()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("%s still waits", what)
 	}
 }

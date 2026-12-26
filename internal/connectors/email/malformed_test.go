@@ -15,10 +15,10 @@ import (
 	"github.com/external_gateway/internal/connectors/email/emailtest"
 )
 
-// malformedServer is a plain-text IMAP server without LITERAL+ that sends a FETCH
-// response without its field list as the answer to the command bad, or, for
-// "literal", in place of a continuation. It keeps the connection open.
-func malformedServer(t *testing.T, bad string) *Config {
+// malformedServer is a plain-text IMAP server without LITERAL+ that sends resp as
+// the answer to the command bad, or in place of a continuation ("literal") or of
+// the greeting ("greeting"). It keeps the connection open.
+func malformedServer(t *testing.T, bad, resp string) *Config {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -31,7 +31,11 @@ func malformedServer(t *testing.T, bad string) *Config {
 			return
 		}
 		defer conn.Close()
-		fmt.Fprint(conn, "* OK hi\r\n")
+		greeting := "* OK hi\r\n"
+		if bad == "greeting" {
+			greeting = resp
+		}
+		fmt.Fprint(conn, greeting)
 		for r := bufio.NewReader(conn); ; {
 			line, err := r.ReadString('\n')
 			if err != nil {
@@ -41,7 +45,7 @@ func malformedServer(t *testing.T, bad string) *Config {
 			cmd = strings.TrimPrefix(cmd, "UID ")
 			switch name, _, _ := strings.Cut(cmd, " "); {
 			case name == bad, bad == "literal" && strings.HasSuffix(cmd, "}"):
-				fmt.Fprint(conn, "* 5 FETCH\r\n")
+				fmt.Fprint(conn, resp)
 				continue
 			case name == "CAPABILITY":
 				fmt.Fprint(conn, "* CAPABILITY IMAP4rev1\r\n")
@@ -54,33 +58,38 @@ func malformedServer(t *testing.T, bad string) *Config {
 	return &Config{ImapHost: "127.0.0.1", ImapPort: l.Addr().(*net.TCPAddr).Port, User: "u", Password: "p"}
 }
 
-// TestMalformedFetch: a FETCH response without a field list fails the op that is
-// running, not the process, and no command waits on after it (EG0128).
+// TestMalformedFetch: a FETCH response without a field list (EG0128) or with lists
+// nested too deep (EG0130), also in the greeting, fails the op that is running, not the process, and no command
+// waits on after it.
 func TestMalformedFetch(t *testing.T) {
 	c := NewConnector()
 	read := func(cfg *Config) error {
 		_, err := c.ReadMessage(cfg, "INBOX", 6)
 		return err
 	}
+	const noList, panics = "* 5 FETCH\r\n", "panic on a server response"
+	nested, tooDeep := "* 5 "+strings.Repeat("(", 100_001), "nests more than 100000 lists"
 	for _, tc := range []struct {
-		name, bad string
-		op        func(*Config) error
+		name, bad, resp, want string
+		op                    func(*Config) error
 	}{
-		{"login", "LOGIN", read},
-		{"fetch", "FETCH", read},
-		{"literal", "literal", func(cfg *Config) error {
+		{"login", "LOGIN", noList, panics, read},
+		{"fetch", "FETCH", noList, panics, read},
+		{"literal", "literal", noList, panics, func(cfg *Config) error {
 			_, err := c.SearchWith(cfg, "INBOX", SearchQuery{Text: "żółw"})
 			return err
 		}},
+		{"nested", "FETCH", nested, tooDeep, read},
+		{"greeting nested", "greeting", nested, tooDeep, read},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := malformedServer(t, tc.bad)
+			cfg := malformedServer(t, tc.bad, tc.resp)
 			done := make(chan error, 1)
 			go func() { done <- tc.op(cfg) }()
 			select {
 			case err := <-done:
-				if err == nil || errors.Is(err, ErrAuthRejected) || !strings.Contains(err.Error(), "panic on a server response") {
-					t.Errorf("got error %v, want one that names the panic and is not ErrAuthRejected", err)
+				if err == nil || errors.Is(err, ErrAuthRejected) || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("got error %v, want one with %q that is not ErrAuthRejected", err, tc.want)
 				}
 			case <-time.After(10 * time.Second):
 				t.Error("the op still waits")
