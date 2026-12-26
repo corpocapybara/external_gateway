@@ -3,19 +3,20 @@
 ## Decisions in brief
 
 - D1: a small counting reader sits between the connection and go-imap's own parser; the parser is not copied (D1).
-- D2: one response may open at most 100,000 lists, hold 16 MiB outside literals, announce 256 MiB of literals, and no
+- D2: one response may nest lists at most 100,000 deep, hold 16 MiB outside literals, announce 256 MiB of literals, and no
   atom in it, nor the item names of a FETCH together, may pass 8 KiB (D2, D3).
-- D3: lists are counted, not their depth, and only where the parser opens one: a `(` in a subject does not count (D3).
+- D3: only lists in each other count, and only where the parser opens one: neither a `(` in a subject nor a mail with
+  many addresses can reach the limit (D3). An item name with a literal in it is refused (D3).
 - D4: a response over a limit ends the connection, and the op's error names the limit; the client never reads on inside
   such a response (D4).
 - D5: not limited: the number of responses in one op. The 60 s command deadline bounds their time, not their memory (D5).
 
 ## Acceptance
 
-1. A response that opens more than 100,000 lists ends the op with an error that names the limit, and the process survives.
+1. A response that nests lists more than 100,000 deep ends the op with an error that names the limit, and the process survives.
 2. Past 256 MiB of announced literals (refused before the memory is allocated), 16 MiB outside literals, 8 KiB in one
    atom, also without a line end, or 8 KiB of FETCH item names, quoted ones included, the connection is closed and the error names the limit.
-3. Ordinary mail is unaffected: 100,000 lists, a quoted subject and a body with more than 100,000 `(`, a literal over
+3. Ordinary mail is unaffected: 300,000 lists side by side, 400,000 addresses in one ENVELOPE, a quoted subject and a body with more than 100,000 `(`, a literal over
    16 MiB and a SEARCH answer with 1,000,000 numbers are read, and every limit starts anew with each response.
 
 ## Anchors
@@ -43,16 +44,20 @@ stack, 2,000,000 take 512 MiB, 4,000,000 end the process (Go's limit is 1 GB). M
 bound too, and running out of it cannot be recovered either: 8,000,000 atoms (16 MB) take about 570 MiB. `ReadAtom`
 copies the atom for each character, so its time grows with the square: 128 KiB take 13 s and a single endless atom keeps
 a core busy long after the deadline. With 8 KiB an atom takes milliseconds, so the reader ends at the deadline. Real use
-is far below: an ENVELOPE needs two lists plus one per address, a SEARCH answer 8 bytes per number (16 MiB is about
+is far below: an ENVELOPE nests three lists, a SEARCH answer 8 bytes per number (16 MiB is about
 2,000,000 mails), mail providers accept at most about 150 MB per mail, and atoms are numbers, flags and `BODY[...]` names.
 
-**D3 - lists, not depth, and only real ones.** go-imap recurses only from `ReadFields`, which looks at a field's first
+**D3 - depth, and only real lists.** go-imap recurses only from `ReadFields`, which looks at a field's first
 character, puts it back, and reads it again. So a `(` read right after a put-back opens a list, and any other `(` is text
 of a quoted string or an atom. In the same way a `"` read again starts a quoted string, also when the parser looks at it twice (`* "x"`: first as an
 atom, then as a field); every other run of characters
 between two put-backs is an atom with its separators, and falls under the 8 KiB. An `UnreadRune` that fails sets no
 put-back. Text the parser takes through `ReadString` (a status or `+` info, a literal's length) counts only toward the
-16 MiB. A sender can therefore not block a mailbox with a subject full of `(`. A `(` looked at twice counts once. This
+16 MiB. A sender can therefore not block a mailbox with a subject full of `(`. A `(` looked at twice counts once.
+The `)` that ends a list is likewise put back and read again, once in effect, and lowers the depth. At first all lists of a
+response were counted; the code review showed that a mail with 33,334 From addresses, which a server repeats as Sender and
+Reply-To, reached that limit, so a sender could block a mailbox (owner's decision of 2026-12-27: count the depth). Lists
+side by side cost memory only, which the 16 MiB bound: 8,000,000 `()` take about 350 MiB. This
 rests on the parser of v1.2.1, the last v1 release; the tests of acceptance 1 and 3 fail when it changes.
 
 `imap.Message.Parse` hands each FETCH item name it does not know to `imap.ParseBodySectionName`, which parses it with a
@@ -62,7 +67,8 @@ names of a FETCH response, found with `imap.ParseNamedResp` as the handlers do (
 `imap.ReadResp` and before any handler, and past 8 KiB the response is over a limit like
 any other (D4). The sum, not each name: the reader's deadline does not end the handlers, and the time per name grows with
 the square of its length: one name of 8 KiB takes 20 ms, 100 of them 2.4 s. The gateway's own requests name at most
-five items.
+five items. That parser also allocates the size of a literal in the name, 4 GiB for `BODY[{4294967295}]`, so a name with a `{`
+is refused whatever its length; no real item name has one.
 
 **D4 - a limit ends the connection.** The limit error is no go-imap parse error, after which the client would read on in
 the middle of the response and take mail content for responses. `MaxLiteralSize` gives such a parse error, so it is not
@@ -78,18 +84,18 @@ mailbox with a few huge headers.
 
 In the copied client package. The server keeps the connection open and sends no more than one unit over the limit.
 
-- 1: `TestResponseLimits` (nested, nested in a status, greeting nested) over `net.Pipe`, 100,001 lists, so the unfixed
+- 1: `TestResponseLimits` (nested, nested in a status, nested after closed lists, greeting nested) over `net.Pipe`, 100,001 lists, so the unfixed
   code fails without a stack overflow; for the op `TestMalformedFetch/nested` (internal/connectors/email), with
   its own response and an assertion on the lists limit instead of the panic.
 - 2: `TestResponseLimits` (literal, literal+, literals together, text, text without a line end, unended literal length, atom,
-  list in an atom, quoted item name, item names together, also as `* fetch 1 (...)`): the connection is closed. The item name cases assert the error:
+  list in an atom, quoted item name, item names together, also as `* fetch 1 (...)`, a literal in an item name, quoted or not): the connection is closed. The item name cases assert the error:
   100,001 `(` do not crash the unfixed code. One atom case is the second field, whose error `imap.ReadResp` drops, so it
   fails without the sticky error. In every case the connection is closed and the error names the limit. `TestLimitBoundaries` parses one response, item names
   included, through the function `readOnce` uses,
-  exactly at each limit and one over it, adjacent and nested lists included, and checks with `runtime.MemStats` that a
+  exactly at each limit and one over it, and checks with `runtime.MemStats` that a
   refused literal allocates nothing of its size.
 - 3: `TestWithinLimits`: each of the named responses twice, the SEARCH through `Client.Search`; and, so that every limit is
-  shown to start anew, on one connection two responses exactly at each limit, and 17 MiB literals past 256 MiB in total.
+  shown to start anew, on one connection two responses exactly at each limit, 17 MiB literals past 256 MiB in total, and lists closed in every way before 100,000 nested ones.
 - Live: the scratch gateway of EG0128's check with a server that answers LOGIN and FETCH with 20,000,000 `(`.
 
 ## Not changed
