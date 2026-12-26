@@ -237,8 +237,8 @@ func searchEntry(msg *imap.Message, criteria string) (map[string]interface{}, bo
 		"seq":     msg.SeqNum,
 		"date":    msg.Envelope.Date,
 		"subject": msg.Envelope.Subject,
-		"from":    formatAddresses(msg.Envelope.From),
-		"to":      formatAddresses(msg.Envelope.To),
+		"from":    newAddresses(msg.Envelope.From),
+		"to":      newAddresses(msg.Envelope.To),
 		"flags":   msg.Flags,
 	}, true
 }
@@ -302,9 +302,9 @@ func (c *Connector) ReadMessage(cfg *Config, mailbox string, uid uint32) (map[st
 		"uid":     msg.Uid,
 		"seq":     msg.SeqNum,
 		"subject": msg.Envelope.Subject,
-		"from":    formatAddresses(msg.Envelope.From),
-		"to":      formatAddresses(msg.Envelope.To),
-		"cc":      formatAddresses(msg.Envelope.Cc),
+		"from":    newAddresses(msg.Envelope.From),
+		"to":      newAddresses(msg.Envelope.To),
+		"cc":      newAddresses(msg.Envelope.Cc), // leakcheck:allow (the mail field)
 		"date":    msg.Envelope.Date,
 		"flags":   msg.Flags,
 	}
@@ -584,21 +584,6 @@ func imapAuthRejected(c *client.Client, err error) bool {
 		return false
 	}
 	return true
-}
-
-func formatAddresses(addrs []*imap.Address) string {
-	if len(addrs) == 0 {
-		return ""
-	}
-	parts := make([]string, len(addrs))
-	for i, a := range addrs {
-		if a.MailboxName != "" && a.HostName != "" {
-			parts[i] = a.MailboxName + "@" + a.HostName
-		} else if a.MailboxName != "" {
-			parts[i] = a.MailboxName
-		}
-	}
-	return joinStrings(parts, "; ")
 }
 
 func joinAddresses(addrs []*imap.Address) string {

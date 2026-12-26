@@ -152,6 +152,9 @@ mailboxes and senders. The policy is defined in `config.<ws>.yaml` under `worksp
 - The pattern must match the whole name or address
 - Case-insensitive: `"inbox"` matches `"INBOX"`
 - Denied patterns always win over allowed patterns
+- A mail with several From addresses: each address is matched on its own. One denied address refuses the mail, and with
+  `email_allowed_senders` set every one of them must be allowed. A mail without a From is refused by a set
+  `email_allowed_senders` and passes `email_denied_senders`
 
 ### Enforcement
 

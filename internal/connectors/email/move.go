@@ -22,9 +22,9 @@ type MoveRequest struct {
 	// folding and outer white space aside), or nothing is moved.
 	MessageID   string
 	Destination string
-	// CheckFrom, when set, sees the message's From (as ReadMessage formats it)
+	// CheckFrom, when set, sees the message's From (as ReadMessage returns it)
 	// before anything changes; its error refuses the move.
-	CheckFrom func(from string) error
+	CheckFrom func(from Addresses) error
 }
 
 // MoveMessage moves one message to another mailbox: UID MOVE when the server
@@ -137,7 +137,7 @@ func (e uidExpunge) Command() *imap.Command {
 // fetchMessageID returns the normalized Message-ID header ("" when the message
 // has none) and the From of the message at uid in the selected mailbox, without
 // setting \Seen.
-func fetchMessageID(c *client.Client, uid uint32) (id, from string, err error) {
+func fetchMessageID(c *client.Client, uid uint32) (id string, from Addresses, err error) {
 	set := new(imap.SeqSet)
 	set.AddNum(uid)
 	section := &imap.BodySectionName{
@@ -158,18 +158,18 @@ func fetchMessageID(c *client.Client, uid uint32) (id, from string, err error) {
 		}
 	}
 	if err := <-done; err != nil {
-		return "", "", fmt.Errorf("fetching uid %d: %w", uid, err)
+		return "", nil, fmt.Errorf("fetching uid %d: %w", uid, err)
 	}
 	if msg == nil {
-		return "", "", fmt.Errorf("message uid %d not found", uid)
+		return "", nil, fmt.Errorf("message uid %d not found", uid)
 	}
 	for _, literal := range msg.Body {
 		if id, err = headerMessageID(literal); err != nil {
-			return "", "", fmt.Errorf("uid %d: %w", uid, err)
+			return "", nil, fmt.Errorf("uid %d: %w", uid, err)
 		}
 		break // one section was asked for
 	}
-	return id, formatAddresses(msg.Envelope.From), nil
+	return id, newAddresses(msg.Envelope.From), nil
 }
 
 // headerMessageID returns the first Message-ID of a header section, normalized,
