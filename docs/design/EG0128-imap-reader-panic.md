@@ -17,9 +17,10 @@ Restated from the todo:
 
 1. An untagged `* 5 FETCH` without a field list gives the op an error within 10 s and the process survives, whether it
    answers LOGIN, the op's FETCH, or a literal that waits for its continuation. The LOGIN case does not count as
-   refused credentials. An op on a healthy server afterwards succeeds.
-2. After a panic in a response handler no lock of the client is held.
-3. Connecting to a server that greets and then falls silent fails at the dial timeout.
+   refused credentials. An op on a healthy server afterwards succeeds. A command that waits to send a literal also ends
+   when the connection times out or closes.
+2. After a panic in a response handler the connection is closed and no lock of the client is held.
+3. Connecting to a server that greets without its capabilities and then falls silent fails at the dial timeout.
 
 ## Anchors
 
@@ -77,7 +78,9 @@ the command. The channel is not closed, because `handleContinuationReqs` may sti
 **D5 - the first CAPABILITY.** `New` asks for the capabilities when the greeting has none. `Client.Timeout` is still 0
 there, so `execute` clears the deadline that `DialWithDialer` set (probe: dialer timeout 1 s, still blocked after 4 s).
 `New` becomes a wrapper of an internal function that takes the timeout. Both dial functions pass the dialer's timeout for
-that command, and `Timeout` is 0 again when they return, as today.
+that command. `New` discards the errors of `Support`, since a server may refuse CAPABILITY and still work, so the
+function looks at `loggedOut` instead: when the reader has ended it closes the connection and returns the closed error.
+Otherwise `Timeout` is 0 again and the deadline is cleared, so the dial timeout does not outlive the dial.
 
 ## Test plan
 
@@ -85,10 +88,14 @@ that command, and `Timeout` is 0 again when they return, as today.
   `literal` (a search for non-ASCII text on a server without LITERAL+). A scripted plain-text server on 127.0.0.1 keeps
   its connection open after the bad line. Each op returns an error within 10 s, far below `commandTimeout` (60 s);
   `login` is not `ErrAuthRejected`; then a `ReadMessage` on the `emailtest` server succeeds.
-- Acceptance 2: `TestPanicReleasesLocks` in the copied package: a FETCH without fields while no command runs, and an
-  EXISTS for a selected mailbox whose `Items` map is nil. After `LoggedOut()` closes, `handlersLocker`, `locker` and
-  `ItemsLocker` can be taken (`TryLock`, no wait).
-- Acceptance 3: `TestDialSilentServer` in the copied package, dialer timeout 200 ms.
+- Acceptance 1, the reader ending without a panic: `TestLiteralWaitEnds` in the copied package, a LOGIN whose password
+  literal gets no continuation, from a silent server (command timeout 100 ms) and from one that closes.
+- Acceptance 2: `TestPanicReleasesLocks` in the copied package: a FETCH without fields while no command runs, an EXISTS
+  without a number, and EXISTS and RECENT for a selected mailbox whose `Items` map is nil. The server reads EOF, the log
+  names the panic and holds nothing of the response, and after `LoggedOut()` closes, `handlersLocker`, `locker` and
+  `ItemsLocker` can be taken (`TryLock`, no wait). `TestUpdateMailboxCleared` calls the helper with no mailbox.
+- Acceptance 3: `TestDialSilentServer` in the copied package, plain and TLS, dialer timeout 500 ms; the server must have
+  received CAPABILITY. `TestDialTimeoutEnds`: after a dial that works, `Timeout` and the deadline are clear.
 - The existing tests of `internal/connectors/email` and the email tests of `internal/server` cover the unpatched rest of
   the copy.
 - Live: a scratch gateway against the scripted server; on the unfixed code its process ends at the first case.
