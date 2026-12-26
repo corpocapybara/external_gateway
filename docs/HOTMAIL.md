@@ -209,6 +209,11 @@ To force a refresh, store the value `invalid` as `hotmail` through `/admin/secre
   a Microsoft Partner Network account and is not required.
 - **Access token lifetime about 1 h.** The gateway refreshes it on the first rejected login; the first call
   after expiry costs one extra round trip.
+- **"User is authenticated but not connected."** Outlook.com accepted the token but did not open the mailbox. It
+  comes in bursts, mostly of a few seconds, while many calls run (audit log, December 2026: mostly above about 60
+  calls a minute; the cause on Microsoft's side is not documented). The gateway logs in again up to 4 times
+  (waits of 1, 2, 4 and 4 s plus jitter, no new login later than 18 s after the first), without a token refresh or cooldown, then fails with "mailbox temporarily unavailable". Callers:
+  run few calls in parallel and repeat the failed ones later; signing in again does not help.
 - **Refresh token rotation and expiry.** Every refresh returns a new refresh token, which the gateway stores.
   A refresh token dies after a long inactivity (about 90 days unused), when the password changes, or when the
   consent is revoked at <https://microsoft.com/consent> (account > Privacy > Apps and services). Then every call

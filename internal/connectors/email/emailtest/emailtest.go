@@ -114,18 +114,26 @@ type IMAPServer struct {
 	mu         sync.Mutex
 	irs        [][]byte
 	nextCalls  int
+	accepted   int // AUTHENTICATEs with ValidToken
 	logins     [][2]string
 	fetchItems [][]imap.FetchItem
 	traffic    bytes.Buffer
 	conn       server.Conn // the newest connection
 }
 
+// NotConnectedText is Outlook.com's refusal of a valid token whose mailbox session
+// it could not open.
+const NotConnectedText = "User is authenticated but not connected."
+
 // IMAPOptions configures StartIMAP.
 type IMAPOptions struct {
 	TLS        *tls.Config // implicit TLS listener; nil = plain text, no STARTTLS, insecure auth allowed
 	ValidToken string      // the only XOAUTH2 token accepted
-	FailFetch  bool        // every message listing (FETCH, UID FETCH) answers NO
-	FailSearch bool        // every SEARCH / UID SEARCH answers NO
+	// NotConnected is how many AUTHENTICATEs with ValidToken are first refused with
+	// Outlook.com's NotConnectedText; negative = all of them.
+	NotConnected int
+	FailFetch    bool // every message listing (FETCH, UID FETCH) answers NO
+	FailSearch   bool // every SEARCH / UID SEARCH answers NO
 
 	NoMove         bool // MOVE is not in CAPABILITY
 	UIDPlus        bool // UIDPLUS is in CAPABILITY and UID EXPUNGE works
@@ -411,6 +419,13 @@ func (x *xoauth2Server) Next(response []byte) ([]byte, bool, error) {
 	_, token, ok := ParseXOAuth2(response)
 	if !ok || token != x.s.validToken() {
 		return ErrorChallenge, false, nil
+	}
+	x.s.mu.Lock()
+	x.s.accepted++
+	refuse := x.s.opts.NotConnected < 0 || x.s.accepted <= x.s.opts.NotConnected
+	x.s.mu.Unlock()
+	if refuse {
+		return nil, false, errors.New(NotConnectedText)
 	}
 	user, err := x.s.Backend.Login(nil, MemUser, MemPassword)
 	if err != nil {
