@@ -3060,16 +3060,14 @@ func (s *Server) executeEmailConnector(ws *config.Workspace, op *policy.Operatio
 	return 200, shapeResponse(200, body, op.Response.AllowFields), nil
 }
 
-var policyWildcards = strings.NewReplacer(`\*`, `.*`, `\?`, `.`, `\\`, `\\`)
+var policyWildcards = strings.NewReplacer(`\*`, `.*`, `\?`, `.`)
 
 // matchPolicyPattern reports whether an email policy entry covers the whole
 // value, ignoring case. Only * (any run of characters) and ? (one character) are
 // special: filepath.Match would read the [Gmail] of [Gmail]/* as a character
 // class, so a deny entry failed open (EG0127).
 func matchPolicyPattern(value, pattern string) bool {
-	// QuoteMeta escapes every special character, so after it \* and \? are the
-	// wildcards and \\ is a literal backslash (replaced by itself, so that the
-	// second one never pairs with what follows).
+	// QuoteMeta escapes every * and ?, so each \* and \? it leaves is a wildcard.
 	return regexp.MustCompile(`(?is)\A` + policyWildcards.Replace(regexp.QuoteMeta(pattern)) + `\z`).MatchString(value)
 }
 

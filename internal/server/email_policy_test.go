@@ -16,6 +16,7 @@ func TestMatchPolicyPattern(t *testing.T) {
 		{"[Gmail]/*", "[Gmail]/", true}, // * matches nothing
 		{"[Gmail]/*", "[Gmail]", false},
 		{"[Gmail]/*", "G/Kosz", false},
+		{"[[]Gmail]/*", "[Gmail]/Kosz", false}, // filepath.Match's spelling
 		{"[Gmail]/*", "INBOX", false},
 		{"[Gmail]/*", "x[Gmail]/Kosz", false},
 		{"*@x.com", "a@x.com", true},
@@ -69,9 +70,9 @@ func TestEmailMailboxGlob(t *testing.T) {
 			{search, in("INBOX"), ""},
 		}},
 		{"allowed", "      email_allowed_mailboxes: [\"[Gmail]/*\"]\n", []string{trash}, []struct{ op, body, denied string }{
-			{search, in(trash), ""},
 			{search, in("INBOX"), "INBOX"},
 			{"hotmail.move", moveIn, "INBOX"},
+			{search, in(trash), ""}, // after the refused move
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,8 +92,14 @@ func TestEmailMailboxGlob(t *testing.T) {
 				code, out := postEmailOp(t, h, c.op, c.body)
 				msg, _ := out["error"].(string)
 				if c.denied == "" {
-					if _, ok := out["messages"]; code != 200 || msg != "" || !ok {
-						t.Errorf("%s %s: got %d %v, want messages", c.op, c.body, code, out)
+					// INBOX keeps its one mail and the trash stays empty: nothing was moved.
+					want := 0
+					if c.body == in("INBOX") {
+						want = 1
+					}
+					mails, _ := out["messages"].([]interface{})
+					if _, ok := out["messages"]; code != 200 || msg != "" || !ok || len(mails) != want {
+						t.Errorf("%s %s: got %d %v, want %d messages", c.op, c.body, code, out, want)
 					}
 				} else if !strings.Contains(msg, "mailbox "+c.denied+" denied by policy") {
 					t.Errorf("%s %s: got %d %v, want %s denied by policy", c.op, c.body, code, out, c.denied)
