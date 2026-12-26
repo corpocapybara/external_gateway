@@ -146,6 +146,8 @@ IMAP read and move-to-trash + SMTP send, implemented in `internal/connectors/ema
   `destination` as an enum (the site's trash), or the server refuses to run it.
 - Read: message bodies are capped at 10 MB (`body_truncated: true`). IMAP has a 10 s dial timeout and a 60 s
   per-command deadline; on a plaintext IMAP port STARTTLS is used when the server offers it.
+- The IMAP client is a patched copy of go-imap v1.2.1's `client` package, `internal/connectors/third_party/go-imap/client`
+  (EG0128: a malformed response ends the connection, not the gateway). Import that one, never the module's `client`.
 
 ## Jira Worklog Connector (`jira-worklog`)
 
