@@ -1,3 +1,5 @@
+//go:build egprobe
+
 package probe
 
 import (
