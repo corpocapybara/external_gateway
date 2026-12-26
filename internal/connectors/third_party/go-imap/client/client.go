@@ -3,8 +3,9 @@
 // It is a copy of github.com/emersion/go-imap/client v1.2.1 (MIT, see ../LICENSE),
 // the last v1 release, without its tests. The changes are marked EG0128: a
 // response that makes the reader panic ends the connection instead of the
-// process, and no command waits for ever on the reader. Reasons:
-// docs/design/EG0128-imap-reader-panic.md.
+// process, and no command waits for ever on the reader. EG0130: so does a response
+// over a limit, see limit.go. Reasons: docs/design/EG0128-imap-reader-panic.md,
+// docs/design/EG0130-imap-response-limits.md.
 //
 // It is not safe to use the same Client from multiple goroutines. In general,
 // the IMAP protocol doesn't make it possible to send multiple independent
@@ -73,6 +74,8 @@ func (u *MessageUpdate) update() {}
 // Client is an IMAP client.
 type Client struct {
 	conn       *imap.Conn
+	limit      *limitReader // EG0130: reads from conn
+	resps      *imap.Reader // EG0130: the parser on limit
 	isTLS      bool
 	serverName string
 
@@ -169,13 +172,16 @@ func (c *Client) readOnce() (connected bool, err error) {
 		return false, nil
 	}
 
-	resp, err := imap.ReadResp(c.conn.Reader)
+	resp, err := c.limit.readResp(c.resps) // EG0130: upstream imap.ReadResp(c.conn.Reader)
 	if err == io.EOF || c.State() == imap.LogoutState {
 		return false, nil
 	} else if err != nil {
 		if imap.IsParseError(err) {
 			return true, err
 		} else {
+			if c.limit.err != nil {
+				c.conn.Close() // EG0130: the rest of the response is not read
+			}
 			return false, err
 		}
 	}
@@ -685,6 +691,9 @@ func newClient(conn net.Conn, timeout time.Duration) (*Client, error) {
 		state:     imap.ConnectingState,
 		ErrorLog:  log.New(os.Stderr, "imap/client: ", log.LstdFlags),
 	}
+
+	c.limit = &limitReader{Reader: r}
+	c.resps = imap.NewReader(c.limit)
 
 	c.handleContinuationReqs()
 	c.handleUnilateral()
