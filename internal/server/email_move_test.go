@@ -38,8 +38,9 @@ func emailMoveHarness(t *testing.T, destYAML, policyYAML string) (*credHarness, 
 }
 
 // emailMoveHarnessOps serves the ops hotmail.move and gmail.move of opsYAML, both
-// sites on one IMAP fake with the mailbox trash.
-func emailMoveHarnessOps(t *testing.T, opsYAML, trash, policyYAML string) (*credHarness, *emailtest.IMAPServer) {
+// sites on one IMAP fake with the mailbox trash; moreGrants are further ops of
+// opsYAML the agent may call.
+func emailMoveHarnessOps(t *testing.T, opsYAML, trash, policyYAML string, moreGrants ...string) (*credHarness, *emailtest.IMAPServer) {
 	t.Helper()
 	imap := emailtest.StartIMAP(t, emailtest.IMAPOptions{TLS: testEmailTLS(t).Server, ValidToken: "tok"})
 	user, err := imap.Backend.Login(nil, emailtest.MemUser, emailtest.MemPassword)
@@ -59,7 +60,7 @@ func emailMoveHarnessOps(t *testing.T, opsYAML, trash, policyYAML string) (*cred
 	if policyYAML != "" {
 		ws += "    policy:\n" + policyYAML
 	}
-	h := newCredHarness(t, map[string]string{"w": ws}, []string{"hotmail.move", "gmail.move"}, opsYAML)
+	h := newCredHarness(t, map[string]string{"w": ws}, append([]string{"hotmail.move", "gmail.move"}, moreGrants...), opsYAML)
 	h.s.emailRootCAs = testEmailTLS(t).Roots
 	h.store.Set("w", "hotmail", []byte("tok"))
 	return h, imap
@@ -68,7 +69,13 @@ func emailMoveHarnessOps(t *testing.T, opsYAML, trash, policyYAML string) (*cred
 // postEmailMove returns the HTTP code and reply of hotmail.move.
 func postEmailMove(t *testing.T, h *credHarness, body string) (int, map[string]interface{}) {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "/v1/workspaces/w/op/hotmail.move", strings.NewReader(body))
+	return postEmailOp(t, h, "hotmail.move", body)
+}
+
+// postEmailOp returns the HTTP code and reply of op, an error reply included.
+func postEmailOp(t *testing.T, h *credHarness, op, body string) (int, map[string]interface{}) {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, "/v1/workspaces/w/op/"+op, strings.NewReader(body))
 	r.Header.Set("Authorization", "Bearer "+credAgentTok)
 	w := httptest.NewRecorder()
 	h.s.ServeHTTP(w, r)

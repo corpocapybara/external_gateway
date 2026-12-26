@@ -136,7 +136,7 @@ mailboxes and senders. The policy is defined in `config.<ws>.yaml` under `worksp
 
 | Rule | Effect |
 |------|--------|
-| `email_allowed_senders` | Whitelist of sender addresses. Empty = allow all. Affects `read`, `move` and `search` results. |
+| `email_allowed_senders` | Whitelist of sender addresses. Empty = allow all. Affects `read`, `move`, `search` results and the recipient of `send`. |
 | `email_allowed_mailboxes` | Whitelist of mailbox names. Empty = allow all. Affects `list_mailboxes`, `search`, `read`, `move`. |
 | `email_denied_senders` | **Hard blacklist** — takes precedence over `allowed_senders`. Affects `send`, `read`, `search`, `move`. |
 | `email_denied_mailboxes` | **Hard blacklist** — takes precedence over `allowed_mailboxes`. Affects `list_mailboxes`, `search`, `read`, `move`. |
@@ -145,7 +145,11 @@ mailboxes and senders. The policy is defined in `config.<ws>.yaml` under `worksp
 
 - Exact match: `"INBOX"` matches only INBOX
 - Glob: `"*@company.com"` matches any address at company.com
-- Glob: `"[Gmail]/*"` matches all Gmail system folders
+- Glob: `"[Gmail]/*"` matches all Gmail system folders, not `[Gmail]` itself
+- Only `*` (any run of characters, also none, also across `/`) and `?` (exactly one character) are special.
+  Everything else is literal, `[`, `]` and `\` included: there are no character classes and no escapes. An older entry
+  that wrote the bracket as `[[]` no longer matches; write `[`.
+- The pattern must match the whole name or address
 - Case-insensitive: `"inbox"` matches `"INBOX"`
 - Denied patterns always win over allowed patterns
 
