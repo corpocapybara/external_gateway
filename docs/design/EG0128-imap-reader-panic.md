@@ -65,7 +65,8 @@ credentials and starts no token refresh.
 - EXISTS and RECENT in `Client.handleUnilateral` write to `c.mailbox` under `locker`, then under its `ItemsLocker`. The
   nil check comes before the lock, and `Select` can clear `c.mailbox` in between, so the write can panic with `locker`
   held and block `State()` in every later call. Both cases go through one helper that takes the locks with `defer` and
-  checks for nil under the lock.
+  checks for nil under the lock. It takes `ItemsLocker` while it holds `locker`; nothing takes them in the other order
+  (`ItemsLocker` is otherwise taken only in `responses.Select.Handle`, which takes no lock of the client).
 
 **D4 - a pending literal.** Non-ASCII search text or a non-ASCII password travels as a literal. Without LITERAL+ or
 LITERAL- on the server, `Writer.writeLiteral` waits for the server's continuation on a channel only, so it waits for ever
@@ -76,11 +77,14 @@ return "cannot send literal"; it ends when the write returns. One `false` is eno
 the command. The channel is not closed, because `handleContinuationReqs` may still send on it.
 
 **D5 - the first CAPABILITY.** `New` asks for the capabilities when the greeting has none. `Client.Timeout` is still 0
-there, so `execute` clears the deadline that `DialWithDialer` set (probe: dialer timeout 1 s, still blocked after 4 s).
-`New` becomes a wrapper of an internal function that takes the timeout. Both dial functions pass the dialer's timeout for
-that command. `New` discards the errors of `Support`, since a server may refuse CAPABILITY and still work, so the
-function looks at `loggedOut` instead: when the reader has ended it closes the connection and returns the closed error.
-Otherwise `Timeout` is 0 again and the deadline is cleared, so the dial timeout does not outlive the dial.
+there, so `execute` clears the deadline that `DialWithDialer` set (probe: dialer timeout 1 s, still blocked after 4
+s). `New` becomes a wrapper of an internal function that takes the timeout. Both dial functions pass the dialer's
+timeout for it, and it covers the second CAPABILITY too, which `New` sends when the first answer lists none. The
+deadline starts anew with each step (greeting, first, second CAPABILITY), so a slow server can hold the dial for up to
+three timeouts after the TCP connect. `New` discards the errors of `Support`, since a server may refuse CAPABILITY and
+still work, so the function looks at `loggedOut` instead: when the reader has ended it closes the connection and
+returns the closed error. Otherwise `Timeout` is 0 again and the deadline is cleared, so the dial timeout does not
+outlive the dial.
 
 ## Test plan
 
@@ -95,12 +99,14 @@ Otherwise `Timeout` is 0 again and the deadline is cleared, so the dial timeout 
   names the panic and holds nothing of the response, and after `LoggedOut()` closes, `handlersLocker`, `locker` and
   `ItemsLocker` can be taken (`TryLock`, no wait). `TestUpdateMailboxCleared` calls the helper with no mailbox.
 - Acceptance 3: `TestDialSilentServer` in the copied package, plain and TLS, dialer timeout 500 ms; the server must have
-  received CAPABILITY. `TestDialTimeoutEnds`: after a dial that works, `Timeout` and the deadline are clear.
+  received CAPABILITY. A third case answers the first CAPABILITY with a bare OK and is silent on the second.
+  `TestDialTimeoutEnds`: after a dial that works, `Timeout` and the deadline are clear.
 - The existing tests of `internal/connectors/email` and the email tests of `internal/server` cover the unpatched rest of
   the copy.
 - Live: a scratch gateway against the scripted server; on the unfixed code its process ends at the first case.
 
 ## Not changed
 
-Op definitions, error text of other failures, the generic "connection closed" text the op returns after a panic (the
-reason goes to the log), SMTP, and memory or stack use on huge literals or deep nesting.
+Op definitions, error text of other failures, the generic "connection closed" text the op returns after a panic
+("cannot send literal" when it was waiting to send one; the reason goes to the log), SMTP, and memory or stack use on
+huge literals or deep nesting.
