@@ -10,6 +10,9 @@
 - D4: a command waiting to send a literal ends when the reader has ended, for whatever reason (D4).
 - D5: the CAPABILITY that go-imap sends while connecting keeps the dial timeout; today a server that greets and then
   falls silent blocks the op for ever (D5, a small defect found on the way in the same code).
+- D6: a server that floods continuations can neither block the reader for ever nor pile up goroutines (D6, found by
+  the code review).
+- D7: the op's error names why the reader ended, since the client's log is stderr, which the service does not have (D7).
 
 ## Acceptance
 
@@ -53,7 +56,7 @@ read as a diff.
 `responses.Fetch.Handle`, which is outside the copy, and any other unchecked access (`* EXISTS` with no number is one).
 `Client.readOnce` recovers instead, closes the connection and returns "not connected" with an error naming the panic
 value (never the response, which can be mail content). `Client.reader` then closes `loggedOut`, on which `Client.execute`
-returns its closed error. The recovery takes no lock. The connection is not kept: after a panic the state of the handlers
+returns its closed error with that reason (D7). The recovery takes no lock. The connection is not kept: after a panic the state of the handlers
 is unknown. `imapAuthRejected` sees `LoggedOut()` closed, so a LOGIN that ends this way does not count as refused
 credentials and starts no token refresh.
 
@@ -86,11 +89,25 @@ still work, so the function looks at `loggedOut` instead: when the reader has en
 returns the closed error. Otherwise `Timeout` is 0 again and the deadline is cleared, so the dial timeout does not
 outlive the dial.
 
+**D6 - continuations.** Two ways a flood of `+` lines hurt:
+
+- The AUTHENTICATE handler puts a reply for each challenge on a channel of 10 that `Client.execute` empties. When a reply
+  or the command cannot be written, `execute` returned and nobody emptied it, so the reader blocked on it with
+  `handlersLocker` held, no timeout ended it, and the `Logout` after a failed login waited for ever. `execute` now closes
+  the connection there and empties the channel until the reader has ended.
+- `handleContinuationReqs` starts a goroutine for each `+` that waits until a literal takes it: 200,000 lines (600 KB)
+  held 1.5 GB of stacks. At most 16 are kept, the rest is dropped (a server sends one per literal), and they end with the
+  reader.
+
+**D7 - the reason.** `Client.reader` keeps the error it ended with, and the closed error wraps `errClosed` with its text;
+`Client.Logout` therefore tests with `errors.Is`. A literal's write that fails because the reader ended returns the same
+error. The reason is a panic's runtime error or a network error, never the response.
+
 ## Test plan
 
 - Acceptance 1: `TestMalformedFetch` in `internal/connectors/email/malformed_test.go`, cases `login`, `fetch` and
   `literal` (a search for non-ASCII text on a server without LITERAL+). A scripted plain-text server on 127.0.0.1 keeps
-  its connection open after the bad line. Each op returns an error within 10 s, far below `commandTimeout` (60 s);
+  its connection open after the bad line. Each op returns an error that names the panic within 10 s, far below `commandTimeout` (60 s);
   `login` is not `ErrAuthRejected`; then a `ReadMessage` on the `emailtest` server succeeds.
 - Acceptance 1, the reader ending without a panic: `TestLiteralWaitEnds` in the copied package, a LOGIN whose password
   literal gets no continuation, from a silent server (command timeout 100 ms) and from one that closes.
@@ -98,15 +115,17 @@ outlive the dial.
   without a number, and EXISTS and RECENT for a selected mailbox whose `Items` map is nil. The server reads EOF, the log
   names the panic and holds nothing of the response, and after `LoggedOut()` closes, `handlersLocker`, `locker` and
   `ItemsLocker` can be taken (`TryLock`, no wait). `TestUpdateMailboxCleared` calls the helper with no mailbox.
-- Acceptance 3: `TestDialSilentServer` in the copied package, plain and TLS, dialer timeout 500 ms; the server must have
+- Acceptance 3: `TestDialSilentServer` in the copied package, plain and TLS, dialer timeout 1 s; the server must have
   received CAPABILITY. A third case answers the first CAPABILITY with a bare OK and is silent on the second.
-  `TestDialTimeoutEnds`: after a dial that works, `Timeout` and the deadline are clear.
+  `TestDialTimeoutEnds`: after a dial to a server that refuses CAPABILITY, `Timeout` and the deadline are clear.
+- D6: `TestAuthenticateFlood` (100 challenges, no reply read: AUTHENTICATE and LOGOUT return) and `TestGoroutinesBounded`
+  (1,000 continuations and 100 commands), both in the copied package.
+- D1: `TestNoUnpatchedClient` fails when code under `internal` or `cmd` imports the module's own `client`.
 - The existing tests of `internal/connectors/email` and the email tests of `internal/server` cover the unpatched rest of
   the copy.
 - Live: a scratch gateway against the scripted server; on the unfixed code its process ends at the first case.
 
 ## Not changed
 
-Op definitions, error text of other failures, the generic "connection closed" text the op returns after a panic
-("cannot send literal" when it was waiting to send one; the reason goes to the log), SMTP, and memory or stack use on
-huge literals or deep nesting.
+Op definitions, error text of failures other than an ended connection, SMTP, and memory or stack use on huge literals
+or deep nesting (`read.go`, outside the copy; its own todo).
