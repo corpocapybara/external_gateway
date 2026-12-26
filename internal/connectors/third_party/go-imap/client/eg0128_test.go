@@ -266,11 +266,11 @@ func TestAuthenticateFlood(t *testing.T) {
 // waits for leaves a goroutine behind (EG0128).
 func TestGoroutinesBounded(t *testing.T) {
 	c, srv, _ := pipeClient(t)
-	go func() {
+	before := runtime.NumGoroutine()
+	go func() { // counted until the connection ends
 		io.WriteString(srv, strings.Repeat("+ \r\n", 1000))
 		answer(srv, "OK done")
 	}()
-	before := runtime.NumGoroutine()
 	settles := func(when string, most int) {
 		t.Helper()
 		n := runtime.NumGoroutine()
@@ -289,7 +289,7 @@ func TestGoroutinesBounded(t *testing.T) {
 			}
 		}
 	})
-	settles("after the commands", before+maxWaiting)
+	settles("after the commands", before+1+maxWaiting)
 	c.Terminate()
 	settles("after the connection", before)
 }
