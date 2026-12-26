@@ -16,7 +16,6 @@ none
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0123 · draft · deploy · S — The deploy of operations.acme.yaml refuses hunks that do not belong to the deployed todo
-- EG0130 · tested · connectors · S — Fix: an IMAP response with millions of nested lists overflows the stack and ends the gateway
 
 ## P3
 
