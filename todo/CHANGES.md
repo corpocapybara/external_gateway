@@ -26,3 +26,4 @@
 - 2026-12-25 EG0124 [contract] new ops gmail.move and hotmail.move move one mail, checked by message_id, to the mailbox's trash
 - 2026-12-25 EG0126 [contract] feedback.todo_tool names the ToDo exe (todo.exe), run directly; feedback.todo_python is gone and ignored
 - 2026-12-26 EG0127 Email policy entries: only * and ? are special, so [Gmail]/* now matches Gmail's folders; an entry spelled [[]Gmail]/* no longer matches.
+- 2026-12-26 EG0128 A malformed or hostile IMAP response ends the email op with an error that names the reason; it no longer ends the gateway or blocks the op. Exception: extreme list nesting (EG0130).
