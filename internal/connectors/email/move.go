@@ -9,8 +9,9 @@ import (
 	"strings"
 
 	"github.com/emersion/go-imap"
-	"github.com/emersion/go-imap/client"
 	"github.com/emersion/go-imap/commands"
+
+	"github.com/external_gateway/internal/connectors/third_party/go-imap/client"
 )
 
 // MoveRequest names the one message MoveMessage moves.

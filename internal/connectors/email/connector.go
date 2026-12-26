@@ -20,7 +20,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/emersion/go-imap"
-	"github.com/emersion/go-imap/client"
+
+	"github.com/external_gateway/internal/connectors/third_party/go-imap/client"
 )
 
 type Config struct {
