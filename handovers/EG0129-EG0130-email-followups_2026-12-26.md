@@ -1,7 +1,7 @@
 ---
 date: 2026-12-26
 author: agent
-todos: [EG0129, EG0130]
+todos: [EG0129]
 branches: []
 sessions: []
 ---
