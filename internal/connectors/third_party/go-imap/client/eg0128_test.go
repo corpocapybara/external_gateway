@@ -3,9 +3,11 @@ package client
 import (
 	"bufio"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -72,8 +74,13 @@ func TestPanicReleasesLocks(t *testing.T) {
 					t.Errorf("the server reads %v, want EOF: the connection is still open", err)
 				}
 			})
-			if log := <-lines; !strings.Contains(log, "panic") || strings.Contains(log, "secret") {
+			var log string
+			within(t, "the log", func() { log = <-lines })
+			if !strings.Contains(log, "panic") || strings.Contains(log, "secret") {
 				t.Errorf("logged %q, want the panic without the response", log)
+			}
+			if err := c.closedErr(); !errors.Is(err, errClosed) || !strings.Contains(err.Error(), "panic") || strings.Contains(err.Error(), "secret") {
+				t.Errorf("later commands return %q, want the panic without the response", err)
 			}
 			if !c.handlersLocker.TryLock() {
 				t.Error("handlersLocker is still held")
@@ -108,17 +115,22 @@ func TestLiteralWaitEnds(t *testing.T) {
 			if silent {
 				c.Timeout = 100 * time.Millisecond
 			}
+			literal := make(chan error, 1)
 			go func() {
-				bufio.NewReader(srv).ReadString('}')
+				_, err := bufio.NewReader(srv).ReadString('}')
+				literal <- err
 				if !silent {
 					srv.Close()
 				}
 			}()
 			within(t, "LOGIN", func() {
-				if err := c.Login("u", "żółw"); err == nil {
-					t.Error("LOGIN succeeded")
+				if err := c.Login("u", "żółw"); !errors.Is(err, errClosed) {
+					t.Errorf("got error %v, want %v", err, errClosed)
 				}
 			})
+			if err := <-literal; err != nil {
+				t.Errorf("the server got no literal: %v", err)
+			}
 		})
 	}
 }
@@ -152,6 +164,7 @@ func TestDialSilentServer(t *testing.T) {
 			asked := make(chan string, 1)
 			go func() {
 				if conn, err := l.Accept(); err == nil {
+					t.Cleanup(func() { conn.Close() })
 					io.WriteString(conn, "* OK hi\r\n")
 					r := bufio.NewReader(conn)
 					line, _ := r.ReadString('\n')
@@ -162,7 +175,7 @@ func TestDialSilentServer(t *testing.T) {
 					asked <- line
 				}
 			}()
-			dialer := &net.Dialer{Timeout: 500 * time.Millisecond}
+			dialer := &net.Dialer{Timeout: time.Second}
 			within(t, "the dial", func() {
 				var err error
 				if tc.useTLS {
@@ -170,8 +183,8 @@ func TestDialSilentServer(t *testing.T) {
 				} else {
 					_, err = DialWithDialer(dialer, l.Addr().String())
 				}
-				if err != errClosed {
-					t.Errorf("got error %v, want %v", err, errClosed)
+				if !errors.Is(err, errClosed) || !strings.Contains(err.Error(), "timeout") {
+					t.Errorf("got error %v, want %v with the timeout", err, errClosed)
 				}
 			})
 			within(t, "the server", func() {
@@ -194,14 +207,25 @@ func (c *deadlineConn) SetDeadline(t time.Time) error {
 	return c.Conn.SetDeadline(t)
 }
 
-// TestDialTimeoutEnds: the dial timeout does not outlive the dial (EG0128).
+// answer reads commands from srv and answers each with its tag and status.
+func answer(srv net.Conn, status string) {
+	for r := bufio.NewReader(srv); ; {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		io.WriteString(srv, strings.Fields(line)[0]+" "+status+"\r\n")
+	}
+}
+
+// TestDialTimeoutEnds: the dial timeout does not outlive the dial, and a server
+// that refuses CAPABILITY still gets a client (EG0128).
 func TestDialTimeoutEnds(t *testing.T) {
 	pipe, srv := net.Pipe()
-	defer srv.Close()
+	defer pipe.Close()
 	go func() {
 		io.WriteString(srv, "* OK hi\r\n")
-		line, _ := bufio.NewReader(srv).ReadString('\n')
-		io.WriteString(srv, "* CAPABILITY IMAP4rev1\r\n"+strings.Fields(line)[0]+" OK done\r\n")
+		answer(srv, "NO refused")
 	}()
 	conn := &deadlineConn{Conn: pipe}
 	within(t, "the client", func() {
@@ -212,5 +236,60 @@ func TestDialTimeoutEnds(t *testing.T) {
 			t.Errorf("Timeout %v and deadline %v are left, want none", c.Timeout, conn.last)
 		}
 	})
-	pipe.Close()
+}
+
+// floodSASL answers every challenge, as the email connector's XOAUTH2 does.
+type floodSASL struct{}
+
+func (floodSASL) Start() (string, []byte, error) { return "XOAUTH2", []byte("x"), nil }
+func (floodSASL) Next([]byte) ([]byte, error)    { return []byte{}, nil }
+
+// TestAuthenticateFlood: a server that sends challenges and reads no reply does
+// not block the reader, and with it LOGOUT, on a reply nobody takes (EG0128).
+func TestAuthenticateFlood(t *testing.T) {
+	c, srv, _ := pipeClient(t)
+	c.Timeout = 200 * time.Millisecond
+	go func() {
+		bufio.NewReader(srv).ReadString('\n')
+		io.WriteString(srv, strings.Repeat("+ \r\n", 100))
+	}()
+	within(t, "AUTHENTICATE or LOGOUT", func() {
+		if err := c.Authenticate(floodSASL{}); err == nil {
+			t.Error("AUTHENTICATE succeeded")
+		}
+		c.Logout()
+		<-c.LoggedOut()
+	})
+}
+
+// TestGoroutinesBounded: neither a command nor a continuation that no literal
+// waits for leaves a goroutine behind (EG0128).
+func TestGoroutinesBounded(t *testing.T) {
+	c, srv, _ := pipeClient(t)
+	go func() {
+		io.WriteString(srv, strings.Repeat("+ \r\n", 1000))
+		answer(srv, "OK done")
+	}()
+	before := runtime.NumGoroutine()
+	settles := func(when string, most int) {
+		t.Helper()
+		n := runtime.NumGoroutine()
+		for end := time.Now().Add(5 * time.Second); n > most && time.Now().Before(end); n = runtime.NumGoroutine() {
+			time.Sleep(time.Millisecond)
+		}
+		if n > most {
+			t.Errorf("%d goroutines %s, want at most %d", n, when, most)
+		}
+	}
+	within(t, "NOOP", func() {
+		for range 100 {
+			if err := c.Noop(); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	})
+	settles("after the commands", before+maxWaiting)
+	c.Terminate()
+	settles("after the connection", before)
 }

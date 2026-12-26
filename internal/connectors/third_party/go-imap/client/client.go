@@ -3,7 +3,7 @@
 // It is a copy of github.com/emersion/go-imap/client v1.2.1 (MIT, see ../LICENSE),
 // the last v1 release, without its tests. The changes are marked EG0128: a
 // response that makes the reader panic ends the connection instead of the
-// process, and nothing waits for ever once the reader has ended. Reasons:
+// process, and no command waits for ever on the reader. Reasons:
 // docs/design/EG0128-imap-reader-panic.md.
 //
 // It is not safe to use the same Client from multiple goroutines. In general,
@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emersion/go-imap"
@@ -29,6 +30,9 @@ import (
 // errClosed is used when a connection is closed while waiting for a command
 // response.
 var errClosed = fmt.Errorf("imap: connection closed")
+
+// maxWaiting bounds the continuations kept for a literal (EG0128).
+const maxWaiting = 16
 
 // errUnregisterHandler is returned by a response handler to unregister itself.
 var errUnregisterHandler = fmt.Errorf("imap: unregister handler")
@@ -73,7 +77,9 @@ type Client struct {
 	serverName string
 
 	loggedOut chan struct{}
-	continues chan bool // EG0128: upstream chan<- bool
+	readErr   error        // EG0128: why the reader ended; read it only once loggedOut is closed
+	continues chan bool    // EG0128: upstream chan<- bool
+	waiting   atomic.Int32 // EG0128: continuations no literal has taken yet
 	upgrading bool
 
 	handlers       []responses.Handler
@@ -142,6 +148,7 @@ func (c *Client) reader() {
 			c.ErrorLog.Println("error reading response:", err)
 		}
 		if !connected {
+			c.readErr = err
 			return
 		}
 	}
@@ -179,6 +186,34 @@ func (c *Client) readOnce() (connected bool, err error) {
 	return true, nil
 }
 
+// closedErr is the error of a command that the end of the reader ended. EG0128:
+// it names the reason, since ErrorLog is stderr, which a service does not have.
+func (c *Client) closedErr() error {
+	if c.readErr == nil {
+		return errClosed
+	}
+	return fmt.Errorf("%w: %v", errClosed, c.readErr)
+}
+
+// endReplies ends the connection after a command that has replies to send could
+// not be written. EG0128: nobody takes its replies then, and the reader would
+// block on the next one with handlersLocker held.
+func (c *Client) endReplies(replies <-chan []byte) {
+	if replies == nil {
+		return
+	}
+	c.conn.Close()
+	go func() {
+		for {
+			select {
+			case <-replies:
+			case <-c.loggedOut:
+				return
+			}
+		}
+	}()
+}
+
 func (c *Client) writeReply(reply []byte) error {
 	if _, err := c.conn.Writer.Write(reply); err != nil {
 		return err
@@ -203,7 +238,15 @@ func (c *Client) writeCommand(cmd *imap.Command) error {
 		case <-written:
 		}
 	}()
-	return cmd.WriteTo(c.conn.Writer)
+	err := cmd.WriteTo(c.conn.Writer)
+	if err != nil {
+		select {
+		case <-c.loggedOut:
+			return c.closedErr()
+		default:
+		}
+	}
+	return err
 }
 
 type handleResult struct {
@@ -283,6 +326,7 @@ func (c *Client) execute(cmdr imap.Commander, h responses.Handler) (*imap.Status
 	if err := c.writeCommand(cmd); err != nil {
 		// Error while sending the command
 		close(unregister)
+		c.endReplies(replies)
 
 		if err, ok := err.(imap.LiteralLengthErr); ok {
 			// Expected > Actual
@@ -312,6 +356,7 @@ func (c *Client) execute(cmdr imap.Commander, h responses.Handler) (*imap.Status
 			// Response handler needs to send a reply (Used for AUTHENTICATE)
 			if err := c.writeReply(reply); err != nil {
 				close(unregister)
+				c.endReplies(replies)
 				return nil, err
 			}
 		case <-c.loggedOut:
@@ -320,7 +365,7 @@ func (c *Client) execute(cmdr imap.Commander, h responses.Handler) (*imap.Status
 			// come. loggedOut is a channel that closes when the reader goroutine
 			// ends.
 			close(unregister)
-			return nil, errClosed
+			return nil, c.closedErr()
 		case result := <-doneHandle:
 			return result.status, result.err
 		}
@@ -369,8 +414,18 @@ func (c *Client) Execute(cmdr imap.Commander, h responses.Handler) (*imap.Status
 func (c *Client) handleContinuationReqs() {
 	c.registerHandler(responses.HandlerFunc(func(resp imap.Resp) error {
 		if _, ok := resp.(*imap.ContinuationReq); ok {
+			// EG0128: a server sends one per literal; more are dropped, so
+			// they cannot pile up goroutines, and none outlives the reader.
+			if c.waiting.Add(1) > maxWaiting {
+				c.waiting.Add(-1)
+				return nil
+			}
 			go func() {
-				c.continues <- true
+				defer c.waiting.Add(-1)
+				select {
+				case c.continues <- true:
+				case <-c.loggedOut:
+				}
 			}()
 			return nil
 		}
@@ -643,7 +698,7 @@ func newClient(conn net.Conn, timeout time.Duration) (*Client, error) {
 	select {
 	case <-c.loggedOut: // Support's errors are not enough: a server may refuse CAPABILITY
 		conn.Close()
-		return c, errClosed
+		return c, c.closedErr()
 	default:
 	}
 	if c.Timeout = 0; timeout > 0 {
