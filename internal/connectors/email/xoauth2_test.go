@@ -104,6 +104,45 @@ func TestImapXOAuth2Rejected(t *testing.T) {
 	}
 }
 
+// TestImapNotConnectedRetried: Outlook.com's "authenticated but not connected" is
+// no token refusal: the login is retried, and the last failure is not
+// ErrAuthRejected (which would refresh a good token and start its cooldown).
+func TestImapNotConnectedRetried(t *testing.T) {
+	old, oldBudget := notConnectedDelays, notConnectedBudget
+	notConnectedDelays = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { notConnectedDelays, notConnectedBudget = old, oldBudget })
+
+	for _, tc := range []struct {
+		name     string
+		refusals int
+		budget   time.Duration
+		attempts int
+		wantOK   bool
+	}{
+		{"recovers on the last attempt", 2, oldBudget, 3, true},
+		{"never recovers", -1, oldBudget, 3, false},
+		{"budget used up", 1, 0, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			notConnectedBudget = tc.budget
+			srv := emailtest.StartIMAP(t, emailtest.IMAPOptions{TLS: testTLS.Server, ValidToken: "tok", NotConnected: tc.refusals})
+			_, err := NewConnector().ListMailboxes(imapCfg(srv.Port, AuthOAuth2, "tok"))
+			if n := srv.AuthAttempts(); n != tc.attempts {
+				t.Errorf("auth attempts = %d, want %d", n, tc.attempts)
+			}
+			if tc.wantOK {
+				if err != nil {
+					t.Fatalf("ListMailboxes: %v", err)
+				}
+				return
+			}
+			if err == nil || errors.Is(err, ErrAuthRejected) || !strings.Contains(err.Error(), emailtest.NotConnectedText) {
+				t.Fatalf("want the server's text without ErrAuthRejected, got %v", err)
+			}
+		})
+	}
+}
+
 func TestImapXOAuth2RefusedWithoutTLS(t *testing.T) {
 	srv := emailtest.StartIMAP(t, emailtest.IMAPOptions{ValidToken: "tok"})
 	cfg := imapCfg(srv.Port, AuthOAuth2, "tok")

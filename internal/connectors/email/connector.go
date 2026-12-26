@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"mime"
 	"net"
 	"net/mail"
@@ -476,7 +477,38 @@ const (
 	commandTimeout = 60 * time.Second
 )
 
+// notConnectedDelays are the waits before each new login after a not-connected
+// refusal (plus up to half as much jitter, so parallel calls spread out).
+var notConnectedDelays = []time.Duration{1 * time.Second, 2 * time.Second, 4 * time.Second, 4 * time.Second}
+
+// notConnectedBudget is the latest a new login may start, counted from the first
+// one: slow logins use up retries instead of the gateway's 30 s write timeout.
+var notConnectedBudget = 18 * time.Second
+
+// errNotConnected marks Outlook.com's "User is authenticated but not connected":
+// the token was accepted but no mailbox session opened. It comes in bursts of
+// seconds while many calls run and a new token does not help, so it is
+// not ErrAuthRejected (no token refresh, no refresh cooldown).
+var errNotConnected = errors.New("mailbox temporarily unavailable")
+
+// dialImap connects and logs in, retrying a not-connected refusal after each of
+// notConnectedDelays within notConnectedBudget. No command has run on the mailbox yet, so the retry is
+// safe for every operation.
 func dialImap(cfg *Config) (*client.Client, error) {
+	start := time.Now()
+	c, err := dialImapOnce(cfg)
+	for _, d := range notConnectedDelays {
+		d += rand.N(d/2 + 1)
+		if !errors.Is(err, errNotConnected) || time.Since(start)+d > notConnectedBudget {
+			break
+		}
+		time.Sleep(d)
+		c, err = dialImapOnce(cfg)
+	}
+	return c, err
+}
+
+func dialImapOnce(cfg *Config) (*client.Client, error) {
 	addr := net.JoinHostPort(cfg.ImapHost, strconv.Itoa(cfg.ImapPort))
 	dialer := &net.Dialer{Timeout: dialTimeout}
 	var imapClient *client.Client
@@ -521,6 +553,9 @@ func dialImap(cfg *Config) (*client.Client, error) {
 	if authErr != nil {
 		rejected := imapAuthRejected(imapClient, authErr)
 		imapClient.Logout()
+		if strings.Contains(strings.ToLower(authErr.Error()), "authenticated but not connected") {
+			return nil, fmt.Errorf("imap login: %w: %v", errNotConnected, authErr)
+		}
 		if rejected {
 			return nil, fmt.Errorf("imap login: %w: %v", ErrAuthRejected, authErr)
 		}
