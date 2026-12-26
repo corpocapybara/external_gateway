@@ -1,7 +1,7 @@
 ---
 date: 2026-12-26
 author: agent
-todos: [EG0127, EG0128, EG0125]
+todos: [EG0127]
 branches: [agent/eg0127]
 sessions: []
 ---
@@ -15,7 +15,7 @@ its callers (Go diff: `go -C <module dir> test -run <names>`, no Python test); n
 or test; trivial cleanup without asking; no test that pins the hash of a static file.
 
 ## Done
-- EG0125 split into EG0127 (glob, server) and EG0128 (panic, connectors); it stays as parent and closes with the last part.
+- (replaced by EG0128-imap-reader-panic_2026-12-26.md) EG0125 split into EG0127 (glob, server) and EG0128 (panic, connectors); it stays as parent and closes with the last part.
 - EG0127: refined and designed (design none, risk high, 2 refine rounds). State is still `designed`: this session could
   not move it. Branch agent/eg0127, worktree `.worktrees/EG0127`, clean, two commits: 184514f (fix, tests, docs) and
   8cbc256 (review fixes).
@@ -27,7 +27,7 @@ or test; trivial cleanup without asking; no test that pins the hash of a static 
 - Tests: red before the fix (`red.log`), green on 184514f (`green.log`: TestMatchPolicyPattern, TestEmailMailboxGlob and
   the other Email/Hotmail tests of internal/server). NOT rerun on 8cbc256.
 - EG0129 filed (draft, not part of this task): several From addresses in one mail slip past the sender lists.
-- EG0128: draft. Design written and committed on master (docs/design/EG0128-imap-reader-panic.md). Its combined refine
+- (replaced by EG0128-imap-reader-panic_2026-12-26.md) EG0128: draft. Design written and committed on master (docs/design/EG0128-imap-reader-panic.md). Its combined refine
   and design critic, round 1: FAIL on both.
 
 ## Left, in order
