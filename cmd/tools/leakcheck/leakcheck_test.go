@@ -16,7 +16,7 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "pre-commit", "commit-msg", "install":
+		case "pre-commit", "commit-msg", "pre-push", "install":
 			os.Exit(run(os.Args[1:], ".", os.Stdout, os.Stderr))
 		}
 	}
@@ -437,7 +437,8 @@ func TestInstall(t *testing.T) {
 	if _, err := os.Stat(exe); err != nil {
 		t.Fatalf("binary not installed: %v", err)
 	}
-	for name, cmd := range map[string]string{"pre-commit.local": `pre-commit "$@"`, "commit-msg.local": `commit-msg "$1"`} {
+	for name, cmd := range map[string]string{"pre-commit.local": `pre-commit "$@"`, "commit-msg.local": `commit-msg "$1"`,
+		"pre-push": `pre-push "$@"`} {
 		data, err := os.ReadFile(filepath.Join(hooks, name))
 		if err != nil {
 			t.Fatal(err)
@@ -522,14 +523,16 @@ func TestRepoWiring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := git(strings.TrimSpace(string(top)), "check-ignore", "-q", termsRel); err != nil {
-		t.Errorf("%s is not gitignored: %v", termsRel, err)
+	for _, rel := range []string{termsRel, allowRel} {
+		if _, err := git(strings.TrimSpace(string(top)), "check-ignore", "-q", rel); err != nil {
+			t.Errorf("%s is not gitignored: %v", rel, err)
+		}
 	}
 	readme, err := os.ReadFile("README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{termsRel, allowMarker, "go run ./cmd/tools/leakcheck install"} {
+	for _, s := range []string{termsRel, allowRel, allowMarker, "go run ./cmd/tools/leakcheck install"} {
 		if !bytes.Contains(readme, []byte(s)) {
 			t.Errorf("README.md does not mention %q", s)
 		}

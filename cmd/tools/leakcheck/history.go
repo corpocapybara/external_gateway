@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -61,21 +60,13 @@ func runHistory(args []string, dir string, stdout, stderr io.Writer) int {
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(dir, p)
 		}
-		data, err := os.ReadFile(p)
-		if err != nil {
+		if allow, err = loadAllow(p); err != nil {
 			return fail(stderr, err)
-		}
-		for _, l := range strings.Split(strings.TrimPrefix(string(data), "\xef\xbb\xbf"), "\n") {
-			l = strings.TrimSpace(l)
-			if l == "" || strings.HasPrefix(l, "#") {
-				continue
-			}
-			allow[l] = true
 		}
 	}
 
 	// lineScan returns the terms of each non-skipped line of text, numbered from 1.
-	lineScan := func(text string, fn func(n int, found []string)) {
+	lineScan := func(text string, terms []string, fn func(n int, found []string)) {
 		for i, line := range strings.Split(text, "\n") {
 			line = strings.TrimSuffix(line, "\r")
 			if allow[strings.TrimSpace(line)] {
@@ -156,7 +147,7 @@ func runHistory(args []string, dir string, stdout, stderr io.Writer) int {
 		if err := walk(c, c.tree, ""); err != nil {
 			return fail(stderr, err)
 		}
-		lineScan(c.body, func(n int, found []string) {
+		lineScan(c.body, terms, func(n int, found []string) {
 			msgHits = append(msgHits, fmt.Sprintf("leakcheck: message %s line %d: %s", c.sha, n, join(found)))
 		})
 		if found := matchTerms(c.authorName+" "+c.authorMail, terms); len(found) > 0 {
@@ -171,7 +162,8 @@ func runHistory(args []string, dir string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(stderr, fmt.Errorf("%v (%s)", err, b.path))
 		}
-		lineScan(string(data), func(n int, found []string) {
+		text, use := blobText(data, terms)
+		lineScan(text, use, func(n int, found []string) {
 			blobHits = append(blobHits, fmt.Sprintf("leakcheck: blob %s %s:%d: %s", b.commit, b.path, n, join(found)))
 		})
 	}
@@ -207,7 +199,7 @@ func runHistory(args []string, dir string, stdout, stderr io.Writer) int {
 				}
 			}
 		}
-		lineScan(msg, func(n int, found []string) {
+		lineScan(msg, terms, func(n int, found []string) {
 			tagHits = append(tagHits, fmt.Sprintf("leakcheck: tag %s line %d: %s", ref, n, join(found)))
 		})
 	}

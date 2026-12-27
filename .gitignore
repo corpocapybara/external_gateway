@@ -49,6 +49,7 @@ feedback.log
 # Local domain knowledge (workspace specifics, tokens, URLs)
 .ai/LOCAL.md
 .ai/leakcheck-terms.txt
+.ai/leakcheck-allow.txt
 
 # Build / deploy
 dist/

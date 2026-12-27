@@ -33,6 +33,7 @@ var publicHosts = map[string]bool{
 	"api.trello.com": true, "trello.com": true,
 	"slack.com": true, "api.slack.com": true,
 	"api.clockify.me": true, "api.tempo.io": true,
+	"sheets.googleapis.com": true, "uonetplus.edu.gdansk.pl": true, // the public portal docs/UONET.md documents; leakcheck:allow
 	"mcp.atlassian.com": true, "api.atlassian.com": true,
 	"docs.googleapis.com": true, "oauth2.googleapis.com": true, "www.googleapis.com": true,
 	"graph.microsoft.com": true, "login.microsoftonline.com": true,
@@ -149,7 +150,12 @@ func isWord(r rune) bool {
 
 // contains reports whether the lower-cased line low holds term t (lower-cased), literally, with a word
 // boundary at each term edge that is a word rune. Offsets and neighbours are both taken in low (design D5).
+// A * at an edge of the term lifts the boundary there, so *name* is found inside longer words too (EG0137).
 func contains(low, t string) bool {
+	anyLeft, anyRight := strings.HasPrefix(t, "*"), strings.HasSuffix(t, "*")
+	if t = strings.Trim(t, "*"); t == "" {
+		return false
+	}
 	first, _ := utf8.DecodeRuneInString(t)
 	last, _ := utf8.DecodeLastRuneInString(t)
 	for from := 0; from <= len(low)-len(t); {
@@ -159,12 +165,12 @@ func contains(low, t string) bool {
 		}
 		i += from
 		ok := true
-		if isWord(first) && i > 0 {
+		if !anyLeft && isWord(first) && i > 0 {
 			if r, _ := utf8.DecodeLastRuneInString(low[:i]); isWord(r) {
 				ok = false
 			}
 		}
-		if ok && isWord(last) {
+		if ok && !anyRight && isWord(last) {
 			if j := i + len(t); j < len(low) {
 				if r, _ := utf8.DecodeRuneInString(low[j:]); isWord(r) {
 					ok = false
@@ -179,7 +185,7 @@ func contains(low, t string) bool {
 	return false
 }
 
-// matchTerms returns the terms found in s, in terms order, each once.
+// matchTerms returns the terms found in s, in terms order, each once, then the built-in kinds (kinds.go).
 func matchTerms(s string, terms []string) []string {
 	low := strings.ToLower(s)
 	var found []string
@@ -188,7 +194,7 @@ func matchTerms(s string, terms []string) []string {
 			found = append(found, t)
 		}
 	}
-	return found
+	return append(found, matchKinds(s)...)
 }
 
 // lineHits is matchTerms for a content or message line: a line carrying the allow marker has no hits.
