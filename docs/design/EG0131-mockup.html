@@ -26,8 +26,8 @@ nav.tabs { display: flex; gap: 2px; padding: 0 20px; background: var(--panel); b
 nav.tabs button { border: 0; background: none; color: var(--muted); padding: 10px 14px; font: inherit; border-bottom: 2px solid transparent; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 nav.tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
-.count { background: var(--bad); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
+.dot { background: var(--idle-bg); } .dot.warn { background: var(--warn); } .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+.count { background: var(--bad); color: var(--accent-text); /* NEW colour */ border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
 .app main { padding: 16px 20px 30px; max-width: 1240px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
 .muted { color: var(--muted); } .small { font-size: 12px; }
@@ -45,17 +45,17 @@ button.btn { border: 1px solid var(--line); background: var(--panel); color: var
 .todo:last-child { border-bottom: 0; }
 .todo .body { flex: 1; min-width: 0; }
 .narrow .app main { padding: 12px 16px; }
-/* NEW: the sign-in message, a banner with a title, a text and a Dismiss button. */
-.notice { display: flex; gap: 12px; align-items: flex-start; }
-.notice .body { flex: 1; min-width: 0; color: var(--text); }
-.notice.bad strong { color: var(--bad); }
-.notice p { margin: 3px 0 0; }
+button:disabled { opacity: .55; }
+/* NEW: up to 760 px "Last check" goes on its own line. */
+.narrow .app header .last { order: 9; width: 100%; margin-top: -8px; }
 /* NEW: the sign-in banner between header and tabs; it stays in view when the page is scrolled. */
-.signin { position: sticky; top: 0; background: var(--bad-bg); border-bottom: 2px solid var(--bad); padding: 4px 20px; }
-.signin .line { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; padding: 10px 0; }
-.signin .line + .line { border-top: 1px solid var(--line); }
-.signin .body { flex: 1 1 220px; min-width: 0; }
-.signin strong { font-size: 17px; color: var(--bad); }
+.signin { position: sticky; top: 0; z-index: 1; max-height: 45vh; overflow-y: auto; border-bottom: 1px solid var(--line); }
+.signin .line { display: flex; gap: 8px 16px; align-items: center; padding: 14px 20px 13px; border-left: 6px solid var(--c); background: var(--b); }
+.signin .line + .line { border-top: 1px solid var(--c); }
+.signin .bad { --c: var(--bad); --b: var(--bad-bg); } .signin .warn { --c: var(--warn); --b: var(--warn-bg); } .signin .none { --c: var(--idle); --b: var(--idle-bg); }
+.signin .body { flex: 1; min-width: 0; }
+.signin strong { font-size: 17px; line-height: 1.3; color: var(--c); }
+.narrow .signin .line { padding: 10px 16px 10px 14px; } .narrow .signin strong { font-size: 15px; } .narrow .signin .btn { padding: 7px 12px; }
 .signin p { margin: 2px 0 0; }
 .signin .btn { padding: 8px 18px; font-weight: 600; }
 /* Copied: the workspace page. */
@@ -69,6 +69,8 @@ td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
 .b-idle { background: var(--idle-bg); color: var(--idle); }
 .narrow .hide-sm { display: none; }
+/* Sheet only: a page scrolled down. */
+.scrolled { height: 330px; overflow: hidden; } .scrolled .app header, .scrolled .app nav.tabs { display: none; } .scrolled .app main { padding-top: 0; } .scrolled .app main > :first-child { margin-top: -30px; }
 /* Sheet only: labels, frames and the Windows notification, which Windows draws itself. */
 .sheet { max-width: 1140px; margin: 0 auto; padding: 20px; }
 .sheet h2 { font-size: 16px; margin: 26px 0 4px; } .sheet h2:first-child { margin-top: 0; }
@@ -81,7 +83,7 @@ tr:last-child td { border-bottom: 0; }
 .toast.l { background: #f2f2f2; color: #1b1b1b; } .toast.d { background: #2b2b2b; color: #fff; }
 .toast .from { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 10px; }
 .toast .from svg { flex: none; } .toast .from .x { margin-left: auto; opacity: .7; }
-.toast .t { font-weight: 600; } .toast .b { opacity: .8; }
+.toast .t { font-weight: 400; } .toast .b { opacity: .8; }
 .toast .acts { display: flex; gap: 8px; margin-top: 14px; }
 .toast .acts span { flex: 1; text-align: center; border-radius: 4px; padding: 5px 8px; border: 1px solid; }
 .toast.l .acts span { background: #fdfdfd; border-color: #d6d6d6; } .toast.d .acts span { background: #3a3a3a; border-color: #474747; }
@@ -96,56 +98,75 @@ const toast = (mode, title, body, acts) => `<div class="toast ${mode}"><div clas
   <div class="t">${title}</div><div class="b">${body}</div>${acts ? `<div class="acts">${acts.map(a => `<span>${a}</span>`).join('')}</div>` : ''}</div>`;
 const signin = ['Sign in to Google', 'Dismiss'];
 const row = (ws, title, detail, btn) => `<div class="todo"><span class="badge b-bad">Problem</span><div class="body"><span class="chip">${ws}</span> <strong>${title}</strong><div class="detail">${detail}</div></div><button class="btn primary">${btn}</button></div>`;
-const link = (ws, site, at) => `<div class="line"><div class="body"><strong>Sign in to Google for ${ws}</strong><p>${site}/prod does not work until you sign in. This link works until ${at}.</p></div><button class="btn primary">Sign in to Google</button></div>`;
+const line = (cls, title, text, btn, plain) => `<div class="line ${cls}"><div class="body"><strong>${title}</strong><p>${text}</p></div><button class="btn ${plain ? '' : 'primary'}">${btn}</button></div>`;
+const link = (ws, site, at) => line('bad', `Sign in to Google for ${ws}: ${site}/prod`, `It does not work until you sign in. The link works until ${at}.`, 'Sign in to Google');
+const opened = line('bad', 'Sign in to Google for acme: gsheets/prod', 'Finish the sign-in in your browser. The link works until 13:42.', 'Open again', true);
+const ended = line('warn', 'acme still needs your Google sign-in', 'The link for gsheets/prod ended at 13:42, unused. Run the program that needs Google again: a new link then appears here.', 'Dismiss', true);
+const none = line('none', 'No Google sign-in is open for acme', 'A sign-in link lives 10 minutes. This one has expired or was already used. If Google access still fails, run the program that needs it again: a new link then appears here.', 'Dismiss', true);
+const failed = line('bad', 'The Google sign-in for acme could not be opened', 'The gateway egw-acme does not answer. Once it runs, run the program that needs Google access again.', 'Dismiss', true);
 const signinBar = lines => `<div class="signin">${lines}</div>`;
 const secret = (name, title, used, set, cls, state, detail, btn) => `<tr><td><code style="background:none;padding:0">${name}</code><div class="detail">${title}</div></td><td class="hide-sm small">${used}</td><td class="small">${set}</td><td><span class="badge ${cls}">${state}</span><div class="detail">${detail}</div></td><td style="text-align:right"><button class="btn">${btn}</button></td></tr>`;
 const wsPage = `<div class="card"><div class="row"><strong>acme</strong><span class="muted">Acme project services</span><span class="spacer"></span><span class="badge b-ok">egw-acme: running</span><span class="badge b-ok">port 8787: up</span><button class="btn">Restart</button></div><div class="small muted" style="margin-top:6px">source <code>C:\\src\\external_gateway\\config.acme.yaml</code></div></div>
   <nav class="sub"><button class="active">Secrets</button><button>Capabilities</button><button>Services</button><button>Agents &amp; tokens</button></nav>
   <div class="row" style="margin-bottom:8px"><span class="small muted">Checked 4 min ago</span><span class="spacer"></span><button class="btn">Re-check acme</button></div>
-  <div class="card" style="padding:4px 6px"><table><thead><tr><th>Secret</th><th class="hide-sm">Used by</th><th>Stored</th><th>Status</th><th></th></tr></thead><tbody>${secret('gitlab', 'GitLab access token', 'gitlab/prod', 'set 12 d ago', 'b-ok', 'Valid, 78 d left', 'as <strong>j.doe</strong>', 'Change')}${secret('jira', 'Jira API token', 'jira/prod', 'set 40 d ago', 'b-ok', 'Valid', 'as <strong>j.doe</strong>', 'Change')}${secret('gsheets', 'Google access token', 'gsheets/prod', 'set 7 d ago', 'b-idle', 'Not checked', 'renewed by the gateway', 'Change')}</tbody></table></div>`;
-const notice = (cls, title, text) => `<div class="banner ${cls} notice"><div class="body"><strong>${title}</strong><p>${text}</p></div><button class="btn">Dismiss</button></div>`;
-const none = notice('info', 'No Google sign-in is open for acme', 'A sign-in link lives 10 minutes. This one has expired or was already used. If Google access still fails, run the program that needs it again: the new link then appears here.');
-const failed = notice('bad', 'The Google sign-in for acme could not be opened', 'The gateway egw-acme does not answer. Once it runs, run the program that needs Google access again.');
+  <div class="card" style="padding:4px 6px"><table><thead><tr><th>Secret</th><th class="hide-sm">Used by</th><th>Stored</th><th>Status</th><th></th></tr></thead><tbody>${secret('gitlab', 'GitLab access token', 'gitlab/prod', 'set 12 d ago', 'b-ok', 'Valid, 78 d left', 'as <strong>j.doe</strong>', 'Change')}${secret('jira', 'Jira API token', 'jira/prod', 'set 40 d ago', 'b-ok', 'Valid', 'as <strong>j.doe</strong>', 'Change')}${secret('gsheets', 'Google access token', 'gsheets/prod', 'set 7 d ago', 'b-idle', 'Not checked', '', 'Change')}</tbody></table></div>`;
 const clear = '<div class="card"><span class="badge b-ok">All clear</span> <span class="muted">Every gateway is up and every checked secret is valid.</span></div>';
 const checking = '<div class="banner info"><span class="spin"></span> Checking every gateway and secret...</div>';
-const app = (mode, last, count, dots, body, bar = '', tab = 'todo') => `<div class="app ${mode}"><header><h1>External Gateway</h1><span class="small muted">${last}</span><span class="spacer"></span><button class="btn">Check now</button><button class="btn">Settings</button></header>${bar && signinBar(bar)}
+const app = (mode, last, count, dots, body, bar = '', tab = 'todo') => `<div class="app ${mode}"><header><h1>External Gateway</h1><span class="small muted last">${last}</span><span class="spacer"></span><button class="btn"${last.startsWith("Checking") ? " disabled" : ""}>Check now</button><button class="btn">Settings</button></header>${bar && signinBar(bar)}
   <nav class="tabs"><button class="${tab === 'todo' ? 'active' : ''}">To-do ${count ? `<span class="count">${count}</span>` : ''}</button><button class="${tab === 'todo' ? '' : 'active'}"><span class="dot ${dots[0]}"></span>acme</button><button><span class="dot ${dots[1]}"></span>globex</button></nav>
   <main>${body}${tab !== 'todo' ? '</main></div>' : `<p class="small muted">Checks run every 30 min in the background and raise a Windows notification when a new problem appears. Actions marked for administrators ask for a UAC confirmation. Config: <code>C:\\src\\external_gateway</code>.</p></main></div>`}`;
 const rest = '<div class="card muted">Nothing else to do.</div>';
 const pageWs = m => app(m, 'Last check 4 min ago', 1, ['bad', 'ok'], wsPage, link('acme', 'gsheets', '13:42'), 'ws');
 const pageTodo = m => app(m, 'Last check 4 min ago', 1, ['bad', 'ok'], rest, link('acme', 'gsheets', '13:42'));
 const frame = h => `<div class="frame">${h}</div>`, narrow = h => `<div class="narrow">${frame(h)}</div>`;
-const pageNone = m => app(m, 'Last check 4 min ago', 0, ['ok', 'ok'], none + clear);
-const pageFailed = m => app(m, 'Last check 4 min ago', 1, ['bad', 'ok'], failed + `<div class="card">${row('acme', 'Gateway service egw-acme is stopped', 'Agents cannot use this workspace until the service runs.', 'Start service')}</div>`);
+const pageNone = m => app(m, 'Last check 4 min ago', 0, ['warn', 'ok'], rest, none);
+const pageEnded = m => app(m, 'Last check 4 min ago', 0, ['warn', 'ok'], wsPage, ended, 'ws');
+const pageOpened = m => app(m, 'Last check 4 min ago', 1, ['bad', 'ok'], wsPage, opened, 'ws');
+const pageFailed = m => app(m, 'Last check 4 min ago', 1, ['bad', 'ok'], `<div class="card">${row('acme', 'Gateway service egw-acme is stopped', 'Agents cannot use this workspace until the service runs.', 'Start service')}</div>`, failed);
+const pageTwo = m => app(m, 'Last check 4 min ago', 2, ['bad', 'ok'], rest, link('acme', 'gsheets', '13:42') + link('acme', 'gcalendar', '13:47'));
+const scrolled = h => `<div class="frame scrolled">${h}</div>`;
+const top6 = h => `<div class="narrow">${h}</div>`;
 document.getElementById('sheet').innerHTML = `
 <h2>1. The notification</h2>
-<p class="say">Stays on screen until you click it or dismiss it. The button and a click on the text both open the Google sign-in page. Windows draws it, in its light or dark style.</p>
+<p class="say">Stays on screen until you click it or dismiss it. The button and a click on the text both open the Google sign-in page. After you signed in from External Gateway it goes away by itself. Windows draws it, in its light or dark style, with the Dismiss label in the language of Windows.</p>
 <div class="desk">${toast('l', 'Sign in to Google for acme', 'gsheets does not work until you sign in.', signin)}${toast('d', 'Sign in to Google for acme', 'gsheets does not work until you sign in.', signin)}</div>
 <h2>2. The banner in External Gateway</h2>
-<p class="say">As long as a sign-in link is open, this banner stands above the tabs on every tab, and stays in view when you scroll. The button opens the Google sign-in page. The banner goes away by itself after you signed in or when the link ends.</p>
+<p class="say">While a sign-in link is open, this banner stands above the tabs on every tab. The button opens the Google sign-in page.</p>
 ${frame(pageWs('light'))}
 ${frame(pageWs('dark'))}
 <div class="pair">${narrow(pageWs('light'))}${narrow(pageWs('dark'))}</div>
-<h2>3. The banner on To-do</h2>
+<h2>3. The banner on a page scrolled down</h2>
+<p class="say">It stays at the top edge of the window.</p>
+${scrolled(pageWs('light'))}
+<div class="pair">${top6(scrolled(pageWs('light')))}${top6(scrolled(pageWs('dark')))}</div>
+<h2>4. The banner on To-do</h2>
 <p class="say">The sign-in stands in the banner only, not a second time in the list. The number on the tab still counts it.</p>
 ${frame(pageTodo('light'))}
-<h2>4. The other notifications</h2>
-<p class="say">Same text as today, now sent as External Gateway. They close by themselves, as today.</p>
-<div class="desk">${toast('l', 'globex: Secret gitlab rejected', 'The service answered 401: the token is expired or revoked.')}${toast('l', 'External Gateway', 'Re-deployed; the gateways were restarted')}</div>
-<h2>5. You click the notification, but no sign-in is open any more</h2>
-<p class="say">External Gateway opens on To-do with this message. It stays until you dismiss it or click a notification again.</p>
+<h2>5. After you clicked the button</h2>
+<p class="say">The banner goes away within 15 seconds after you finished the sign-in.</p>
+${frame(pageOpened('light'))}
+<h2>6. The link ended and nobody signed in</h2>
+<p class="say">The banner stays, on every tab, until a new link appears or you dismiss it.</p>
+${frame(pageEnded('light'))}
+<div class="pair">${narrow(pageEnded('light'))}${narrow(pageEnded('dark'))}</div>
+<h2>7. Several sign-ins are open</h2>
+<p class="say">One line for each, the one that ends first on top. A click on the notification then opens External Gateway instead of Google.</p>
+${frame(pageTwo('light'))}
+<div class="pair">${narrow(pageTwo('light'))}${narrow(pageTwo('dark'))}</div>
+<h2>8. You click the notification, but no sign-in is open any more</h2>
+<p class="say">External Gateway opens with this message. It stays until you dismiss it or a new link appears.</p>
 ${frame(pageNone('light'))}
 <div class="pair">${narrow(pageNone('light'))}${narrow(pageNone('dark'))}</div>
-<h2>6. You click the notification, but the link cannot be fetched or opened</h2>
-<p class="say">The message names the reason. Here the gateway is stopped, and To-do has the button that starts it.</p>
+<h2>9. You click the notification, but the link cannot be fetched or opened</h2>
+<p class="say">The message names the reason. Here the gateway is stopped, and To-do has the button that starts it. Once the gateway answers, the message changes to the one in 8.</p>
 ${frame(pageFailed('light'))}
 <div class="pair">${narrow(pageFailed('light'))}${narrow(pageFailed('dark'))}</div>
-<h2>7. You click the notification, and several sign-ins are open</h2>
-<p class="say">External Gateway opens. The banner has one line for each.</p>
-${frame(app('light', 'Last check 4 min ago', 2, ['bad', 'ok'], rest, link('acme', 'gcalendar', '13:47') + link('acme', 'gsheets', '13:42')))}
-<h2>8. The click started the app</h2>
+<h2>10. The click started External Gateway</h2>
 <p class="say">The message is there at once; the first check is still running.</p>
-${frame(app('light', 'Checking all gateways...', 0, ['', ''], none + checking))}`;
+${frame(app('light', 'Checking all gateways...', 0, ['warn', ''], checking, none))}
+<h2>11. The other notifications</h2>
+<p class="say">Same text as today, now sent as External Gateway. They close by themselves, as today. The third one is the sign-in when Windows refuses to register the button: rare, and it closes by itself too.</p>
+<div class="desk">${toast('l', 'globex: Secret gitlab rejected', 'The service answered 401: the token is expired or revoked.')}${toast('l', 'External Gateway', 'Re-deployed; the gateways were restarted')}${toast('l', 'Sign in to Google for acme', 'gsheets does not work until you sign in. Open External Gateway and click Sign in to Google.')}</div>`;
 </script>
 </body>
 </html>
