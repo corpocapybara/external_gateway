@@ -11,7 +11,7 @@ none
 ## P1
 
 - EG0134 · draft · ops-config · S — docs/GDOCS.md: a Google project in Testing needs a new sign-in every 7 days; say how to end it
-- EG0137 · designed · cli-tools · M — Remove private details from the published history again and refuse a push that holds any
+- EG0137 · in-review · cli-tools · M — Remove private details from the published history again and refuse a push that holds any
 
 ## P2
 
