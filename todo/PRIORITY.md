@@ -16,6 +16,7 @@ none
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0123 · draft · deploy · S — The deploy of operations.acme.yaml refuses hunks that do not belong to the deployed todo
+- EG0131 · draft · unset · M — Google sign-in prompt is easy to miss: show it as External Gateway, keep it on screen, add a button
 
 ## P3
 
