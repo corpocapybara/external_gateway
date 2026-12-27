@@ -78,7 +78,7 @@ type fakeGitLab struct {
 }
 
 const (
-	leakToken    = "glpat-LEAKCHECK-token"
+	leakToken    = "glpat-LEAKCHECK-token" // a fixture: leakcheck:allow
 	leakUser     = "leakcheck-username"
 	leakTokName  = "leakcheck-token-name"
 	leakScope    = "leakcheck_scope"

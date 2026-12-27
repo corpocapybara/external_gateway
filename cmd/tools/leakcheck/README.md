@@ -1,7 +1,7 @@
 # leakcheck
 
-A git hook that refuses a commit adding the name of a real workspace, project, customer or internal host
-(EG0047; design `docs/design/EG0047-leakcheck-hook.md`). The repo is public, so these names belong only in
+Git hooks that refuse a commit or a push adding the name of a real workspace, project, customer or internal host
+(EG0047; design `docs/design/EG0047-leakcheck-hook.md`), a local user path, a session id or a token (EG0137). The repo is public, so these names belong only in
 gitignored files (`.ai/LOCAL.md`, `config.<x>.yaml`).
 
 ## Install
@@ -13,9 +13,10 @@ go run ./cmd/tools/leakcheck install
 ```
 
 (or `go run ./cmd/tools/leakcheck install` with Go on PATH). It copies the checker to `.git/hooks/leakcheck.exe` and writes `.git/hooks/pre-commit.local` and
-`commit-msg.local`, which the todo tool's managed `pre-commit` and `commit-msg` hooks run first. The hooks dir
+`commit-msg.local`, which the todo tool's managed `pre-commit` and `commit-msg` hooks run first, and
+`.git/hooks/pre-push`, which git runs itself. The hooks dir
 is shared by every worktree. `install` refuses when `core.hooksPath` is set or when a `.local` hook it did not
-write is in the way.
+write, or a foreign `pre-push`, is in the way.
 
 ## Terms
 
@@ -26,7 +27,19 @@ Add to it the real workspace names, project keys, company names and domains.
 The hosts of all `http://` / `https://` URLs in the main checkout's `config.*.yaml` are terms too, except a
 built-in list of public service hosts (`publicHosts` in `leakcheck.go`) and loopback hosts.
 
-Matching ignores case, and a term edge that is a letter, digit or `_` must be at a word boundary.
+Matching ignores case, and a term edge that is a letter, digit or `_` must be at a word boundary. A `*` at an edge
+lifts that: `*name*` is also found in `name_config` and `nameco`. Use it for every distinctive name; leave it off
+short ones.
+
+## Built-in kinds
+
+Found by shape, without an entry in the terms file (`kinds.go`), by every command:
+
+- a local user path (`C:\Users\<name>`, `/c/Users/<name>`, `/home/<name>`, `C--Users-<name>`). Placeholders pass:
+  `<user>`, `%USERNAME%`, `$env:USERNAME`, `you`, `jdoe`, `/home/runner` (`placeholderUsers`).
+- a session id: `local_<uuid>`, a UUID on a line that says "session" or "claude", or the id of a
+  `claude.ai/code/session_...` link.
+- a token: GitLab, GitHub, Slack, AWS, Google, Atlassian, `sk-` keys, JWTs, private key headers.
 
 ## What is checked
 
@@ -35,6 +48,25 @@ Matching ignores case, and a term edge that is a letter, digit or `_` must be at
 - The commit message (`#` lines and everything below the scissors line are ignored).
 
 Pre-commit skips while a merge is in progress (both sides were checked when committed).
+
+## Pre-push
+
+The commit hooks do not see every commit: a tool that builds commits with `git commit-tree` (the todo tool) or a
+`--no-verify` skips them. `pre-push` checks what a push publishes: contents, new paths, commit and tag headers
+(author, committer, tagger) and messages, and the ref name, of every commit the remote does not have yet, also a leak
+that a later commit removed again. A forced push is scanned from the root, since it replaces the history. A deletion
+passes. A hit names the commit and the file, never the value, because hook output ends up in logs and todos.
+
+A changed file is scanned whole, not only its added lines: a file that already leaked is refused at its next change
+until it is cleaned, also when a term is added to the terms file later.
+
+A refused commit must be rewritten (`git commit --amend`, `git rebase`); a new commit on top does not help. For a
+deliberate false positive that cannot get the marker, put its whole line into `.ai/leakcheck-allow.txt` (gitignored,
+optional; same format as `-allow` below). There it may also be a whole path, a ref name (`refs/heads/...`) or an
+identity line without its time (`author NAME <MAIL>`).
+
+It does not see: a term written in another encoding or inside compressed data (images, archives), terms shorter than
+4 characters in binary files, and names nobody put into the terms file. Read a screenshot before you add it.
 
 ## History scan
 
@@ -72,8 +104,8 @@ Exit 0 no hit, 1 a hit or any error (fail closed), 2 usage (bad flag, or a REV s
 
 Relative `-root` and `-allow` paths resolve against the working directory. Hits print grouped by surface (blob,
 path, message, identity, tag, ref). An explicit `--all`, or a flag after a REV, is a usage error. Git runs with
-`--no-replace-objects`, so the real objects are scanned, not replacements. UTF-16 blobs are read as bytes (terms
-between NULs are not seen). Gitlink (submodule) entries are skipped, their paths too.
+`--no-replace-objects`, so the real objects are scanned, not replacements. UTF-16 blobs with a byte order mark are
+decoded; other binary blobs are read as bytes, without the terms shorter than 4 characters. Gitlink (submodule) entries are skipped, their paths too.
 
 Limits: a ref pointing at a tree or blob is not walked, and a tag of a tag shows only the outer tag.
 

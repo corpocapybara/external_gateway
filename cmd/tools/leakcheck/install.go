@@ -17,6 +17,8 @@ const hookMarker = "# leakcheck-hook: managed by cmd/tools/leakcheck install (EG
 // exe path.
 var hookScripts = map[string]string{
 	"pre-commit.local": "#!/bin/sh\n" + hookMarker + "\nexec \"%s\" pre-commit \"$@\"\n",
+	// No todo hook runs on push, so this one is the hook itself, not a .local part of one (EG0137).
+	"pre-push":         "#!/bin/sh\n" + hookMarker + "\nexec \"%s\" pre-push \"$@\"\n",
 	"commit-msg.local": "#!/bin/sh\n" + hookMarker + "\nexec \"%s\" commit-msg \"$1\"\n",
 }
 
