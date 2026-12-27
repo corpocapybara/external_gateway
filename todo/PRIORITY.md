@@ -16,10 +16,10 @@ none
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
 - EG0123 · draft · deploy · S — The deploy of operations.acme.yaml refuses hunks that do not belong to the deployed todo
-- EG0131 · refined · cli-tools · M — Google sign-in notification: sent as External Gateway, stays on screen, has a Sign in to Google button
+- EG0131 · refined · cli-tools · M — Google sign-in prompt: a notification of External Gateway that stays, with a Sign in to Google button, and a banner above the tabs
 - EG0133 · draft · server · S — Expired Google sign-in link shows a page that says so instead of a connection error
-- EG0135 · draft · server · M — Workspace page always shows the Google access state, with a button that starts a sign-in
-- EG0136 · draft · server · M — API with which an external app opens the Google sign-in in the owner's browser at once
+- EG0135 · draft · server · M — Workspace page always shows the Google access state, with a button that starts a sign-in · blocked by EG0131
+- EG0136 · draft · server · M — API with which an external app opens the Google sign-in in the owner's browser at once · blocked by EG0135
 
 ## P3
 
