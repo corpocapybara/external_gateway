@@ -21,7 +21,7 @@ none
 
 ## P3
 
-- EG0132 · draft · cli-tools · S — Remind once when a Google sign-in is still needed after its notification was dismissed
+- EG0132 · draft · cli-tools · S — Remind once when a Google sign-in is still needed after its notification was dismissed · blocked by EG0131
 
 ## Externally blocked
 
