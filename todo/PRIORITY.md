@@ -19,6 +19,7 @@ none
 - EG0131 · refined · cli-tools · M — Google sign-in notification: sent as External Gateway, stays on screen, has a Sign in to Google button
 - EG0133 · draft · server · S — Expired Google sign-in link shows a page that says so instead of a connection error
 - EG0135 · draft · server · M — Workspace page always shows the Google access state, with a button that starts a sign-in
+- EG0136 · draft · server · M — API with which an external app opens the Google sign-in in the owner's browser at once
 
 ## P3
 
