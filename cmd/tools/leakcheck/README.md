@@ -36,8 +36,9 @@ short ones.
 Found by shape, without an entry in the terms file (`kinds.go`), by every command:
 
 - a local user path (`C:\Users\<name>`, `/c/Users/<name>`, `/home/<name>`, `C--Users-<name>`). Placeholders pass:
-  `<user>`, `%USERNAME%`, `$env:USERNAME`, `you`, `jdoe`.
-- a session id: `local_<uuid>`, or a UUID on a line that says "session" or "claude".
+  `<user>`, `%USERNAME%`, `$env:USERNAME`, `you`, `jdoe`, `/home/runner` (`placeholderUsers`).
+- a session id: `local_<uuid>`, a UUID on a line that says "session" or "claude", or the id of a
+  `claude.ai/code/session_...` link.
 - a token: GitLab, GitHub, Slack, AWS, Google, Atlassian, `sk-` keys, JWTs, private key headers.
 
 ## What is checked
@@ -56,9 +57,13 @@ The commit hooks do not see every commit: a tool that builds commits with `git c
 that a later commit removed again. A forced push is scanned from the root, since it replaces the history. A deletion
 passes. A hit names the commit and the file, never the value, because hook output ends up in logs and todos.
 
+A changed file is scanned whole, not only its added lines: a file that already leaked is refused at its next change
+until it is cleaned, also when a term is added to the terms file later.
+
 A refused commit must be rewritten (`git commit --amend`, `git rebase`); a new commit on top does not help. For a
 deliberate false positive that cannot get the marker, put its whole line into `.ai/leakcheck-allow.txt` (gitignored,
-optional; same format as `-allow` below).
+optional; same format as `-allow` below). There it may also be a whole path, a ref name (`refs/heads/...`) or an
+identity line without its time (`author NAME <MAIL>`).
 
 It does not see: a term written in another encoding or inside compressed data (images, archives), terms shorter than
 4 characters in binary files, and names nobody put into the terms file. Read a screenshot before you add it.

@@ -13,6 +13,7 @@ import (
 var (
 	fakeUUID  = "ab12cd34-" + "ab12-4b12-8b12-ab12cd34ef56"
 	fakeUser  = "C:/" + "Users/" + "realname/x"
+	fakeLink  = "session" + "_01" + strings.Repeat("aB", 11)
 	fakeToken = "glpat" + "-" + strings.Repeat("a1", 10)
 )
 
@@ -27,13 +28,29 @@ func TestMatchKinds(t *testing.T) {
 		{"ls /" + "home/realname", path},
 		{".claude/projects/C--" + "Users-realname-src", path},
 		{"C:/" + "Users/<user>/x, C:/" + "Users/%USERNAME%, C:\\" + "Users\\$env:USERNAME, C:/" + "Users/you/x, C:/" + "Users/...", ""},
+		{"file:///" + "home/realname/x", path},
+		{"[/" + "home/realname/x]", path},
+		{"cd /home/runner/work", ""},
 		{"GET /api/v3/core/" + "users/realname and /api/" + "home/x", ""},
 		{"local_" + fakeUUID, session},
 		{"old Session " + fakeUUID, session},
 		{"Temp/claude/0123/" + strings.ToUpper(fakeUUID) + "/tasks", session},
+		{"claude-session-" + fakeUUID, session},
+		{"https://claude.ai/code/" + fakeLink, session},
+		{"my_session_0" + strings.Repeat("a", 5) + " session_01short", ""},
 		{"const propID = " + fakeUUID, ""},
 		{"session 00000000-0000-0000-0000-000000000000", ""},
 		{"key " + fakeToken, token},
+		{"ghp" + "_" + strings.Repeat("a1", 18), token},
+		{"github_pat" + "_" + strings.Repeat("a1", 18), token},
+		{"AKIA" + strings.Repeat("A1", 8), token},
+		{"AIza" + strings.Repeat("a", 35), token},
+		{"ya29" + "." + strings.Repeat("a", 24), token},
+		{"1/" + "/0" + strings.Repeat("a", 34), token},
+		{"GOCSPX" + "-" + strings.Repeat("a", 24), token},
+		{"sk" + "-" + strings.Repeat("a", 30), token},
+		{"ATATT" + strings.Repeat("a", 24), token},
+		{"eyJ" + strings.Repeat("a", 18) + ".eyJ" + strings.Repeat("b", 14), token},
 		{"xoxc" + "-" + strings.Repeat("1", 24), token},
 		{"-----BEGIN RSA " + "PRIVATE KEY-----", token},
 		{"glpat-xxx and xoxc- and risk-assessment-of-the-whole-gateway-config", ""},
@@ -79,7 +96,7 @@ const zero = "0000000000000000000000000000000000000000"
 
 // TestPrePush runs the check on one repo: each kind of leak on its own branch over a clean, published main.
 func TestPrePush(t *testing.T) {
-	r := newRepo(t, testTerms+"*blorb*\n")
+	r := newRepo(t, testTerms+"*blorb*\nzork-long\n")
 	const me = "t <t@example.invalid>"
 	var s strings.Builder
 	n := 0
@@ -114,9 +131,22 @@ func TestPrePush(t *testing.T) {
 	commit("utf16", "main", me, "x", "n.txt", "\xff\xfez\x00o\x00r\x00k\x00")
 	commit("oldleak", "", me, "x", "o.txt", "zork\n") // stands for a published history that already leaks
 	commit("overleak", "oldleak", me, "x", "p.txt", "fine\n")
+	commit("pub", "main", me, "x", "zork/pub.txt", "fine\n")
+	commit("inpath", "main", me, "x", "blorb_x/"+fakeUUID+"/zork-long.txt", "zork session "+fakeUUID+"\n")
+	commit("kindmsg", "main", me, "x\n\nhttps://claude.ai/code/"+fakeLink)
+	commit("listedid", "main", "Z <zork@listed.invalid>", "x", "zork/listed.txt", "fine\n")
 	r.fastImport(s.String())
+	// A merge whose second parent is published and holds a leaking path, and one that brings its own.
+	mergeOf := func(tree string) string {
+		return strings.TrimSpace(r.git("commit-tree", tree, "-p", "clean", "-p", "pub", "-m", "merge"))
+	}
+	ownTree := r.gitIn(r.git("ls-tree", "pub")+"100644 blob "+strings.TrimSpace(r.git("rev-parse", "main:a.txt"))+"\tzork.md\n", "mktree")
+	r.git("branch", "merge", mergeOf("pub^{tree}"))
+	r.git("branch", "evil", mergeOf(strings.TrimSpace(ownTree)))
+	// A replacement hides the leak from an ordinary git command, not from the push.
+	r.git("replace", "term", "clean")
 	r.gitIn("tag about zork\n", "tag", "-a", "v1", "-F", "-", "main")
-	r.write(allowRel, "# lines\na listed zork line\n")
+	r.write(allowRel, "# lines\na listed zork line\nzork/listed.txt\nrefs/heads/zork-listed\nauthor Z <zork@listed.invalid>\n")
 	oid := map[string]string{"v1": strings.TrimSpace(r.git("rev-parse", "v1"))}
 	for _, l := range strings.Split(strings.TrimSpace(r.git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads")), "\n") {
 		k, v, _ := strings.Cut(l, " ")
@@ -124,6 +154,8 @@ func TestPrePush(t *testing.T) {
 	}
 	r.git("update-ref", "refs/remotes/origin/main", oid["main"])
 	r.git("update-ref", "refs/remotes/origin/oldleak", oid["oldleak"])
+	r.git("update-ref", "refs/remotes/origin/pub", oid["pub"])
+	r.git("update-ref", "refs/remotes/other/removed", oid["removed"]) // known to another remote only
 
 	push := func(lines ...string) (int, string) {
 		var stderr bytes.Buffer
@@ -162,6 +194,16 @@ func TestPrePush(t *testing.T) {
 		{"UTF-16", line(oid["utf16"], "refs/heads/b", zero), []string{in("utf16", "file n.txt:1: "+priv)}},
 		{"allow marker", line(oid["marker"], "refs/heads/b", zero), nil},
 		{"allow file", line(oid["listed"], "refs/heads/b", zero), nil},
+		{"values in a path", line(oid["inpath"], "refs/heads/b", zero), []string{in("inpath", "path ***_x***/***.txt: "+priv),
+			in("inpath", "file ***_x***/***.txt:1: "+priv+", session id")}},
+		{"session link in the message", line(oid["kindmsg"], "refs/heads/b", zero),
+			[]string{"leakcheck: commit " + short(oid["kindmsg"]) + " header and message:8: session id"}},
+		{"ref with a kind", line(oid["main"], "refs/heads/local_"+fakeUUID, zero), []string{"leakcheck: ref refs/heads/local***: session id"}},
+		{"allowed path and identity", line(oid["listedid"], "refs/heads/b", zero), nil},
+		{"allowed ref", line(oid["main"], "refs/heads/zork-listed", zero), nil},
+		{"merge of a published path", line(oid["merge"], "refs/heads/b", zero), nil},
+		{"path only the merge adds", line(oid["evil"], "refs/heads/b", zero), []string{in("evil", "path ***.md: "+priv)}},
+		{"new branch over a published leak", line(oid["overleak"], "refs/heads/b", zero), nil},
 		{"second ref leaks", line(oid["clean"], "refs/heads/c", zero) + line(oid["token"], "refs/heads/b", zero),
 			[]string{in("token", "file n.txt:1: token")}},
 		{"old leak is not new", line(oid["overleak"], "refs/heads/oldleak", oid["oldleak"]), nil},
@@ -177,6 +219,12 @@ func TestPrePush(t *testing.T) {
 		if out != want || (code != 0) != (want != "") {
 			t.Errorf("%s: exit %d, stderr\n%swant\n%s", c.name, code, out, want)
 		}
+	}
+
+	// Without a tracking ref the commit the remote names is what is published.
+	r.git("update-ref", "-d", "refs/remotes/origin/oldleak")
+	if code, out := push(line(oid["overleak"], "refs/heads/oldleak", oid["oldleak"])); code != 0 {
+		t.Errorf("published by the remote's own id: exit %d, %s", code, out)
 	}
 
 	if code, _ := push("one two\n"); code != 1 {

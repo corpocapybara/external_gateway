@@ -9,14 +9,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
-// allowRel is the optional gitignored file of whole lines the pre-push check accepts, next to the terms file.
+// allowRel is the optional gitignored file of whole lines (or paths, ref names, identity lines without their time) the
+// pre-push check accepts, next to the terms file.
 const allowRel = ".ai/leakcheck-allow.txt"
 
 const pushHint = "leakcheck: push refused (EG0137): the commits above hold private details and this push would publish them. " +
-	"Rewrite those commits; a deliberate false positive gets " + allowMarker + " on its line, or its whole line in " + allowRel
+	"Rewrite those commits; a deliberate false positive gets " + allowMarker + " on its line, or its whole line, path, ref or identity in " + allowRel
 
 // loadAllow reads an allow file: one whole line per line, trimmed; blank and # lines are ignored.
 func loadAllow(path string) (map[string]bool, error) {
@@ -114,22 +116,15 @@ func pushRevs(remote, dir string, refs []pushRef) []string {
 
 func pushHits(remote, dir string, refs []pushRef, terms []string, allow map[string]bool) ([]string, error) {
 	var hits []string
-	what := func(found []string) string { return describe(found) }
 	for _, r := range refs {
-		if found := matchTerms(r.remoteRef, terms); len(found) > 0 {
-			hits = append(hits, fmt.Sprintf("ref %s: %s", redact(r.remoteRef, found), what(found)))
+		if found := matchTerms(r.remoteRef, terms); len(found) > 0 && !allow[r.remoteRef] {
+			hits = append(hits, fmt.Sprintf("ref %s: %s", redact(r.remoteRef, terms), describe(found)))
 		}
 	}
 	scan := func(where, text string, terms []string) {
-		for i, line := range strings.Split(text, "\n") {
-			line = strings.TrimSuffix(line, "\r")
-			if allow[strings.TrimSpace(line)] {
-				continue
-			}
-			if found := lineHits(line, terms); len(found) > 0 {
-				hits = append(hits, fmt.Sprintf("%s:%d: %s", where, i+1, what(found)))
-			}
-		}
+		scanLines(text, terms, allow, func(n int, found []string) {
+			hits = append(hits, fmt.Sprintf("%s:%d: %s", where, n, describe(found)))
+		})
 	}
 
 	out, err := git(dir, append([]string{"--no-replace-objects", "-c", "core.quotePath=false", "rev-list", "--reverse", "--objects"},
@@ -137,12 +132,11 @@ func pushHits(remote, dir string, refs []pushRef, terms []string, allow map[stri
 	if err != nil {
 		return nil, err
 	}
-	type object struct{ typ, oid, path string }
+	type object struct{ oid, path string }
 	var objects []object
 	var commits bytes.Buffer
 	cf := &catFile{dir: dir}
 	defer cf.kill()
-	texts := map[string][]byte{}
 	for _, l := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
 		oid, path, _ := strings.Cut(l, " ")
 		if oid == "" {
@@ -152,24 +146,24 @@ func pushHits(remote, dir string, refs []pushRef, terms []string, allow map[stri
 		if err != nil {
 			return nil, err
 		}
-		if typ == "tree" {
-			continue // its new paths come from the commits' diffs below
+		switch typ {
+		case "tree": // its new paths come from the commits' diffs below
+		case "blob":
+			objects = append(objects, object{oid, path})
+		default:
+			if typ == "commit" {
+				commits.WriteString(oid + "\n")
+			}
+			// Header lines hold the author, committer or tagger; the message follows. The line number counts both.
+			scan(typ+" "+short(oid)+" header and message", dropTimes(string(data)), terms)
 		}
-		if typ == "commit" {
-			commits.WriteString(oid + "\n")
-		}
-		texts[oid] = data
-		objects = append(objects, object{typ, oid, path})
-	}
-	if err := cf.finish(); err != nil {
-		return nil, err
 	}
 
-	// The files each new commit changes against each parent, oldest commit first: they give every new path and name the
-	// commit that brought a blob in.
+	// The files each new commit changes, oldest commit first: they give every new path and name the commit that brought
+	// a blob in. -c lists of a merge only what differs from all parents; the rest is in the parents' own commits.
 	first := map[string]blobRef{}
 	if commits.Len() > 0 {
-		cmd := gitCommand(dir, "--no-replace-objects", "diff-tree", "--stdin", "--root", "-r", "-m", "-z", "--raw", "--no-abbrev",
+		cmd := gitCommand(dir, "--no-replace-objects", "diff-tree", "--stdin", "--root", "-r", "-c", "-z", "--raw", "--no-abbrev",
 			"--no-renames", "--no-ext-diff")
 		var errOut bytes.Buffer
 		cmd.Stdin, cmd.Stderr = &commits, &errOut
@@ -186,40 +180,61 @@ func pushHits(remote, dir string, refs []pushRef, terms []string, allow map[stri
 				}
 				continue
 			}
-			c := strings.Fields(rec) // :oldmode newmode oldoid newoid status
-			if len(c) != 5 || len(f) < 2 {
+			// One colon, old mode and old id per parent: :oldmode.. newmode oldoid.. newoid status, a status letter each.
+			parents := len(rec) - len(strings.TrimLeft(rec, ":"))
+			c := strings.Fields(rec)
+			if len(c) != 2*parents+3 || len(f) < 2 {
 				return nil, fmt.Errorf("git diff-tree: unexpected record of %d fields", len(c))
 			}
 			path := f[1]
 			f = f[1:]
-			if _, ok := first[c[3]]; !ok {
-				first[c[3]] = blobRef{c[3], commit, path}
+			oid, status := c[2*parents+1], c[2*parents+2]
+			if _, ok := first[oid]; !ok {
+				first[oid] = blobRef{oid, commit, path}
 			}
-			if c[4] != "A" || seen[path] {
+			if strings.Trim(status, "A") != "" || seen[path] {
 				continue
 			}
 			seen[path] = true
-			if found := matchTerms(path, terms); len(found) > 0 {
-				hits = append(hits, fmt.Sprintf("commit %s path %s: %s", short(commit), redact(path, found), what(found)))
+			if found := matchTerms(path, terms); len(found) > 0 && !allow[path] {
+				hits = append(hits, fmt.Sprintf("commit %s path %s: %s", short(commit), redact(path, terms), describe(found)))
 			}
 		}
 	}
 
 	for _, o := range objects {
-		if o.typ != "blob" {
-			// Header lines hold the author, committer or tagger; the message follows. The line number counts both.
-			scan(o.typ+" "+short(o.oid)+" header and message", string(texts[o.oid]), terms)
-			continue
+		data, err := cf.read(o.oid, "blob")
+		if err != nil {
+			return nil, err
 		}
 		ref, ok := first[o.oid]
 		if !ok {
 			ref = blobRef{o.oid, o.oid, o.path}
 		}
-		text, use := blobText(texts[o.oid], terms)
-		scan(fmt.Sprintf("commit %s file %s", short(ref.commit), redact(ref.path, matchTerms(ref.path, terms))), text, use)
+		text, use := blobText(data, terms)
+		scan(fmt.Sprintf("commit %s file %s", short(ref.commit), redact(ref.path, terms)), text, use)
 	}
-	return hits, nil
+	return hits, cf.finish()
 }
+
+// scanLines calls fn with the number (from 1) and the terms and kinds of each line of text that holds any and is not in
+// allow.
+func scanLines(text string, terms []string, allow map[string]bool, fn func(n int, found []string)) {
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if allow[strings.TrimSpace(line)] {
+			continue
+		}
+		if found := lineHits(line, terms); len(found) > 0 {
+			fn(i+1, found)
+		}
+	}
+}
+
+var identityTime = regexp.MustCompile(`(?m)^((?:author|committer|tagger) .*>) \d+ [+-]\d+$`)
+
+// dropTimes cuts the time off the identity lines of a commit or tag, so that one line of the allow file covers them all.
+func dropTimes(raw string) string { return identityTime.ReplaceAllString(raw, "$1") }
 
 func short(oid string) string {
 	if len(oid) > 12 {
@@ -243,18 +258,19 @@ func describe(found []string) string {
 	return strings.Join(out, ", ")
 }
 
-// redact replaces the found terms and kinds in a path or ref name by ***.
-func redact(s string, found []string) string {
+// redact replaces what a path or ref name holds of terms and kinds by ***: longer terms first, so that a shorter one
+// inside leaves no rest, and every kind by shape alone, as the line that proves it (a session id) may be elsewhere.
+func redact(s string, terms []string) string {
+	bare := func(t string) string { return strings.Trim(t, "*") }
+	found := append([]string(nil), matchTerms(s, terms)...)
+	sort.SliceStable(found, func(i, j int) bool { return len(bare(found[i])) > len(bare(found[j])) })
 	for _, f := range found {
 		if !strings.HasPrefix(f, "<") {
-			s = regexp.MustCompile("(?i)"+regexp.QuoteMeta(strings.Trim(f, "*"))).ReplaceAllString(s, "***")
-			continue
+			s = regexp.MustCompile("(?i)"+regexp.QuoteMeta(bare(f))).ReplaceAllString(s, "***")
 		}
-		for _, k := range kinds {
-			if k.name == f {
-				s = k.re.ReplaceAllString(s, "***")
-			}
-		}
+	}
+	for _, k := range kinds {
+		s = k.re.ReplaceAllString(s, "***")
 	}
 	return s
 }

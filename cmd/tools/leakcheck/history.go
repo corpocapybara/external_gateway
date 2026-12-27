@@ -65,18 +65,7 @@ func runHistory(args []string, dir string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// lineScan returns the terms of each non-skipped line of text, numbered from 1.
-	lineScan := func(text string, terms []string, fn func(n int, found []string)) {
-		for i, line := range strings.Split(text, "\n") {
-			line = strings.TrimSuffix(line, "\r")
-			if allow[strings.TrimSpace(line)] {
-				continue
-			}
-			if found := lineHits(line, terms); len(found) > 0 {
-				fn(i+1, found)
-			}
-		}
-	}
+	lineScan := func(text string, terms []string, fn func(n int, found []string)) { scanLines(text, terms, allow, fn) }
 	join := func(f []string) string { return strings.Join(f, ", ") }
 
 	commits, err := historyCommits(dir, revs)

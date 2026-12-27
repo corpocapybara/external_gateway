@@ -25,8 +25,8 @@ var kinds = []kind{
 	},
 	{
 		name: "<local user path>",
-		// macOS and Linux homes, only at the start of a path: /api/users/x and /srv/home/x are none.
-		re:   regexp.MustCompile(`(?:^|[\s"'` + "`" + `(=:])(?:/Users|/home)/([A-Za-z0-9._-]+)`),
+		// macOS and Linux homes, only at the start of a path or file URL: /api/users/x and /srv/home/x are none.
+		re:   regexp.MustCompile(`(?:^|[\s"'` + "`" + `(\[<,=:]|file://)(?:/Users|/home)/([A-Za-z0-9._-]+)`),
 		keep: realUser,
 	},
 	{
@@ -37,7 +37,7 @@ var kinds = []kind{
 	},
 	{
 		name: "<session id>",
-		re:   regexp.MustCompile(`(?i)(?:^|[^0-9a-f-])(` + uuidPat + `)`),
+		re:   regexp.MustCompile(`(?i)(?:^|[^0-9a-f])(` + uuidPat + `)`),
 		keep: func(line string, m []string) bool {
 			if strings.Trim(m[1], "0-") == "" {
 				return false
@@ -47,6 +47,11 @@ var kinds = []kind{
 		},
 	},
 	{
+		name: "<session id>",
+		// The id in a claude.ai/code/session_... link, which cloud sessions put into commit messages.
+		re: regexp.MustCompile(`(?:^|[^A-Za-z0-9])(?:session|cse)_0[0-9A-Za-z]{20,}`),
+	},
+	{
 		name: "<token>",
 		re: regexp.MustCompile(`(?:^|[^A-Za-z0-9_])(?:glpat-[\w-]{15,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|xox[abcdeprs]-[A-Za-z0-9%/+-]{20,}` +
 			`|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|ya29\.[\w-]{20,}|1//0[\w-]{30,}|GOCSPX-[\w-]{20,}|sk-[A-Za-z0-9_-]{24,}|ATATT[\w-]{20,}` +
@@ -54,9 +59,9 @@ var kinds = []kind{
 	},
 }
 
-// placeholderUsers are names docs and tests use where a real account name would stand.
+// placeholderUsers are names docs and tests use where a real account name would stand, and stock CI and container accounts.
 var placeholderUsers = map[string]bool{"you": true, "me": true, "user": true, "username": true, "name": true, "jdoe": true,
-	"public": true, "default": true, "runneradmin": true, "x": true}
+	"public": true, "default": true, "runneradmin": true, "x": true, "runner": true, "node": true, "ubuntu": true, "vscode": true}
 
 func realUser(_ string, m []string) bool {
 	n := strings.ToLower(strings.Trim(m[1], "."))
