@@ -29,3 +29,4 @@
 - 2026-12-26 EG0128 A malformed or hostile IMAP response ends the email op with an error that names the reason; it no longer ends the gateway or blocks the op. Exception: extreme list nesting (EG0130).
 - 2026-12-27 EG0129 email sender policy checks each From address on its own: one denied or not allowed address refuses the mail
 - 2026-12-27 EG0130 A mail server's response over a size or nesting limit now fails the email op with an error that names the limit, instead of ending the gateway
+- 2026-12-27 EG0137 leakcheck install now also installs a pre-push hook that refuses a push holding private names, local user paths, session ids or tokens
