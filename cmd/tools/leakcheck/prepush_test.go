@@ -30,6 +30,7 @@ func TestMatchKinds(t *testing.T) {
 		{"C:/" + "Users/<user>/x, C:/" + "Users/%USERNAME%, C:\\" + "Users\\$env:USERNAME, C:/" + "Users/you/x, C:/" + "Users/...", ""},
 		{"file:///" + "home/realname/x", path},
 		{"[/" + "home/realname/x]", path},
+		{"cat x >/" + "home/realname/x", path},
 		{"cd /home/runner/work", ""},
 		{"GET /api/v3/core/" + "users/realname and /api/" + "home/x", ""},
 		{"local_" + fakeUUID, session},
@@ -92,6 +93,17 @@ func TestBlobText(t *testing.T) {
 	}
 }
 
+func TestRedact(t *testing.T) {
+	for in, want := range map[string]string{
+		"x/C--" + "Users-kowal.zork/zork": "x/***/***",
+		"zork-long/zork": "***/***", "plain/a.txt": "plain/a.txt",
+	} {
+		if got := redact(in, []string{"zork", "zork-long"}); got != want {
+			t.Errorf("redact(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 const zero = "0000000000000000000000000000000000000000"
 
 // TestPrePush runs the check on one repo: each kind of leak on its own branch over a clean, published main.
@@ -133,6 +145,7 @@ func TestPrePush(t *testing.T) {
 	commit("overleak", "oldleak", me, "x", "p.txt", "fine\n")
 	commit("pub", "main", me, "x", "zork/pub.txt", "fine\n")
 	commit("inpath", "main", me, "x", "blorb_x/"+fakeUUID+"/zork-long.txt", "zork session "+fakeUUID+"\n")
+	commit("kindpath", "main", me, "x", "local_"+fakeUUID+"/a.txt", "fine\n")
 	commit("kindmsg", "main", me, "x\n\nhttps://claude.ai/code/"+fakeLink)
 	commit("listedid", "main", "Z <zork@listed.invalid>", "x", "zork/listed.txt", "fine\n")
 	r.fastImport(s.String())
@@ -196,6 +209,7 @@ func TestPrePush(t *testing.T) {
 		{"allow file", line(oid["listed"], "refs/heads/b", zero), nil},
 		{"values in a path", line(oid["inpath"], "refs/heads/b", zero), []string{in("inpath", "path ***_x***/***.txt: "+priv),
 			in("inpath", "file ***_x***/***.txt:1: "+priv+", session id")}},
+		{"kind in a path", line(oid["kindpath"], "refs/heads/b", zero), []string{in("kindpath", "path local***/a.txt: session id")}},
 		{"session link in the message", line(oid["kindmsg"], "refs/heads/b", zero),
 			[]string{"leakcheck: commit " + short(oid["kindmsg"]) + " header and message:8: session id"}},
 		{"ref with a kind", line(oid["main"], "refs/heads/local_"+fakeUUID, zero), []string{"leakcheck: ref refs/heads/local***: session id"}},

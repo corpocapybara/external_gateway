@@ -258,19 +258,19 @@ func describe(found []string) string {
 	return strings.Join(out, ", ")
 }
 
-// redact replaces what a path or ref name holds of terms and kinds by ***: longer terms first, so that a shorter one
-// inside leaves no rest, and every kind by shape alone, as the line that proves it (a session id) may be elsewhere.
+// redact replaces what a path or ref name holds of kinds and terms by ***: kinds first and by shape alone (the line that
+// proves a session id may be elsewhere), then longer terms first, so that a shorter one inside leaves no rest.
 func redact(s string, terms []string) string {
 	bare := func(t string) string { return strings.Trim(t, "*") }
 	found := append([]string(nil), matchTerms(s, terms)...)
 	sort.SliceStable(found, func(i, j int) bool { return len(bare(found[i])) > len(bare(found[j])) })
+	for _, k := range kinds {
+		s = k.re.ReplaceAllString(s, "***")
+	}
 	for _, f := range found {
 		if !strings.HasPrefix(f, "<") {
 			s = regexp.MustCompile("(?i)"+regexp.QuoteMeta(bare(f))).ReplaceAllString(s, "***")
 		}
-	}
-	for _, k := range kinds {
-		s = k.re.ReplaceAllString(s, "***")
 	}
 	return s
 }

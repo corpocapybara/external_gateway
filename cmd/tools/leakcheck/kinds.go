@@ -26,7 +26,7 @@ var kinds = []kind{
 	{
 		name: "<local user path>",
 		// macOS and Linux homes, only at the start of a path or file URL: /api/users/x and /srv/home/x are none.
-		re:   regexp.MustCompile(`(?:^|[\s"'` + "`" + `(\[<,=:]|file://)(?:/Users|/home)/([A-Za-z0-9._-]+)`),
+		re:   regexp.MustCompile(`(?:^|[\s"'` + "`" + `(\[<>,=:]|file://)(?:/Users|/home)/([A-Za-z0-9._-]+)`),
 		keep: realUser,
 	},
 	{
