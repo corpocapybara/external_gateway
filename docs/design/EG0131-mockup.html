@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EG0131 mockup: Google sign-in notification</title>
+<style>
+/* Copied from cmd/egw-desktop/ui.html: the pages use the app's own styles. New rules are marked NEW. */
+:root, .light {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d2127; --muted: #626b77; --line: #dde1e6;
+  --accent: #2f6fdf; --accent-text: #ffffff; --ok: #1a7f4b; --ok-bg: #e3f4ea; --bad: #b42318; --bad-bg: #fde8e6;
+  --warn: #8a5a00; --warn-bg: #fff2d6; --idle: #4b5563; --idle-bg: #eceff2; --code: #f0f2f5;
+}
+.dark {
+  --bg: #15181c; --panel: #1d2126; --text: #e6e8eb; --muted: #9aa3ad; --line: #30353c;
+  --accent: #5b8ff0; --accent-text: #0d1117; --ok: #5fd39a; --ok-bg: #173527; --bad: #ff8a80; --bad-bg: #3d1d1b;
+  --warn: #f3c25a; --warn-bg: #3a2e12; --idle: #b8c0ca; --idle-bg: #2a2f36; --code: #262b31;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9ebef; color: #1d2127; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+.app { background: var(--bg); color: var(--text); }
+.app header { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.app h1 { font-size: 16px; margin: 0; font-weight: 600; }
+.spacer { flex: 1; }
+nav.tabs { display: flex; gap: 2px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto; }
+nav.tabs button { border: 0; background: none; color: var(--muted); padding: 10px 14px; font: inherit; border-bottom: 2px solid transparent; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+nav.tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+.count { background: var(--bad); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
+.app main { padding: 16px 20px 30px; max-width: 1240px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+.muted { color: var(--muted); } .small { font-size: 12px; }
+code { font-family: Consolas, monospace; font-size: 12.5px; background: var(--code); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+button.btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 5px 11px; font: inherit; white-space: nowrap; }
+.primary { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--accent-text) !important; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.b-ok { background: var(--ok-bg); color: var(--ok); } .b-bad { background: var(--bad-bg); color: var(--bad); }
+.chip { display: inline-block; padding: 0 7px; border-radius: 4px; background: var(--code); font-size: 12px; margin: 1px 2px 1px 0; }
+.detail { font-size: 12px; color: var(--muted); margin-top: 3px; word-break: break-word; }
+.banner { border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+.banner.bad { background: var(--bad-bg); color: var(--bad); } .banner.info { background: var(--idle-bg); color: var(--text); }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -2px; }
+.todo { display: flex; gap: 12px; align-items: flex-start; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.todo:last-child { border-bottom: 0; }
+.todo .body { flex: 1; min-width: 0; }
+.narrow .app main { padding: 12px 16px; }
+/* NEW: the sign-in message, a banner with a title, a text and a Dismiss button. */
+.notice { display: flex; gap: 12px; align-items: flex-start; }
+.notice .body { flex: 1; min-width: 0; color: var(--text); }
+.notice.bad strong { color: var(--bad); }
+.notice p { margin: 3px 0 0; }
+/* Sheet only: labels, frames and the Windows notification, which Windows draws itself. */
+.sheet { max-width: 1140px; margin: 0 auto; padding: 20px; }
+.sheet h2 { font-size: 16px; margin: 26px 0 4px; } .sheet h2:first-child { margin-top: 0; }
+.say { margin: 0 0 10px; color: #454d58; max-width: 860px; }
+.frame { border: 1px solid #b9c0ca; border-radius: 6px; overflow: hidden; margin-bottom: 14px; }
+.pair { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.narrow { width: 420px; }
+.desk { padding: 22px; border-radius: 6px; background: #7d93ad; display: flex; gap: 24px; flex-wrap: wrap; }
+.toast { width: 364px; border-radius: 8px; padding: 12px 16px 16px; font: 14px/20px "Segoe UI Variable Text", "Segoe UI", sans-serif; box-shadow: 0 8px 20px rgba(0,0,0,.28); }
+.toast.l { background: #f2f2f2; color: #1b1b1b; } .toast.d { background: #2b2b2b; color: #fff; }
+.toast .from { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 10px; }
+.toast .from svg { flex: none; } .toast .from .x { margin-left: auto; opacity: .7; }
+.toast .t { font-weight: 600; } .toast .b { opacity: .8; }
+.toast .acts { display: flex; gap: 8px; margin-top: 14px; }
+.toast .acts span { flex: 1; text-align: center; border-radius: 4px; padding: 5px 8px; border: 1px solid; }
+.toast.l .acts span { background: #fdfdfd; border-color: #d6d6d6; } .toast.d .acts span { background: #3a3a3a; border-color: #474747; }
+</style>
+</head>
+<body>
+<div class="sheet" id="sheet"></div>
+<script>
+// Sheet builder: the app page is written once and shown in each state.
+const mark = '<svg width="16" height="16" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15.5" fill="#8a94a0"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="#fff" stroke-width="3"/><circle cx="16" cy="16" r="3" fill="#fff"/></svg>';
+const toast = (mode, title, body, acts) => `<div class="toast ${mode}"><div class="from">${mark}<span>External Gateway</span><span class="x">&#10005;</span></div>
+  <div class="t">${title}</div><div class="b">${body}</div>${acts ? `<div class="acts">${acts.map(a => `<span>${a}</span>`).join('')}</div>` : ''}</div>`;
+const signin = ['Sign in to Google', 'Dismiss'];
+const row = (ws, title, detail, btn) => `<div class="todo"><span class="badge b-bad">Problem</span><div class="body"><span class="chip">${ws}</span> <strong>${title}</strong><div class="detail">${detail}</div></div><button class="btn primary">${btn}</button></div>`;
+const link = (site, at) => row('acme', `Sign in to Google: ${site}/prod`, `An agent is waiting for your Google sign-in. Open External Gateway &gt; To-do and click Sign in to Google before ${at}.`, 'Sign in to Google');
+const notice = (cls, title, text) => `<div class="banner ${cls} notice"><div class="body"><strong>${title}</strong><p>${text}</p></div><button class="btn">Dismiss</button></div>`;
+const none = notice('info', 'No Google sign-in is open for acme', 'A sign-in link lives 10 minutes. This one has expired or was already used. If Google access still fails, run the program that needs it again: the new link then appears here.');
+const failed = notice('bad', 'The Google sign-in for acme could not be opened', 'The gateway egw-acme does not answer. Once it runs, run the program that needs Google access again.');
+const clear = '<div class="card"><span class="badge b-ok">All clear</span> <span class="muted">Every gateway is up and every checked secret is valid.</span></div>';
+const checking = '<div class="banner info"><span class="spin"></span> Checking every gateway and secret...</div>';
+const app = (mode, last, count, dots, body) => `<div class="app ${mode}"><header><h1>External Gateway</h1><span class="small muted">${last}</span><span class="spacer"></span><button class="btn">Check now</button><button class="btn">Settings</button></header>
+  <nav class="tabs"><button class="active">To-do ${count ? `<span class="count">${count}</span>` : ''}</button><button><span class="dot ${dots[0]}"></span>acme</button><button><span class="dot ${dots[1]}"></span>globex</button></nav>
+  <main>${body}<p class="small muted">Checks run every 30 min in the background and raise a Windows notification when a new problem appears. Actions marked for administrators ask for a UAC confirmation. Config: <code>C:\\src\\external_gateway</code>.</p></main></div>`;
+const frame = h => `<div class="frame">${h}</div>`, narrow = h => `<div class="narrow">${frame(h)}</div>`;
+const pageNone = m => app(m, 'Last check 4 min ago', 0, ['ok', 'ok'], none + clear);
+const pageFailed = m => app(m, 'Last check 4 min ago', 1, ['bad', 'ok'], failed + `<div class="card">${row('acme', 'Gateway service egw-acme is stopped', 'Agents cannot use this workspace until the service runs.', 'Start service')}</div>`);
+document.getElementById('sheet').innerHTML = `
+<h2>1. The notification</h2>
+<p class="say">Stays on screen until you click it or dismiss it. The button and a click on the text both open the Google sign-in page. Windows draws it, in its light or dark style.</p>
+<div class="desk">${toast('l', 'Sign in to Google for acme', 'gsheets does not work until you sign in.', signin)}${toast('d', 'Sign in to Google for acme', 'gsheets does not work until you sign in.', signin)}</div>
+<h2>2. The other notifications</h2>
+<p class="say">Same text as today, now sent as External Gateway. They close by themselves, as today.</p>
+<div class="desk">${toast('l', 'globex: Secret gitlab rejected', 'The service answered 401: the token is expired or revoked.')}${toast('l', 'External Gateway', 'Re-deployed; the gateways were restarted')}</div>
+<h2>3. You click, but no sign-in is open any more</h2>
+<p class="say">External Gateway opens on To-do with this message. It stays until you dismiss it or click a notification again.</p>
+${frame(pageNone('light'))}
+<div class="pair">${narrow(pageNone('light'))}${narrow(pageNone('dark'))}</div>
+<h2>4. You click, but the link cannot be fetched or opened</h2>
+<p class="say">The message names the reason. Here the gateway is stopped, and To-do has the button that starts it.</p>
+${frame(pageFailed('light'))}
+<div class="pair">${narrow(pageFailed('light'))}${narrow(pageFailed('dark'))}</div>
+<h2>5. You click, and several sign-ins are open</h2>
+<p class="say">External Gateway opens on To-do, which lists them as today. No message.</p>
+${frame(app('light', 'Last check 4 min ago', 2, ['bad', 'ok'], `<div class="card">${link('gsheets', '13:42')}${link('gcalendar', '13:47')}</div>`))}
+<h2>6. The click started the app</h2>
+<p class="say">The message is there at once; the first check is still running.</p>
+${frame(app('light', 'Checking all gateways...', 0, ['', ''], none + checking))}`;
+</script>
+</body>
+</html>
