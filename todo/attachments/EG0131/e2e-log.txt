@@ -1,0 +1,116 @@
+﻿23:39:08 == step0 before
+23:39:09 notif settings NOC_GLOBAL_SETTING_TOASTS_ENABLED=
+23:39:09 gateway pid 30284
+23:39:09 gateway up True
+23:39:09 gclient set
+23:39:09 gdocs.list -> {"consent_url":"https://accounts.google.com/o/oauth2...","detail":"Google sign-in needed: ask the owner to open consent_url in a browser on the gateway machine within 10 minutes","error":"denied","rule":"oauth_consent"}
+
+23:39:09 gsheets.get -> {"consent_url":"https://accounts.google.com/o/oauth2...","detail":"Google sign-in needed: ask the owner to open consent_url in a browser on the gateway machine within 10 minutes","error":"denied","rule":"oauth_consent"}
+
+23:39:09 consents: gdrive 2026-12-29T22:49:09Z; gsheets 2026-12-29T22:49:09Z
+23:39:09 == step0 done
+23:39:54 == stepA
+23:39:55 app pid 65884
+23:40:55 toast not found
+23:40:55 == stepA done
+23:41:10 == probe
+23:41:10 aumid ExternalGateway.7c47079318ad4c74 = External Gateway
+23:41:10 link externalgateway-7c47079318ad4c74 cmd=%USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\ExternalGateway-test.exe -tray -data-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\data -build-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\build -install-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\install -- "%1"
+23:41:11 link Sign in to Google for egwtest: gdrive/prod until=2026-12-29T22:49:09Z opened=
+23:41:11 link Sign in to Google for egwtest: gsheets/prod until=2026-12-29T22:49:09Z opened=
+23:41:11 shot probe
+23:41:11 history ExternalGateway.7c47079318ad4c74 count= tags=
+23:41:11 == probe done
+23:41:41 == probe
+23:41:41 aumid ExternalGateway.7c47079318ad4c74 = External Gateway
+23:41:41 link externalgateway-7c47079318ad4c74 cmd=%USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\ExternalGateway-test.exe -tray -data-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\data -build-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\build -install-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\install -- "%1"
+23:41:41 link Sign in to Google for egwtest: gdrive/prod until=2026-12-29T22:49:09Z opened=True
+23:41:41 link Sign in to Google for egwtest: gsheets/prod until=2026-12-29T22:49:09Z opened=
+23:41:41 shot probe
+23:41:42 history ExternalGateway.7c47079318ad4c74 count=0 tags=
+23:41:42 ps history count=22
+23:41:42 notifier setting=Enabled
+23:41:42 == probe done
+23:44:13 == stepB2 reload drops links
+23:44:13 link Sign in to Google for egwtest: gdrive/prod until=2026-12-29T22:49:09Z opened=True
+23:44:13 link Sign in to Google for egwtest: gsheets/prod until=2026-12-29T22:49:09Z opened=True
+23:44:13 reloaded
+23:44:15 lines gone after s: 1.7225955
+23:44:15 consents: 
+23:44:15 == stepB2 done
+23:44:24 == stepC1 new link, fresh state, new notification
+23:44:24 stopped app 65884
+23:44:24 gsheets.get -> {"consent_url":"https://accounts.google.com/o/oauth2...","detail":"Google sign-in needed: ask the owner to open consent_url in a browser on the gateway machine within 10 minutes","error":"denied","rule":"oauth_consent"}
+
+23:44:24 consents: gsheets 2026-12-29T22:54:24Z
+23:44:24 app pid 55068
+23:44:24 == stepC1 done
+23:44:39 == shot70 app started 23:44:24
+23:44:39 shot c0-at-start-plus
+23:45:51 shot c1-toast-after-60s
+23:45:51 == shot70 done
+23:46:47 == ov
+23:46:47 link Sign in to Google for egwtest: gsheets/prod until=2026-12-29T22:54:24Z opened=True
+23:46:47 consents: gsheets 2026-12-29T22:54:24Z
+23:46:47 == ov done
+23:47:42 == stepC2 link ended, hand click, gateway down
+23:54:24 msg after s 401.8189247
+23:54:24 msg egwtest ended: The Google sign-in link for egwtest: gsheets/prod ended / It ended at 23:54 and External Gateway saw no sign-in. No link is open now; a link lives 10 minutes. If Google access still fails, run the program that needs it again: a new link then appears here.
+23:54:24 link started by hand (ended)
+23:54:24 app window after s 0.2086007 found=True
+23:54:24 msg egwtest ended: The Google sign-in link for egwtest: gsheets/prod ended / It ended at 23:54 and External Gateway saw no sign-in. No link is open now; a link lives 10 minutes. If Google access still fails, run the program that needs it again: a new link then appears here.
+23:54:25 shot c2-ended-after-click
+23:54:25 gateway 30284 stopped
+23:54:26 link started by hand (gateway down)
+23:54:26 msg after s 0.0175014
+23:54:26 msg egwtest fetch: Google sign-in for egwtest is not possible now / The gateway egw-egwtest does not answer, and a sign-in needs it. Start or restart it on To-do or on the egwtest tab. Then run the program that needs Google access again.
+23:54:27 shot c3-not-possible
+23:54:27 gateway pid 27116
+23:54:27 gateway up True
+23:54:27 gsheets.get -> {"consent_url":"https://accounts.google.com/o/oauth2...","detail":"Google sign-in needed: ask the owner to open consent_url in a browser on the gateway machine within 10 minutes","error":"denied","rule":"oauth_consent"}
+
+23:54:39 new link line after s 11.9645899
+23:54:39 link Sign in to Google for egwtest: gsheets/prod until=2026-12-29T23:04:27Z opened=
+23:54:39 gateway 27116 stopped
+23:55:09 msg after s 29.875174
+23:55:09 msg egwtest fetch: Google sign-in for egwtest is not possible now / The gateway egw-egwtest does not answer, and a sign-in needs it. Start or restart it on To-do or on the egwtest tab. Then run the program that needs Google access again.
+23:55:10 shot c4-down-no-click
+23:55:10 gateway pid 59264
+23:55:10 gateway up True
+23:55:10 == stepC2 done
+23:55:30 == stepDE1 first notification
+23:55:31 stopped app 55068
+23:55:31 gsheets.get -> {"consent_url":"https://accounts.google.com/o/oauth2...","detail":"Google sign-in needed: ask the owner to open consent_url in a browser on the gateway machine within 10 minutes","error":"denied","rule":"oauth_consent"}
+
+23:55:31 consents: gsheets 2026-12-29T23:05:31Z
+23:55:32 app pid 5480
+23:55:47 shown after s 15.0793553 True
+23:55:47 == stepDE1 done
+23:56:12 == stepDE2 second notification replaces
+23:56:12 stopped app 5480
+23:56:12 app pid 56208
+23:56:27 shown after s 15.0160922 True
+23:56:27 == stepDE2 done
+23:57:01 == stepDE3 app closed, owner clicks
+23:57:01 stopped app 56208
+23:57:18 started by click after s 17.6436426: pid 14868 "%USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\ExternalGateway-test.exe" -tray -data-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\data -build-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\build -install-dir %USERPROFILE%\.todo\tmp\external_gateway-1f020df5\EG0131\e2e\install -- "externalgateway-7c47079318ad4c74:signin?ws=egwtest"
+23:57:18 link Sign in to Google for egwtest: gsheets/prod until=2026-12-29T23:05:31Z opened=True
+23:57:18 == stepDE3 done
+23:57:40 == stepF elevated app, unelevated click
+23:57:40 stopped 14868
+23:57:40 gsheets.get -> {"consent_url":"https://accounts.google.com/o/oauth2...","detail":"Google sign-in needed: ask the owner to open consent_url in a browser on the gateway machine within 10 minutes","error":"denied","rule":"oauth_consent"}
+
+23:57:40 consents: gsheets 2026-12-29T23:05:31Z
+23:57:43 elevated app pids 72612
+23:57:58 link Sign in to Google for egwtest: gsheets/prod until=2026-12-29T23:05:31Z opened=
+23:57:58 unelevated click started
+23:57:58 link Sign in to Google for egwtest: gsheets/prod until=2026-12-29T23:05:31Z opened=True
+23:57:58 app processes after click: 72612
+23:57:58 shot f-after-click
+23:57:58 == stepF done
+23:58:07 == cleanup
+23:58:07 stopped app 72612 (elevated ones may need an admin shell)
+23:58:07 gateway 59264 stopped
+23:58:07 after cleanup:
+23:58:08 deleted credential egw/egwtest/gclient
+23:58:08 == cleanup done
