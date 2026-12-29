@@ -24,6 +24,7 @@ none
 ## P3
 
 - EG0132 · draft · cli-tools · S — Remind once when a Google sign-in is still needed after its notification was dismissed · blocked by EG0131
+- EG0138 · draft · cli-tools · S — EG0131 desktop check gaps: 60 s toast, 420 px and scrolled banner, message-state captures, Do not disturb priority list
 
 ## Externally blocked
 
