@@ -44,6 +44,8 @@ type todo struct {
 	Detail   string     `json:"detail,omitempty"`
 	Action   todoAction `json:"action"`
 	Sites    []string   `json:"sites,omitempty"`
+	Until    string     `json:"until,omitempty"`  // google-signin: when the link ends
+	Opened   bool       `json:"opened,omitempty"` // google-signin: the app opened the link
 	Notify   bool       `json:"-"`
 }
 
@@ -147,6 +149,9 @@ func ignoredDisabledSites(sites map[string]config.Site, secrets []secretRow) []s
 func (a *app) refresh(ws string, live bool) *wsResult {
 	res := a.fetchStatus(ws, live)
 	a.mu.Lock()
+	if a.results == nil {
+		a.results = map[string]*wsResult{}
+	}
 	if prev, ok := a.results[ws]; ok && !live && prev.Live && res.Problem == "" {
 		checks := map[string]*tokencheck.Result{}
 		for _, s := range prev.Secrets {
@@ -248,18 +253,26 @@ func (a *app) todos() []todo {
 	}
 	warnDays := a.settings.ExpiryWarnDays
 	consents := make(map[string][]consentRow, len(a.consents))
+	opened := map[string]map[string]bool{}
 	for k, v := range a.consents {
+		if a.consentDown[k] { // no line while its gateway does not answer (EG0131 D10)
+			continue
+		}
 		consents[k] = v
+		opened[k] = map[string]bool{}
+		for u := range a.consentWatch[k] {
+			opened[k][u] = true
+		}
 	}
+	now := a.clock()
 	a.mu.Unlock()
-	now := time.Now()
 
 	var out []todo
 	add := func(t todo) { out = append(out, t) }
 
 	for _, ws := range a.workspaceNames() {
 		// First, and before the no-result skip: a pending sign-in is time-bound (EG0100 D4).
-		out = append(out, consentTodos(ws, consents[ws], now)...)
+		out = append(out, consentTodos(ws, consents[ws], now, opened[ws])...)
 		r := results[ws]
 		if r == nil {
 			continue
@@ -407,7 +420,7 @@ func (a *app) notifyNew() {
 		}
 		body = strings.Join(lines, "\n")
 	}
-	showToast(title, body)
+	a.toast(title, body)
 }
 
 func (a *app) worstSeverity() (string, int) {

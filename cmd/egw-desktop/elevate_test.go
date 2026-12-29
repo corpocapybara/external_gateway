@@ -6,6 +6,7 @@ package main
 // gateway can be touched.
 
 import (
+	"errors"
 	"flag"
 	"net/http/httptest"
 	"os"
@@ -51,6 +52,11 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
+	// No test raises a real notification, starts a browser or opens the app's window.
+	raiseToast = func(string, toastSpec) {}
+	removeToast = func(string, string) {}
+	openURL = func(string) error { return errors.New("no browser in tests") }
+	openUIFn = func(*app) {}
 	os.Exit(m.Run())
 }
 

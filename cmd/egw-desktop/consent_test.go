@@ -11,7 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,20 +20,27 @@ import (
 
 func TestConsentParse(t *testing.T) {
 	body := []byte(`{"consents":[{"workspace":"w","site":"gdocs","env":"prod","consent_url":"https://accounts.example/auth?x=1","expires_at":"2026-12-12T10:10:00Z"}]}`)
-	rows := parseConsents(200, body)
-	if len(rows) != 1 || rows[0].Site != "gdocs" || rows[0].Env != "prod" || rows[0].ConsentURL != "https://accounts.example/auth?x=1" ||
+	rows, res := parseConsents(200, body)
+	if res != (fetchResult{}) || len(rows) != 1 || rows[0].Site != "gdocs" || rows[0].Env != "prod" || rows[0].ConsentURL != "https://accounts.example/auth?x=1" ||
 		!rows[0].ExpiresAt.Equal(time.Date(2026, 12, 12, 10, 10, 0, 0, time.UTC)) {
-		t.Fatalf("200 rows = %+v", rows)
+		t.Fatalf("200 rows = %+v %+v", rows, res)
 	}
-	if rows := parseConsents(200, []byte(`{"consents":[]}`)); len(rows) != 0 {
-		t.Fatalf("empty = %+v", rows)
+	if rows, res := parseConsents(200, []byte(`{"consents":[]}`)); len(rows) != 0 || res != (fetchResult{}) {
+		t.Fatalf("empty = %+v %+v", rows, res)
 	}
 	for _, c := range []struct {
 		status int
 		body   string
-	}{{404, "unknown admin endpoint\n"}, {405, "GET required"}, {500, "boom"}, {401, "unauthorized"}, {200, "not json"}} {
-		if rows := parseConsents(c.status, []byte(c.body)); rows != nil {
-			t.Errorf("status %d body %q = %+v, want nil", c.status, c.body, rows)
+		want   fetchResult
+	}{
+		{404, "unknown admin endpoint\n", fetchResult{reason: reason404}},
+		{405, "GET required", fetchResult{reason: reasonStatus, code: 405}},
+		{500, "boom", fetchResult{reason: reasonStatus, code: 500}},
+		{401, "unauthorized", fetchResult{reason: reason401}},
+		{200, "not json", fetchResult{reason: reasonUnreadable}},
+	} {
+		if rows, res := parseConsents(c.status, []byte(c.body)); rows != nil || res != c.want {
+			t.Errorf("status %d body %q = %+v %+v", c.status, c.body, rows, res)
 		}
 	}
 }
@@ -52,18 +59,18 @@ func TestConsentGate(t *testing.T) {
 		cfg  *config.Config
 		key  string
 		in   workspaceInfo
-		want bool
+		want string
 	}{
-		{"client json env", withJSON, "w", up, true},
-		{"no client json env", noJSON, "w", up, false},
-		{"unknown workspace key", withJSON, "x", up, false},
-		{"gateway down", withJSON, "w", workspaceInfo{AdminTokenOK: true}, false},
-		{"admin token invalid", withJSON, "w", workspaceInfo{GatewayUp: true}, false},
-		{"no config", nil, "w", up, false},
+		{"client json env", withJSON, "w", up, ""},
+		{"no client json env", noJSON, "w", up, reasonNoOAuth},
+		{"unknown workspace key", withJSON, "x", up, reasonNoOAuth},
+		{"gateway down", withJSON, "w", workspaceInfo{AdminTokenOK: true}, reasonNoAnswer},
+		{"admin token invalid", withJSON, "w", workspaceInfo{GatewayUp: true}, reasonToken},
+		{"no config", nil, "w", up, reasonConfig},
 	}
 	for _, c := range cases {
 		if got := consentGate(c.cfg, c.key, c.in); got != c.want {
-			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
 		}
 	}
 }
@@ -76,24 +83,31 @@ func TestConsentTodos(t *testing.T) {
 		{Site: "gcal", Env: "test", ConsentURL: "https://u2", ExpiresAt: exp.Add(time.Minute)},
 		{Site: "old", Env: "prod", ConsentURL: "https://u3", ExpiresAt: now},
 	}
-	got := consentTodos("acme", rows, now)
+	got := consentTodos("acme", rows, now, map[string]bool{"https://u2": true})
 	if len(got) != 2 {
 		t.Fatalf("got %d items %+v, want 2 (expired row dropped)", len(got), got)
 	}
 	g := got[0]
-	if g.Title != "Sign in to Google: gdocs/prod" || g.Severity != "bad" || g.WS != "acme" || !g.Notify || len(g.Sites) != 0 {
+	if g.Title != "Sign in to Google for acme: gdocs/prod" || g.Severity != "bad" || g.WS != "acme" || g.Notify || len(g.Sites) != 0 {
 		t.Fatalf("item = %+v", g)
 	}
 	if g.Action != (todoAction{Kind: "google-signin", WS: "acme", Site: "gdocs", Env: "prod"}) {
 		t.Fatalf("action = %+v", g.Action)
 	}
-	if !strings.Contains(g.Detail, "before "+exp.Local().Format("15:04")) || strings.Contains(g.Detail, "https://") {
+	if g.Detail != "gdocs/prod does not work until you sign in. The link works until "+exp.Local().Format("15:04")+"." {
 		t.Fatalf("detail = %q", g.Detail)
+	}
+	if g.Until != "2026-12-12T10:08:00Z" || g.Opened {
+		t.Fatalf("until %q opened %v", g.Until, g.Opened)
+	}
+	if o := got[1]; !o.Opened || o.Until != "2026-12-12T10:09:00Z" || o.Notify ||
+		o.Detail != "Finish the sign-in in your browser. The link works until "+exp.Add(time.Minute).Local().Format("15:04")+"." {
+		t.Fatalf("opened item = %+v", o)
 	}
 	if g.Key != "acme/oauth-consent/gdocs/prod/2026-12-12T10:08:00Z" {
 		t.Fatalf("key = %q", g.Key)
 	}
-	later := consentTodos("acme", []consentRow{{Site: "gdocs", Env: "prod", ExpiresAt: exp.Add(10 * time.Minute)}}, now)
+	later := consentTodos("acme", []consentRow{{Site: "gdocs", Env: "prod", ExpiresAt: exp.Add(10 * time.Minute)}}, now, nil)
 	if len(later) != 1 || later[0].Key == g.Key {
 		t.Fatalf("a later consent must get a new key: %+v vs %q", later, g.Key)
 	}
@@ -131,37 +145,79 @@ func TestConsentExplorerCmdLine(t *testing.T) {
 }
 
 func TestConsentOpen(t *testing.T) {
-	var opened []string
-	var fail error
-	old := openURL
-	openURL = func(u string) error { opened = append(opened, u); return fail }
-	t.Cleanup(func() { openURL = old })
-	a := &app{consents: map[string][]consentRow{"w": {{Site: "gdocs", Env: "prod", ConsentURL: "https://held"}}}}
+	const u = "https://accounts.example/"
+	// held polls one link of gdocs/prod, then lets the gateway answer as set.
+	held := func(t *testing.T) *bench {
+		b := newBench(t, "w")
+		b.poll("w", b.row("gdocs", "held"))
+		return b
+	}
+	open := func(b *bench) error { return b.a.openConsent("w", "gdocs", "prod") }
 
-	if err := a.openConsent("w", "gdocs", "prod"); err != nil || len(opened) != 1 || opened[0] != "https://held" {
-		t.Fatalf("held: err %v opened %v", err, opened)
+	b := held(t)
+	if err := open(b); err != nil || !slices.Equal(b.rec.urls(), []string{u + "held"}) {
+		t.Fatalf("held: err %v opened %v", err, b.rec.urls())
 	}
 	for _, c := range [][3]string{{"w", "gsheets", "prod"}, {"w", "gdocs", "test"}, {"x", "gdocs", "prod"}} {
-		if err := a.openConsent(c[0], c[1], c[2]); err == nil {
+		if err := b.a.openConsent(c[0], c[1], c[2]); err == nil {
 			t.Errorf("%v: no error", c)
 		}
 	}
-	if len(opened) != 1 {
-		t.Fatalf("unknown triples opened %v", opened)
+	if len(b.rec.urls()) != 1 {
+		t.Fatalf("unknown triples opened %v", b.rec.urls())
 	}
 	for _, bad := range []string{"file:///C:/Windows/System32/calc.exe", "calc:", "C:/Windows/notepad.exe", "http://accounts.example/auth", "https://"} {
-		a.consents["w"] = []consentRow{{Site: "gdocs", Env: "prod", ConsentURL: bad}}
-		if err := a.openConsent("w", "gdocs", "prod"); err == nil {
+		r := b.row("gdocs", "x")
+		r.ConsentURL = bad
+		b.gw["w"].rows(r)
+		if err := open(b); err == nil || b.msg("w").Kind != "open" {
 			t.Errorf("%q opened", bad)
 		}
 	}
-	if len(opened) != 1 {
-		t.Fatalf("non-https URLs reached openURL: %v", opened)
+	if len(b.rec.urls()) != 1 {
+		t.Fatalf("non-https URLs reached openURL: %v", b.rec.urls())
 	}
-	a.consents["w"] = []consentRow{{Site: "gdocs", Env: "prod", ConsentURL: "https://held"}}
-	fail = errors.New("explorer failed")
-	if err := a.openConsent("w", "gdocs", "prod"); err == nil || err.Error() != "explorer failed" {
-		t.Fatalf("open failure = %v", err)
+	b.gw["w"].rows(b.row("gdocs", "held"))
+	b.rec.fail = errors.New("explorer failed")
+	if err := open(b); err == nil || err.Error() != "explorer failed" || b.msg("w").Kind != "open" {
+		t.Fatalf("open failure = %v, message %+v", err, b.msg("w"))
+	}
+
+	b = held(t)
+	b.gw["w"].down()
+	if err := open(b); err == nil || len(b.rec.urls()) != 0 || b.msg("w").Title != "Google sign-in for w is not possible now" {
+		t.Fatalf("no answer: err %v opened %v message %+v", err, b.rec.urls(), b.msg("w"))
+	}
+
+	b = held(t)
+	b.gw["w"].rows()
+	if err := open(b); err == nil || len(b.rec.urls()) != 0 || b.msg("w").Kind != "none" {
+		t.Fatalf("link gone: err %v opened %v message %+v", err, b.rec.urls(), b.msg("w"))
+	}
+
+	b = held(t)
+	b.gw["w"].rows(b.row("gdocs", "newer"))
+	if err := open(b); err != nil || !slices.Equal(b.rec.urls(), []string{u + "newer"}) {
+		t.Fatalf("newer link: err %v opened %v", err, b.rec.urls())
+	}
+
+	b = held(t)
+	b.gw["w"].rows(b.row("gsheets", "other"))
+	if err := open(b); err == nil || len(b.rec.urls()) != 0 || b.msg("w").Kind != "" || !slices.Equal(b.links(), []string{"gsheets"}) {
+		t.Fatalf("another site: err %v opened %v message %+v", err, b.rec.urls(), b.msg("w"))
+	}
+
+	b = held(t)
+	b.gw["w"].answer(500, "boom")
+	if err := open(b); err != nil || !slices.Equal(b.rec.urls(), []string{u + "held"}) {
+		t.Fatalf("500: err %v opened %v", err, b.rec.urls())
+	}
+}
+
+// pollConsents asks every workspace's gateway, one after the other.
+func (a *app) pollConsents() {
+	for _, ws := range a.workspaceNames() {
+		a.pollConsent(ws)
 	}
 }
 

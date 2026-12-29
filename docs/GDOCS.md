@@ -94,10 +94,39 @@ consent once in a browser and it keeps the tokens fresh from then on.
   A gateway restart or `/admin/reload` drops it (the next call makes a new one).
 - The consent URL is never written to the audit log or the gateway log.
 - The owner also sees it without the agent: `GET /admin/oauth/consents?workspace=<ws>` (admin token)
-  lists the live, unused consents (`workspace`, `site`, `env`, `consent_url`, `expires_at`), and the
-  desktop app (`ExternalGateway.exe`) polls it every 30 s and shows each as a To-do item "Sign in to
-  Google: <site>/<env>" with a Windows notification; its **Sign in to Google** button opens the link
-  in the default browser (EG0100). Sites sharing one access secret share one consent and one item.
+  lists the live, unused consents (`workspace`, `site`, `env`, `consent_url`, `expires_at`). The
+  desktop app (`ExternalGateway.exe`) asks it every 30 s, or every 5 s after a link was opened from
+  the app (EG0100, EG0131). Sites sharing one access secret share one consent.
+
+**Sign-in prompts in the desktop app:**
+- **Sender.** Notifications come from "External Gateway". The app registers this name per data dir
+  under `HKCU\Software\Classes\AppUserModelId`. If Windows refuses, they come from Windows PowerShell.
+- **Notification.** One per workspace. It names the workspace and the Google site(s). It stays on
+  screen until you dismiss or click it. A newer one of the same workspace replaces it. It is removed
+  after you sign in through a link opened from the app, unless another link of the workspace is still
+  open. If Windows refuses the registration of the click action, the notification has no button,
+  closes by itself and says to open External Gateway.
+- **Click.** The **Sign in to Google** button and the notification body do the same. Neither holds
+  the Google link or a session key. The click uses the app's own link type,
+  `externalgateway-<id>:signin?ws=<ws>`, and starts the app if it is not running. The app then asks
+  the gateway for the links open at that moment:
+  - one link: it opens in the browser;
+  - several: the app opens and its banner lists them;
+  - none: the app opens with "No Google sign-in is open for <ws>". A link lives 10 minutes, so run
+    the program that needs Google again. If the app saw a link end, the message saying so stays
+    instead;
+  - no answer or another failure: the app shows the reason and the next step.
+- **Banner.** It sits above the tabs on every tab, with one line per open link: its end time and a
+  button. If a link ends and the app saw no sign-in, a message stays until a new link appears or you
+  click **Dismiss**. While the gateway does not answer, a message replaces the lines.
+- **Repeat limit (quiet hour).** After one notification for a workspace, the next needs a link that
+  the app first sees 1 hour or more after the latest expiry of all links it saw there. This is
+  kept in `state.json`. Opening a sign-in from the app (the notification or the banner) counts as
+  shown, so no notification follows for it. The **Notifications** tray switch holds notifications
+  back. A held-back one does not count as shown. The switch does not hide the banner.
+- **Do not disturb** hides every Windows notification. To let External Gateway through, add it once
+  to the priority notifications: Settings > System > Notifications > Set priority notifications >
+  Add apps > External Gateway.
 
 ### Option 1: Manual OAuth flow with refresh token
 

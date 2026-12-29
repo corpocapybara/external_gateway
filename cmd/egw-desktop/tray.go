@@ -19,11 +19,8 @@ func (a *app) redeployFromTray(item *systray.MenuItem) {
 	item.SetTitle("Re-deploying...")
 	defer item.Enable()
 	defer item.SetTitle("Re-deploy")
-	if _, err := a.deploy(); err != nil {
-		showToast("External Gateway: re-deploy failed", err.Error())
-		return
-	}
-	showToast("External Gateway", "Re-deployed; the gateways were restarted")
+	_, err := a.deploy()
+	a.redeployDone(err)
 }
 
 func trayReady(a *app) {
@@ -71,6 +68,10 @@ func trayReady(a *app) {
 		}
 		summary.SetTitle(text)
 		systray.SetTooltip("External Gateway - " + text)
+	}
+
+	if a.startClick != "" { // a click started the app: onChange is set by now
+		go a.consentClick(a.startClick)
 	}
 
 	go func() {
