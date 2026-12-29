@@ -90,7 +90,7 @@ func main() {
 	a := &app{
 		buildDir: o.buildDir, installDir: o.installDir, dataDir: o.dataDir, elevated: isElevated(),
 		adminTokens: map[string]string{}, results: map[string]*wsResult{}, notified: map[string]bool{},
-		rechecking: map[string]int{}, startClick: click,
+		rechecking: map[string]int{},
 	}
 
 	if o.helper != "" {
@@ -99,12 +99,8 @@ func main() {
 	}
 
 	os.MkdirAll(a.dataDir, 0700)
-	if !acquireSingleInstance(a.dataDir) {
-		if click != "" {
-			a.forwardClick(click, 10*time.Second, 500*time.Millisecond)
-		} else if !o.tray {
-			a.signalRunningInstance()
-		}
+	forward := func(ws string) { a.forwardClick(registry.CURRENT_USER, ws, 10*time.Second, 500*time.Millisecond) }
+	if !a.claimInstance(click, o.tray, acquireSingleInstance, forward, a.signalRunningInstance) {
 		return
 	}
 

@@ -67,6 +67,21 @@ func parseClick(args []string, id string) (ws string, ok bool) {
 	return q.Get("ws"), true
 }
 
+// claimInstance makes this process the app, keeping the click for trayReady, or
+// hands over to the running one and returns false.
+func (a *app) claimInstance(click string, tray bool, claim func(dataDir string) bool, forward func(ws string), signal func()) bool {
+	if claim(a.dataDir) {
+		a.startClick = click
+		return true
+	}
+	if click != "" {
+		forward(click)
+	} else if !tray {
+		signal()
+	}
+	return false
+}
+
 // forwardWait pauses between two tries; a test replaces it.
 var forwardWait = time.Sleep
 
@@ -74,7 +89,7 @@ var allowSetForegroundWindow = windows.NewLazySystemDLL("user32.dll").NewProc("A
 
 // forwardClick hands a click to the running instance, which may just be starting
 // (EG0131 D4). When none answers within limit, a notification says so.
-func (a *app) forwardClick(ws string, limit, interval time.Duration) bool {
+func (a *app) forwardClick(root registry.Key, ws string, limit, interval time.Duration) bool {
 	allowSetForegroundWindow.Call(uintptr(0xFFFFFFFF)) // ASFW_ANY: the running app may come to the front
 	body, _ := json.Marshal(map[string]string{"ws": ws})
 	deadline := time.Now().Add(limit)
@@ -98,7 +113,7 @@ func (a *app) forwardClick(ws string, limit, interval time.Duration) bool {
 	}
 	id := instanceID(a.dataDir)
 	a.sender = psSender
-	if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\`+senderName(id), registry.QUERY_VALUE); err == nil {
+	if k, err := registry.OpenKey(root, senderKey(id), registry.QUERY_VALUE); err == nil {
 		k.Close()
 		a.sender = senderName(id)
 	}

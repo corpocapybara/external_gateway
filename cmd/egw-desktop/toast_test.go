@@ -296,6 +296,7 @@ func TestForwardClick(t *testing.T) {
 		fmt.Sscanf(url[strings.LastIndex(url, ":")+1:], "%d", &port)
 		os.WriteFile(b.a.dataDir+`\instance.json`, []byte(fmt.Sprintf(`{"port":%d,"session":%q}`, port, session)), 0600)
 	}
+	root := scratchKey(t)
 	old := forwardWait
 	t.Cleanup(func() { forwardWait = old })
 
@@ -305,7 +306,7 @@ func TestForwardClick(t *testing.T) {
 			instance(stale.URL, "stale-session-0123456")
 		}
 		forwardWait = func(time.Duration) { instance(running.URL, "fresh-session-0123456") }
-		if !b.a.forwardClick("w", time.Minute, time.Millisecond) {
+		if !b.a.forwardClick(root, "w", time.Minute, time.Millisecond) {
 			t.Fatalf("%s: not forwarded", before)
 		}
 		if g := <-got; g != `/api/consent-click fresh-session-0123456 {"ws":"w"}` {
@@ -324,7 +325,7 @@ func TestForwardClick(t *testing.T) {
 	go b.a.serve(l)
 	instance("http://127.0.0.1:"+fmt.Sprint(b.a.port), b.a.session)
 	entered, release := b.gw["w"].block()
-	if !b.a.forwardClick("w", time.Minute, time.Millisecond) {
+	if !b.a.forwardClick(root, "w", time.Minute, time.Millisecond) {
 		t.Fatal("not forwarded to the app")
 	}
 	<-entered
@@ -334,15 +335,74 @@ func TestForwardClick(t *testing.T) {
 	close(release)
 	<-b.rec.shown
 
+	// Nobody answers: one try within a limit of 0, so no wait, and the notification
+	// goes under the app's own name when that is registered.
 	os.Remove(b.a.dataDir + `\instance.json`)
-	b.rec.reset()
-	if b.a.forwardClick("w", 30*time.Millisecond, 10*time.Millisecond) {
-		t.Fatal("forwarded without an instance")
+	forwardWait = func(time.Duration) { t.Error("waited past the limit") }
+	for _, registered := range []bool{false, true} {
+		want := psSender
+		if registered {
+			if err := registerSender(root, instanceID(b.a.dataDir)); err != nil {
+				t.Fatal(err)
+			}
+			want = "ExternalGateway." + instanceID(b.a.dataDir)
+		}
+		b.rec.reset()
+		if b.a.forwardClick(root, "w", 0, time.Millisecond) {
+			t.Fatal("forwarded without an instance")
+		}
+		raised := b.rec.toasts()
+		if len(raised) != 1 || raised[0].sender != want ||
+			raised[0].spec.Body != "External Gateway does not answer. Quit it in the tray and start it again." {
+			t.Fatalf("registered %v: raised %+v", registered, raised)
+		}
 	}
-	raised := b.rec.toasts()
-	if len(raised) != 1 || raised[0].sender != psSender ||
-		raised[0].spec.Body != "External Gateway does not answer. Quit it in the tray and start it again." {
-		t.Fatalf("raised %+v", raised)
+}
+
+// What main does with a click, with the mutex held by another instance or free.
+func TestClickClaim(t *testing.T) {
+	for _, c := range []struct {
+		name, click, forwarded, startClick string
+		tray, free                         bool
+		signals                            int
+	}{
+		{name: "a click, the app runs", click: "w", tray: true, forwarded: "w"},
+		{name: "a click, no app", click: "w", tray: true, free: true, startClick: "w"},
+		{name: "a second start", signals: 1},
+		{name: "a second start in the tray", tray: true},
+		{name: "a first start", free: true},
+	} {
+		a := &app{dataDir: "d"}
+		forwarded, signals := "", 0
+		got := a.claimInstance(c.click, c.tray, func(dir string) bool { return c.free && dir == "d" },
+			func(ws string) { forwarded = ws }, func() { signals++ })
+		if got != c.free || forwarded != c.forwarded || a.startClick != c.startClick || signals != c.signals {
+			t.Errorf("%s: %v forwarded %q start %q signals %d", c.name, got, forwarded, a.startClick, signals)
+		}
+	}
+}
+
+// The scripts PowerShell gets (never run here).
+func TestToastScript(t *testing.T) {
+	const sender = "ExternalGateway.0123456789abcdef"
+	show := toastScript(sender, toastSpec{Title: "t", Body: "b", Tag: "tag1", Group: "signin"})
+	for _, want := range []string{"CreateToastNotifier('" + sender + "').Show($t)", "$t.Tag = 'tag1'\n", "$t.Group = 'signin'\n"} {
+		if !strings.Contains(show, want) {
+			t.Errorf("script lacks %q: %s", want, show)
+		}
+	}
+	if strings.Contains(show, psSender) {
+		t.Error("the present sender in the script")
+	}
+	if plain := toastScript(sender, toastSpec{}); strings.Contains(plain, "$t.Tag") || strings.Contains(plain, "$t.Group") {
+		t.Errorf("a plain notification is tagged: %s", plain)
+	}
+	want := "History.Remove('" + toastTag("w") + "', 'signin', '" + sender + "')"
+	if remove := removeScript(sender, "w"); !strings.Contains(remove, want) {
+		t.Errorf("remove script lacks %q: %s", want, remove)
+	}
+	if got := psQuote("a'b\u2018c\u2019d\u201ae\u201bf"); got != "'a''b\u2018\u2018c\u2019\u2019d\u201a\u201ae\u201b\u201bf'" {
+		t.Errorf("psQuote %q", got)
 	}
 }
 

@@ -34,6 +34,7 @@ type recorder struct {
 	mu      sync.Mutex
 	raised  []raised
 	removed []string
+	by      []string // the sender of each removal
 	opened  []string
 	ui      int
 	fail    error
@@ -44,7 +45,7 @@ type recorder struct {
 func (r *recorder) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.raised, r.removed, r.opened, r.ui = nil, nil, nil, 0
+	r.raised, r.removed, r.by, r.opened, r.ui = nil, nil, nil, nil, 0
 }
 
 func (r *recorder) toasts() []raised { r.mu.Lock(); defer r.mu.Unlock(); return slices.Clone(r.raised) }
@@ -69,10 +70,11 @@ func record(t *testing.T) *recorder {
 		defer r.mu.Unlock()
 		r.raised = append(r.raised, raised{sender, s})
 	}
-	removeToast = func(_, ws string) {
+	removeToast = func(sender, ws string) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.removed = append(r.removed, ws)
+		r.by = append(r.by, sender)
 	}
 	openURL = func(u string) error {
 		r.mu.Lock()
@@ -220,6 +222,9 @@ func newBench(t *testing.T, workspaces ...string) *bench {
 	return b
 }
 
+// stopService makes every service a stopped one; only a check of the app sees it.
+func stopService() { serviceState = func(string) (bool, string) { return true, "stopped" } }
+
 // stopped makes the service of ws a stopped one, with a check result saying so.
 func (b *bench) stopped(ws string) {
 	serviceState = func(string) (bool, string) { return true, "stopped" }
@@ -321,7 +326,7 @@ func TestConsentNoticeClick(t *testing.T) {
 	}{
 		{"empty list", "none", "No Google sign-in is open for w", "A sign-in link lives 10 minutes.", func(b *bench) {}, 0},
 		{"gateway down", "fetch", "Google sign-in for w is not possible now", "The gateway egw-w does not answer, and a sign-in needs it.",
-			func(b *bench) { b.gw["w"].down(); b.stopped("w") }, 0},
+			func(b *bench) { b.gw["w"].down(); stopService() }, 0},
 		{"401", "fetch", "The Google sign-in for w could not be opened", "The gateway refused the admin token of w. Set it on the w tab. An open sign-in then appears here.",
 			func(b *bench) { b.gw["w"].answer(401, "") }, 0},
 		{"404", "fetch", "could not be opened", "The gateway egw-w is too old to list sign-ins. Re-deploy it from the tray menu. An open sign-in",
@@ -577,6 +582,9 @@ func TestConsentWatch(t *testing.T) {
 	b.pass(time.Minute)
 	b.poll("w")
 	removed(b, 1, "opened then gone")
+	if !slices.Equal(b.rec.by, []string{"own"}) || !slices.Equal(b.rec.gone(), []string{"w"}) {
+		t.Errorf("removed %v under %v", b.rec.gone(), b.rec.by)
+	}
 
 	b, r := opened(t)
 	other := b.row("gsheets", "b")
@@ -625,6 +633,16 @@ func TestConsentWatch(t *testing.T) {
 	}{{5, nil}, {10, nil}, {15, all}, {20, nil}, {40, nil}, {45, all}, {50, nil}} {
 		if got := due(c.s); !slices.Equal(got, c.want) {
 			t.Errorf("none opened, at %d s: %v", c.s, got)
+		}
+	}
+	// A long gap (the machine slept) gives one full round, not one per tick.
+	b.a.scheduleConsents(at)
+	for _, c := range []struct {
+		s    int
+		want []string
+	}{{600, all}, {605, nil}, {625, nil}, {630, all}} {
+		if got := due(c.s); !slices.Equal(got, c.want) {
+			t.Errorf("after a gap, at %d s: %v", c.s, got)
 		}
 	}
 	b.a.scheduleConsents(at)
@@ -757,7 +775,7 @@ func TestConsentMessages(t *testing.T) {
 	// No answer while a link is held: the message replaces its line.
 	noAnswer := func(t *testing.T) (*bench, consentRow) {
 		b, r := held(t, "w")
-		b.stopped("w")
+		stopService()
 		b.gw["w"].down()
 		b.a.pollConsent("w")
 		if m := b.msg("w"); m.Title != "Google sign-in for w is not possible now" || len(b.links()) != 0 || !b.hasStart() {
@@ -944,5 +962,200 @@ func TestNotifySeparatesConsent(t *testing.T) {
 	b.poll("w", b.row("gdocs", "c"))
 	if n := len(b.rec.toasts()); n != 1 {
 		t.Fatalf("raised %d, want only the first", n)
+	}
+}
+
+func TestConsentAnswerAfterNoAnswer(t *testing.T) {
+	answers := []struct {
+		name string
+		set  func(b *bench)
+	}{
+		{"401", func(b *bench) { b.gw["w"].answer(401, "") }},
+		{"500", func(b *bench) { b.gw["w"].answer(500, "") }},
+		{"unreadable", func(b *bench) { b.gw["w"].answer(200, "?") }},
+		{"no token", func(b *bench) {
+			b.gw["w"].ok()
+			os.Remove(filepath.Join(b.a.buildDir, "agent-keys.txt"))
+		}},
+	}
+	for _, c := range answers {
+		for _, covered := range []bool{false, true} {
+			b := newBench(t, "w")
+			b.poll("w", b.row("gdocs", "a"))
+			if covered { // one link ended, another is held
+				b.pass(9 * time.Minute)
+				b.poll("w", b.a.consents["w"][0], b.row("gsheets", "b"))
+				b.pass(2 * time.Minute)
+				b.a.endExpired(b.now())
+			}
+			b.gw["w"].down()
+			b.a.pollConsent("w")
+			if b.msg("w").Title != "Google sign-in for w is not possible now" || len(b.links()) != 0 {
+				t.Fatalf("%s: not down: %+v", c.name, b.msg("w"))
+			}
+			c.set(b)
+			b.a.pollConsent("w")
+			want := ""
+			if covered {
+				want = msgEnded
+			}
+			if m := b.msg("w"); m.Kind != want || len(b.links()) != 1 || strings.Contains(m.Text, "does not answer") {
+				t.Errorf("%s covered %v: %+v links %v", c.name, covered, m, b.links())
+			}
+			b.pass(11 * time.Minute)
+			b.a.endExpired(b.now())
+			if m := b.msg("w"); m.Kind != msgEnded {
+				t.Errorf("%s covered %v: after the expiry %+v", c.name, covered, m)
+			}
+		}
+	}
+	// The banner's button gets the answer too.
+	b := newBench(t, "w")
+	b.poll("w", b.row("gdocs", "a"))
+	b.gw["w"].down()
+	b.a.pollConsent("w")
+	b.gw["w"].answer(500, "")
+	if err := b.a.openConsent("w", "gdocs", "prod"); err != nil {
+		t.Fatal(err)
+	}
+	if b.msg("w").Kind != "" || len(b.links()) != 1 {
+		t.Errorf("button: %+v links %v", b.msg("w"), b.links())
+	}
+}
+
+// A poll of one workspace that ends another's link tells the page and the tray.
+func TestConsentChangedForAnotherWorkspace(t *testing.T) {
+	b := newBench(t, "w", "v")
+	b.poll("v", b.row("gdocs", "v"))
+	b.poll("w")
+	changes := 0
+	b.a.onChange = func() { changes++ }
+	b.pass(11 * time.Minute)
+	b.a.pollConsent("w")
+	if changes != 1 {
+		t.Fatalf("changes %d", changes)
+	}
+}
+
+func TestConsentTodosOpened(t *testing.T) {
+	for name, open := range map[string]func(b *bench){
+		"click":  func(b *bench) { b.a.consentClick("w") },
+		"button": func(b *bench) { b.a.openConsent("w", "gdocs", "prod") },
+	} {
+		b := newBench(t, "w")
+		b.poll("w", b.row("gdocs", "a"))
+		if list := b.a.todos(); len(list) != 1 || list[0].Opened {
+			t.Fatalf("%s before: %+v", name, list)
+		}
+		open(b)
+		if list := b.a.todos(); len(list) != 1 || !list[0].Opened || !strings.HasPrefix(list[0].Detail, "Finish the sign-in") {
+			t.Errorf("%s after: %+v", name, list)
+		}
+	}
+}
+
+func TestConsentClickLock(t *testing.T) {
+	for name, act := range map[string]func(b *bench){
+		"click":  func(b *bench) { b.a.consentClick("w") },
+		"button": func(b *bench) { b.a.openConsent("w", "gdocs", "prod") },
+	} {
+		b := newBench(t, "w")
+		b.gw["w"].rows(b.row("gdocs", "a"))
+		changes := 0
+		b.a.onChange = func() { changes++ }
+		entered, release := b.gw["w"].block()
+		done := make(chan struct{})
+		go func() { act(b); close(done) }()
+		<-entered
+		// While it asks the gateway, no second click can run.
+		if b.a.clickMu.TryLock() {
+			b.a.clickMu.Unlock()
+			t.Errorf("%s: not serialized", name)
+		}
+		close(release)
+		<-done
+		if changes != 1 {
+			t.Errorf("%s: changed called %d times", name, changes)
+		}
+	}
+}
+
+func TestConsentOpenClearsMessage(t *testing.T) {
+	for name, open := range map[string]func(b *bench){
+		"click":  func(b *bench) { b.a.consentClick("w") },
+		"button": func(b *bench) { b.a.openConsent("w", "gdocs", "prod") },
+	} {
+		b := newBench(t, "w")
+		b.gw["w"].rows(b.row("gdocs", "a"))
+		b.rec.fail = errors.New("x")
+		open(b)
+		if b.msg("w").Kind != msgOpen {
+			t.Fatalf("%s: %+v", name, b.msg("w"))
+		}
+		b.rec.fail = nil
+		open(b)
+		if m := b.msg("w"); m.Kind != "" {
+			t.Errorf("%s: kept %+v", name, m)
+		}
+	}
+}
+
+func TestConsentHTTP(t *testing.T) {
+	b := newBench(t, "w")
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	b.a.port, b.a.session = l.Addr().(*net.TCPAddr).Port, "real-session-0123456789"
+	go b.a.serve(l)
+	call := func(path, body string) (int, []byte) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d%s", b.a.port, path), strings.NewReader(body))
+		req.Header.Set("X-Session", b.a.session)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, data
+	}
+	type overview struct {
+		Todos    []todo                   `json:"todos"`
+		Messages map[string]signinMessage `json:"messages"`
+	}
+	get := func() (o overview) {
+		t.Helper()
+		code, data := call("/api/overview", "{}")
+		if code != 200 || json.Unmarshal(data, &o) != nil {
+			t.Fatalf("overview %d %s", code, data)
+		}
+		return o
+	}
+	b.poll("w", b.row("gdocs", "a"))
+	if code, data := call("/api/oauth-consent/open", `{"ws":"w","site":"gdocs","env":"prod"}`); code != 200 ||
+		!slices.Equal(b.rec.urls(), []string{"https://accounts.example/a"}) {
+		t.Fatalf("open %d %s %v", code, data, b.rec.urls())
+	}
+	if code, data := call("/api/oauth-consent/open", `{"ws":"../w","site":"gdocs","env":"prod"}`); code != 400 || !strings.Contains(string(data), "invalid workspace") {
+		t.Errorf("open invalid: %d %s", code, data)
+	}
+	if o := get(); len(o.Todos) != 1 || !o.Todos[0].Opened || o.Todos[0].Until == "" || len(o.Messages) != 0 {
+		t.Fatalf("overview %+v", o)
+	}
+	b.pass(11 * time.Minute)
+	if o := get(); len(o.Todos) != 0 || o.Messages["w"].Kind != msgEnded || o.Messages["w"].Title == "" || o.Messages["w"].Text == "" {
+		t.Fatalf("overview after the end %+v", o)
+	}
+	if code, _ := call("/api/signin-message/dismiss", `{"ws":"../w"}`); code != 400 {
+		t.Errorf("dismiss invalid: %d", code)
+	}
+	if code, _ := call("/api/signin-message/dismiss", `{"ws":"w"}`); code != 200 || len(get().Messages) != 0 {
+		t.Errorf("dismiss: %d %+v", code, get().Messages)
+	}
+	b.a.consentClick("elsewhere")
+	if code, _ := call("/api/signin-message/dismiss", `{"ws":""}`); code != 200 || len(get().Messages) != 0 {
+		t.Errorf("dismiss unknown: %d %+v", code, get().Messages)
 	}
 }

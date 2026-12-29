@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/base64"
+	"log"
 	"net/url"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,9 @@ func absPath(p string) string {
 func senderName(id string) string { return "ExternalGateway." + id }
 func linkType(id string) string   { return "externalgateway-" + id }
 
+// senderKey is the registry key, under a root, that names a sender.
+func senderKey(id string) string { return `Software\Classes\AppUserModelId\` + senderName(id) }
+
 func setStrings(root registry.Key, path string, values ...[2]string) error {
 	k, _, err := registry.CreateKey(root, path, registry.SET_VALUE)
 	if err != nil {
@@ -52,7 +56,7 @@ func setStrings(root registry.Key, path string, values ...[2]string) error {
 
 // registerSender makes Windows show the notifications as "External Gateway" (EG0131 D2).
 func registerSender(root registry.Key, id string) error {
-	return setStrings(root, `Software\Classes\AppUserModelId\`+senderName(id), [2]string{"DisplayName", "External Gateway"})
+	return setStrings(root, senderKey(id), [2]string{"DisplayName", "External Gateway"})
 }
 
 // clickCommand starts this instance with the link as a plain argument: flag parsing stops at "--".
@@ -74,10 +78,16 @@ func registerClick(root registry.Key, id, exe, dataDir, buildDir, installDir str
 func (a *app) register(root registry.Key, exe string) {
 	id := instanceID(a.dataDir)
 	a.sender, a.clickID = psSender, ""
-	if registerSender(root, id) == nil {
+	if err := registerSender(root, id); err != nil {
+		log.Printf("register the notification sender: %v", err)
+	} else {
 		a.sender = senderName(id)
 	}
-	if exe != "" && registerClick(root, id, exe, absPath(a.dataDir), absPath(a.buildDir), absPath(a.installDir)) == nil {
+	if exe == "" {
+		log.Print("register the click action: the executable's path is unknown")
+	} else if err := registerClick(root, id, exe, absPath(a.dataDir), absPath(a.buildDir), absPath(a.installDir)); err != nil {
+		log.Printf("register the click action: %v", err)
+	} else {
 		a.clickID = id
 	}
 }
@@ -152,9 +162,11 @@ $t = New-Object Windows.UI.Notifications.ToastNotification $x
 var raiseToast = func(sender string, t toastSpec) { runPowerShell(toastScript(sender, t)) }
 
 // removeToast takes the sign-in notification of ws away; a test replaces it.
-var removeToast = func(sender, ws string) {
-	runPowerShell(toastTypes + "[Windows.UI.Notifications.ToastNotificationManager]::History.Remove(" +
-		psQuote(toastTag(ws)) + ", " + psQuote(toastGroup) + ", " + psQuote(sender) + ")")
+var removeToast = func(sender, ws string) { runPowerShell(removeScript(sender, ws)) }
+
+func removeScript(sender, ws string) string {
+	return toastTypes + "[Windows.UI.Notifications.ToastNotificationManager]::History.Remove(" +
+		psQuote(toastTag(ws)) + ", " + psQuote(toastGroup) + ", " + psQuote(sender) + ")"
 }
 
 func toastTag(ws string) string { return sha256Hex(ws)[:16] }

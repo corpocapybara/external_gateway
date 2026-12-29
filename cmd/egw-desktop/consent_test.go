@@ -20,20 +20,27 @@ import (
 
 func TestConsentParse(t *testing.T) {
 	body := []byte(`{"consents":[{"workspace":"w","site":"gdocs","env":"prod","consent_url":"https://accounts.example/auth?x=1","expires_at":"2026-12-12T10:10:00Z"}]}`)
-	rows := parseConsents(200, body)
-	if len(rows) != 1 || rows[0].Site != "gdocs" || rows[0].Env != "prod" || rows[0].ConsentURL != "https://accounts.example/auth?x=1" ||
+	rows, res := parseConsents(200, body)
+	if res != (fetchResult{}) || len(rows) != 1 || rows[0].Site != "gdocs" || rows[0].Env != "prod" || rows[0].ConsentURL != "https://accounts.example/auth?x=1" ||
 		!rows[0].ExpiresAt.Equal(time.Date(2026, 12, 12, 10, 10, 0, 0, time.UTC)) {
-		t.Fatalf("200 rows = %+v", rows)
+		t.Fatalf("200 rows = %+v %+v", rows, res)
 	}
-	if rows := parseConsents(200, []byte(`{"consents":[]}`)); len(rows) != 0 {
-		t.Fatalf("empty = %+v", rows)
+	if rows, res := parseConsents(200, []byte(`{"consents":[]}`)); len(rows) != 0 || res != (fetchResult{}) {
+		t.Fatalf("empty = %+v %+v", rows, res)
 	}
 	for _, c := range []struct {
 		status int
 		body   string
-	}{{404, "unknown admin endpoint\n"}, {405, "GET required"}, {500, "boom"}, {401, "unauthorized"}, {200, "not json"}} {
-		if rows := parseConsents(c.status, []byte(c.body)); rows != nil {
-			t.Errorf("status %d body %q = %+v, want nil", c.status, c.body, rows)
+		want   fetchResult
+	}{
+		{404, "unknown admin endpoint\n", fetchResult{reason: reason404}},
+		{405, "GET required", fetchResult{reason: reasonStatus, code: 405}},
+		{500, "boom", fetchResult{reason: reasonStatus, code: 500}},
+		{401, "unauthorized", fetchResult{reason: reason401}},
+		{200, "not json", fetchResult{reason: reasonUnreadable}},
+	} {
+		if rows, res := parseConsents(c.status, []byte(c.body)); rows != nil || res != c.want {
+			t.Errorf("status %d body %q = %+v %+v", c.status, c.body, rows, res)
 		}
 	}
 }
@@ -204,6 +211,13 @@ func TestConsentOpen(t *testing.T) {
 	b.gw["w"].answer(500, "boom")
 	if err := open(b); err != nil || !slices.Equal(b.rec.urls(), []string{u + "held"}) {
 		t.Fatalf("500: err %v opened %v", err, b.rec.urls())
+	}
+}
+
+// pollConsents asks every workspace's gateway, one after the other.
+func (a *app) pollConsents() {
+	for _, ws := range a.workspaceNames() {
+		a.pollConsent(ws)
 	}
 }
 

@@ -3,11 +3,23 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// The kinds of a banner message.
+const (
+	msgEnded = "ended"
+	msgOpen  = "open"
+	msgNone  = "none"
+	msgFetch = "fetch"
+)
+
+// unknownWSKey holds the message for a workspace the app does not have.
+const unknownWSKey = ""
 
 // signinMessage is one message of the banner, as the page gets it (EG0131 D6).
 type signinMessage struct {
@@ -37,7 +49,7 @@ type signinMsg struct {
 }
 
 func (m *signinMsg) isNoAnswer() bool {
-	return m != nil && m.kind == "fetch" && m.reason == reasonNoAnswer
+	return m != nil && m.kind == msgFetch && m.reason == reasonNoAnswer
 }
 
 func (a *app) setMessageLocked(ws string, m *signinMsg) {
@@ -50,8 +62,8 @@ func (a *app) setMessageLocked(ws string, m *signinMsg) {
 
 func (a *app) addEndedLocked(ws string, r consentRow, others []consentRow) {
 	m := a.messages[ws]
-	if m == nil || m.kind != "ended" {
-		m = &signinMsg{kind: "ended"}
+	if m == nil || m.kind != msgEnded {
+		m = &signinMsg{kind: msgEnded}
 		a.messages[ws] = m
 	}
 	m.links = append(m.links, endedLink{r.Site, r.Env, r.ExpiresAt})
@@ -63,8 +75,8 @@ func (a *app) addEndedLocked(ws string, r consentRow, others []consentRow) {
 
 // noneLocked says that no sign-in is open; an ended message says more and stays.
 func (a *app) noneLocked(ws string) {
-	if m := a.messages[ws]; m == nil || m.kind != "ended" {
-		a.messages[ws] = &signinMsg{kind: "none"}
+	if m := a.messages[ws]; m == nil || m.kind != msgEnded {
+		a.messages[ws] = &signinMsg{kind: msgNone}
 	}
 }
 
@@ -73,24 +85,24 @@ func (a *app) answeredLocked(ws string, listed map[string]bool) {
 	m := a.messages[ws]
 	switch {
 	case m == nil:
-	case m.kind == "open":
+	case m.kind == msgOpen:
 		if !listed[m.url] {
 			delete(a.messages, ws)
 		}
 	case len(listed) == 0:
-		if m.kind != "fetch" {
+		if m.kind != msgFetch {
 			return
 		}
 		if m.covered != nil {
 			a.messages[ws] = m.covered
 		} else {
-			a.messages[ws] = &signinMsg{kind: "none"}
+			a.messages[ws] = &signinMsg{kind: msgNone}
 		}
 	default:
-		if m.kind == "fetch" {
+		if m.kind == msgFetch {
 			m = m.covered
 		}
-		if m != nil && m.kind != "ended" {
+		if m != nil && m.kind != msgEnded {
 			m = nil
 		}
 		if m != nil {
@@ -118,7 +130,7 @@ func buildMessage(ws string, m *signinMsg, open, shown bool) signinMessage {
 	out := signinMessage{Kind: m.kind}
 	const again = "run the program that needs it again: a new link then appears here."
 	switch m.kind {
-	case "ended":
+	case msgEnded:
 		var names []string
 		var last time.Time
 		for _, l := range m.links {
@@ -137,10 +149,10 @@ func buildMessage(ws string, m *signinMsg, open, shown bool) signinMessage {
 			out.Text += "No link is open now; a link lives 10 minutes. "
 		}
 		out.Text += "If Google access still fails, " + again
-	case "none":
+	case msgNone:
 		out.Title = "No Google sign-in is open for " + ws
 		out.Text = "A sign-in link lives 10 minutes. This one has ended or was already used, or the gateway was restarted. If Google access still fails, " + again
-	case "open":
+	case msgOpen:
 		out.Title = "The Google sign-in for " + ws + ": " + m.site + "/" + m.env + " could not be opened"
 		if m.err == "" {
 			out.Text = "The sign-in link is not an https address, so it was not opened. Check auth_uri in the Google client JSON of " +
@@ -217,6 +229,9 @@ func (a *app) apiSigninDismiss(r *http.Request) (interface{}, error) {
 	}
 	if err := decode(r, &req); err != nil {
 		return nil, err
+	}
+	if req.WS != unknownWSKey && !validName.MatchString(req.WS) {
+		return nil, fmt.Errorf("invalid workspace")
 	}
 	a.dismissMessage(req.WS)
 	return ok(), nil
