@@ -165,12 +165,13 @@ func (a *app) applyConsents(ws string, rows []consentRow, res fetchResult, now t
 	return e
 }
 
-// gatewayAnsweredLocked ends "no answer" after an HTTP error answer, or a missing
-// token with the gateway up: the links are shown again (the table of EG0131 D10).
+// gatewayAnsweredLocked ends "no answer" after an HTTP error answer, a missing
+// token with the gateway up, or an unreadable workspace config: the links are
+// shown again (the table of EG0131 D10).
 // A valid answer does the same in storeRowsLocked.
 func (a *app) gatewayAnsweredLocked(ws, reason string) {
 	switch reason {
-	case reasonToken, reason401, reason404, reasonStatus, reasonUnreadable:
+	case reasonToken, reason401, reason404, reasonStatus, reasonUnreadable, reasonConfig:
 	default:
 		return
 	}

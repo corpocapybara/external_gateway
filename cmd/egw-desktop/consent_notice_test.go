@@ -973,6 +973,9 @@ func TestConsentAnswerAfterNoAnswer(t *testing.T) {
 		{"401", func(b *bench) { b.gw["w"].answer(401, "") }},
 		{"500", func(b *bench) { b.gw["w"].answer(500, "") }},
 		{"unreadable", func(b *bench) { b.gw["w"].answer(200, "?") }},
+		{"config", func(b *bench) {
+			os.WriteFile(filepath.Join(b.a.buildDir, "config.w.yaml"), []byte("server: [\n"), 0600)
+		}},
 		{"no token", func(b *bench) {
 			b.gw["w"].ok()
 			os.Remove(filepath.Join(b.a.buildDir, "agent-keys.txt"))
