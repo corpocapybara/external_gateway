@@ -34,27 +34,29 @@ func (a *app) serve(l net.Listener) error {
 		w.Write(uiHTML)
 	})
 	api := map[string]handler{
-		"/api/overview":           a.apiOverview,
-		"/api/check":              a.apiCheck,
-		"/api/status":             a.apiStatus,
-		"/api/test":               a.apiTest,
-		"/api/save":               a.apiSave,
-		"/api/admin-token":        a.apiAdminToken,
-		"/api/admin-regenerate":   a.apiAdminRegenerate,
-		"/api/service":            a.apiService,
-		"/api/deploy":             a.apiDeploy,
-		"/api/publish":            a.apiPublish,
-		"/api/capabilities":       a.apiCapabilities,
-		"/api/capability/add":     a.apiCapabilityAdd,
-		"/api/capability/grants":  a.apiCapabilityGrants,
-		"/api/capability/remove":  a.apiCapabilityRemove,
-		"/api/service/add":        a.apiServiceAdd,
-		"/api/service/disable":    a.apiServiceDisable,
-		"/api/agents":             a.apiAgents,
-		"/api/agent/regenerate":   a.apiAgentRegenerate,
-		"/api/agent/add":          a.apiAgentAdd,
-		"/api/settings":           a.apiSettings,
-		"/api/oauth-consent/open": a.apiConsentOpen,
+		"/api/overview":               a.apiOverview,
+		"/api/check":                  a.apiCheck,
+		"/api/status":                 a.apiStatus,
+		"/api/test":                   a.apiTest,
+		"/api/save":                   a.apiSave,
+		"/api/admin-token":            a.apiAdminToken,
+		"/api/admin-regenerate":       a.apiAdminRegenerate,
+		"/api/service":                a.apiService,
+		"/api/deploy":                 a.apiDeploy,
+		"/api/publish":                a.apiPublish,
+		"/api/capabilities":           a.apiCapabilities,
+		"/api/capability/add":         a.apiCapabilityAdd,
+		"/api/capability/grants":      a.apiCapabilityGrants,
+		"/api/capability/remove":      a.apiCapabilityRemove,
+		"/api/service/add":            a.apiServiceAdd,
+		"/api/service/disable":        a.apiServiceDisable,
+		"/api/agents":                 a.apiAgents,
+		"/api/agent/regenerate":       a.apiAgentRegenerate,
+		"/api/agent/add":              a.apiAgentAdd,
+		"/api/settings":               a.apiSettings,
+		"/api/oauth-consent/open":     a.apiConsentOpen,
+		"/api/consent-click":          a.apiConsentClick,
+		"/api/signin-message/dismiss": a.apiSigninDismiss,
 		"/api/open-window": func(*http.Request) (interface{}, error) {
 			go a.openUI()
 			return ok(), nil
@@ -97,6 +99,9 @@ func decode(r *http.Request, v interface{}) error {
 }
 
 func (a *app) apiOverview(*http.Request) (interface{}, error) {
+	if a.endExpired(a.clock()) {
+		a.changed()
+	}
 	var infos []workspaceInfo
 	for _, ws := range a.workspaceNames() {
 		a.mu.Lock()
@@ -121,7 +126,7 @@ func (a *app) apiOverview(*http.Request) (interface{}, error) {
 	return map[string]interface{}{
 		"workspaces": infos, "todos": a.todos(), "last_check": lastText, "checking": checking,
 		"elevated": a.elevated, "build_dir": a.buildDir, "install_dir": a.installDir, "data_dir": a.dataDir,
-		"settings": st, "autostart": autostartEnabled(),
+		"settings": st, "autostart": autostartEnabled(), "messages": a.signinMessages(),
 	}, nil
 }
 

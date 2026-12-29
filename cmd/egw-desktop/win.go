@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -40,7 +38,8 @@ func relaunchElevated(args []string) error {
 	return windows.ShellExecute(0, verb, file, params, dir, windows.SW_HIDE)
 }
 
-func serviceState(name string) (installed bool, state string) {
+// serviceState is a variable so that a test can stand in a stopped service.
+var serviceState = func(name string) (installed bool, state string) {
 	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return false, "unknown (" + err.Error() + ")"
@@ -151,10 +150,14 @@ var instanceMutex windows.Handle
 
 // acquireSingleInstance holds a per-user, per-data-dir mutex for the lifetime of the process.
 func acquireSingleInstance(dataDir string) bool {
-	name, _ := windows.UTF16PtrFromString(`Local\ExternalGateway-` + sha256Hex(strings.ToLower(dataDir))[:16])
+	name, _ := windows.UTF16PtrFromString(`Local\ExternalGateway-` + instanceID(dataDir))
 	h, err := windows.CreateMutex(nil, false, name)
 	if err == windows.ERROR_ALREADY_EXISTS {
 		windows.CloseHandle(h)
+		return false
+	}
+	// An unelevated process is refused the mutex of an elevated instance: it is held.
+	if err == windows.ERROR_ACCESS_DENIED {
 		return false
 	}
 	instanceMutex = h
@@ -197,24 +200,4 @@ func setAutostart(on bool) error {
 func xmlEscape(s string) string {
 	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 	return r.Replace(s)
-}
-
-// showToast raises a Windows notification through Windows PowerShell's registered app id.
-func showToast(title, body string) {
-	xml := "<toast><visual><binding template='ToastGeneric'><text>" + xmlEscape(title) + "</text><text>" + xmlEscape(body) + "</text></binding></visual></toast>"
-	script := `[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-$x = New-Object Windows.Data.Xml.Dom.XmlDocument
-$x.LoadXml('` + strings.ReplaceAll(xml, "'", "''") + `')
-$t = New-Object Windows.UI.Notifications.ToastNotification $x
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($t)`
-	u := utf16.Encode([]rune(script))
-	b := make([]byte, len(u)*2)
-	for i, c := range u {
-		b[i*2] = byte(c)
-		b[i*2+1] = byte(c >> 8)
-	}
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", base64.StdEncoding.EncodeToString(b))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	cmd.Start()
 }

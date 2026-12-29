@@ -8,6 +8,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -17,6 +18,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 type settings struct {
@@ -43,9 +46,24 @@ type app struct {
 	checkAgain  bool // checkAll was asked for during a run
 	rechecking  map[string]int
 	onChange    func()
-	// consents are the pending Google consents per workspace, from the 30 s poll (EG0100).
-	consents       map[string][]consentRow
-	consentPolling bool
+	// consents are the pending Google consents per workspace, from the poll (EG0100).
+	consents map[string][]consentRow
+	// The rest of the sign-in state (EG0131), all under mu; the maps are made on first use.
+	consentDown       map[string]bool // the gateway does not answer: its links are not shown
+	consentWatch      map[string]map[string]*consentLink
+	consentPolling    map[string]bool
+	consentSeq        map[string]int // counts the clicks' answers, so that an older poll gives way
+	consentNext       time.Time      // the next full round
+	messages          map[string]*signinMsg
+	noAnswerDismissed map[string]bool
+	quiet             map[string]quietEntry
+	clickMu           sync.Mutex // one click at a time
+	now               func() time.Time
+	afterPoll         func(ws string)
+
+	sender     string // the app id the notifications are sent under
+	clickID    string // the instance id of the registered link type; "" without one
+	startClick string // the click that started this process
 }
 
 type instanceFile struct {
@@ -54,53 +72,55 @@ type instanceFile struct {
 }
 
 func main() {
-	exeDir := "."
-	if exe, err := os.Executable(); err == nil {
-		exeDir = filepath.Dir(exe)
+	o, err := parseFlags(os.Args[1:], os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return
 	}
-	buildDir := flag.String("build-dir", exeDir, "external_gateway checkout (config.<ws>.yaml, operations.<ws>.yaml, agent-keys.txt, deploy\\)")
-	installDir := flag.String("install-dir", `C:\Program Files\external_gateway`, "gateway install dir (<ws>\\config.yaml)")
-	tray := flag.Bool("tray", false, "start in the tray without opening the window")
-	helper := flag.String("helper", "", "internal: elevated helper action")
-	result := flag.String("result", "", "internal: helper result file")
-	ws := flag.String("ws", "", "internal: helper workspace")
-	action := flag.String("action", "", "internal: helper service action")
-	restart := flag.Bool("restart", false, "internal: helper restarts the service after publishing")
-	port := flag.Int("port", 0, "UI port (default: random)")
-	dataDir := flag.String("data-dir", filepath.Join(os.Getenv("APPDATA"), "ExternalGateway"), "settings, state and backups")
-	flag.Parse()
+	if err != nil {
+		os.Exit(2)
+	}
+	click := ""
+	if len(o.args) > 0 {
+		var ok bool
+		if click, ok = parseClick(o.args, instanceID(o.dataDir)); !ok {
+			return // not this instance's link: no effect at all
+		}
+	}
 
 	a := &app{
-		buildDir: *buildDir, installDir: *installDir, dataDir: *dataDir, elevated: isElevated(),
+		buildDir: o.buildDir, installDir: o.installDir, dataDir: o.dataDir, elevated: isElevated(),
 		adminTokens: map[string]string{}, results: map[string]*wsResult{}, notified: map[string]bool{},
-		rechecking: map[string]int{},
+		rechecking: map[string]int{}, startClick: click,
 	}
 
-	if *helper != "" {
-		runHelper(a, *helper, *result, *ws, *action, *restart)
+	if o.helper != "" {
+		runHelper(a, o.helper, o.result, o.ws, o.action, o.restart)
 		return
 	}
 
 	os.MkdirAll(a.dataDir, 0700)
 	if !acquireSingleInstance(a.dataDir) {
-		if !*tray {
+		if click != "" {
+			a.forwardClick(click, 10*time.Second, 500*time.Millisecond)
+		} else if !o.tray {
 			a.signalRunningInstance()
 		}
 		return
 	}
 
+	exe, _ := os.Executable()
+	a.register(registry.CURRENT_USER, exe)
 	a.loadSettings()
 	a.loadState()
 	a.session = randomToken(24)
 	var l net.Listener
-	var err error
-	if prev, ok := a.previousInstance(); ok && *port == 0 {
+	if prev, ok := a.previousInstance(); ok && o.port == 0 {
 		if l, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", prev.Port)); err == nil {
 			a.session = prev.Session
 		}
 	}
 	if l == nil {
-		if l, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port)); err != nil {
+		if l, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", o.port)); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -111,7 +131,7 @@ func main() {
 	go func() { log.Fatal(a.serve(l)) }()
 	go a.checkLoop()
 	go a.consentLoop()
-	if !*tray {
+	if !o.tray {
 		go a.openUI()
 	}
 	runTray(a)
@@ -172,19 +192,24 @@ func (a *app) saveSettings() error {
 }
 
 type stateFile struct {
-	Notified map[string]bool `json:"notified"`
+	Notified map[string]bool       `json:"notified"`
+	Consent  map[string]quietEntry `json:"consent,omitempty"`
 }
 
 func (a *app) loadState() {
 	if data, err := os.ReadFile(filepath.Join(a.dataDir, "state.json")); err == nil {
 		var st stateFile
-		if json.Unmarshal(data, &st) == nil && st.Notified != nil {
+		if json.Unmarshal(data, &st) != nil {
+			return
+		}
+		if st.Notified != nil {
 			a.notified = st.Notified
 		}
+		a.quiet = st.Consent
 	}
 }
 
 func (a *app) saveState() {
-	data, _ := json.Marshal(stateFile{Notified: a.notified})
+	data, _ := json.Marshal(stateFile{Notified: a.notified, Consent: a.quiet})
 	os.WriteFile(filepath.Join(a.dataDir, "state.json"), data, 0600)
 }
