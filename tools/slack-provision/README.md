@@ -54,6 +54,7 @@ disk, never on a command line, only masked previews are printed.
 | `-SlackDomain` | Slack team subdomain (e.g. `your-slack-subdomain`); see `-ListTeams` |
 | `-Prefix` | secret-name prefix (default `slack` → `slack-xoxc`, `slack-xoxd`) |
 | `-Deploy` | rebuild `egw.exe` + run `deploy\update.ps1` + wait for health (needs elevation) |
+| `-Hunks <id>[,<id>]` | with `-Deploy`: the pending config hunks to deploy, such as the new Slack site; `deploy\update.ps1 -ListHunks` prints them, any other one stops the deploy |
 | `-Verify` | call `slack.auth_test` + `slack.channels` (token auto-read from `agent-keys.txt`, or `-AgentToken`) |
 | `-TokenOnly` | swap only the per-workspace `xoxc` token, keeping the shared `xoxd` cookie — no Slack quit, no elevation |
 | `-Diagnose` | don't store — re-extract and call Slack `auth.test` directly; needs Slack quit |

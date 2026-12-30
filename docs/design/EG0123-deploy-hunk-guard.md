@@ -75,7 +75,8 @@ file, are errors. The other file's pending hunks are not looked at: they are not
 
 **D5 - callers.** `doHelper` "deploy" adds `-AllHunks`: the button's confirmation says it deploys every workspace config,
 and the hunks land in `last-deploy.log`. `set-gitlab-token.ps1` appends one `admin_token_sha256` line; before it writes
-anything it runs `Assert-EgwHunks` with no claim, so a hunk already pending stops it with nothing changed. After the write
+anything it runs `Assert-EgwHunks` on that config file with no claim, so a hunk already pending there stops it with
+nothing changed. It deploys with `-File <x>/config.yaml`, so other files' hunks neither go live nor stop it. After the write
 `Select-EgwOwnHunk` returns the id of the one hunk whose only non-blank changed line is that line, and throws when there
 is none (another line at the end of the file fused with it); that id goes to `-Hunks`. With the hash already in the
 config the script deploys nothing, so it checks nothing. `Provision-Slack.ps1` changes no

@@ -42,6 +42,7 @@ param(
   [switch]$ListTeams,
   [switch]$ShowConfig,
   [switch]$Deploy,
+  [string[]]$Hunks,   # with -Deploy: the pending config hunks this deploy may carry (deploy\update.ps1 -Hunks)
   [switch]$Verify,
   [switch]$TokenOnly,
   [switch]$Diagnose,
@@ -188,6 +189,7 @@ if (-not $hasAesGcm) {
     $argList = @('-NoProfile','-File', $scriptPath, '-Workspace', $Workspace, '-Port', "$Port", '-SlackDomain', $SlackDomain, '-Repo', $repoArg)
     if ($Prefix -ne 'slack') { $argList += @('-Prefix', $Prefix) }
     if ($Deploy)      { $argList += '-Deploy' }
+    if ($Hunks)       { $argList += @('-Hunks', ($Hunks -join ',')) }
     if ($Verify)      { $argList += '-Verify' }
     if ($Diagnose)    { $argList += '-Diagnose' }
     if ($Rebuild)     { $argList += '-Rebuild' }
@@ -260,7 +262,7 @@ if ($Diagnose) {
 if ($Deploy) {
   Assert-Admin
   Info "== build + deploy (restarts services) =="
-  & (Join-Path $Repo 'deploy\update.ps1') -GoExe $GoExe   # rebuilds egw.exe
+  & (Join-Path $Repo 'deploy\update.ps1') -GoExe $GoExe -Hunks $Hunks   # rebuilds egw.exe
 }
 
 # ---- wait for the gateway ----

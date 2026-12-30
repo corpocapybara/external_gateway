@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,6 +105,7 @@ type deployRun struct {
 	out     string
 	err     error
 	install string
+	oldExe  string   // content of the installed egw.exe before the run
 	calls   []string // recorded service calls, in order
 }
 
@@ -115,11 +117,25 @@ func runUpdate(t *testing.T, exe, missingOps string) deployRun {
 	return runUpdateServices(t, exe, missingOps, nil)
 }
 
-// runUpdateServices is runUpdate with, per workspace, how its service behaves: "" starts, "dead" stays
+// runUpdateServices is runUpdate with, per workspace, how its service behaves (updateSetup.services).
+func runUpdateServices(t *testing.T, exe, missingOps string, services map[string]string) deployRun {
+	t.Helper()
+	return runUpdateWith(t, updateSetup{exe: exe, missingOps: missingOps, services: services, args: "-AllHunks"})
+}
+
+type updateSetup struct {
+	exe          string            // what the build step yields; "" fails the build
+	missingOps   string            // a workspace with no ops file
+	services     map[string]string // per workspace: see runUpdateWith
+	args         string            // more update.ps1 arguments, as PowerShell text
+	installedExe string            // file installed as egw.exe; "" a text file, "none" no file
+}
+
+// runUpdateWith runs update.ps1 as runUpdate says. A service in s.services: "" starts, "dead" stays
 // stopped, "gone" is no longer found once it was started, "absent" is not installed. The script is
 // called with &, as set-gitlab-token.ps1 and Provision-Slack.ps1 do; the caller prints CALLER=<its
 // exit code> after it and passes that code on.
-func runUpdateServices(t *testing.T, exe, missingOps string, services map[string]string) deployRun {
+func runUpdateWith(t *testing.T, s updateSetup) deployRun {
 	t.Helper()
 	root := t.TempDir()
 	repo, install, tmp := filepath.Join(root, "repo"), filepath.Join(root, "install"), filepath.Join(root, "tmp")
@@ -132,15 +148,25 @@ func runUpdateServices(t *testing.T, exe, missingOps string, services map[string
 	}
 	for ws, ops := range map[string]string{goodWS: goodOps, testWS: testOps} {
 		write(t, filepath.Join(repo, "config."+ws+".yaml"), withTrailingBlanks(testConfig))
-		if ws != missingOps {
+		if ws != s.missingOps {
 			write(t, filepath.Join(repo, "operations."+ws+".yaml"), withTrailingBlanks(ops))
 		}
 		write(t, filepath.Join(install, ws, "config.yaml"), "old config")
 		write(t, filepath.Join(install, ws, "operations.yaml"), "old ops")
 	}
 	stub := filepath.Join(root, "go.cmd") // called as: go -C <repo> build -o egw.exe ./cmd/egw/
-	write(t, stub, "@copy /y \""+exe+"\" \"%~2\\egw.exe\" >nul\r\n")
-	write(t, filepath.Join(install, "egw.exe"), "old exe")
+	write(t, stub, "@copy /y \""+s.exe+"\" \"%~2\\egw.exe\" >nul\r\n")
+	oldExe := "old exe"
+	if s.installedExe != "" && s.installedExe != "none" {
+		b, err := os.ReadFile(s.installedExe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldExe = string(b)
+	}
+	if s.installedExe != "none" {
+		write(t, filepath.Join(install, "egw.exe"), oldExe)
+	}
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +176,7 @@ func runUpdateServices(t *testing.T, exe, missingOps string, services map[string
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `
 $ErrorActionPreference = 'Stop'
-$global:kind = @{ 'egw-`+goodWS+`' = '`+services[goodWS]+`'; 'egw-`+testWS+`' = '`+services[testWS]+`' }
+$global:kind = @{ 'egw-`+goodWS+`' = '`+s.services[goodWS]+`'; 'egw-`+testWS+`' = '`+s.services[testWS]+`' }
 $global:status = @{}
 foreach ($n in $global:kind.Keys) { if ($global:kind[$n] -ne 'absent') { $global:status[$n] = 'Running' } }
 function Get-Service { [CmdletBinding()] param($Name)
@@ -160,13 +186,13 @@ function Stop-Service { [CmdletBinding()] param($Name)
 function Start-Service { [CmdletBinding()] param($Name)
     Write-Host "SVC=start $Name"
     switch ($global:kind[$Name]) { 'dead' { Write-Error "cannot start $Name" } 'gone' { $global:status.Remove($Name) } default { $global:status[$Name] = 'Running' } } }
-& '`+filepath.Join(repo, "deploy", "update.ps1")+`' -InstallDir '`+install+`' -GoExe '`+stub+`'
+& '`+filepath.Join(repo, "deploy", "update.ps1")+`' -InstallDir '`+install+`' -GoExe '`+stub+`' `+s.args+`
 Write-Host "CALLER=$LASTEXITCODE"
 exit $LASTEXITCODE`)
 	cmd.Env = append(os.Environ(), "TEMP="+tmp, "TMP="+tmp)
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
-	r := deployRun{out: string(out), err: err, install: install, calls: outputLines(string(out), "SVC=")}
+	r := deployRun{out: string(out), err: err, install: install, oldExe: oldExe, calls: outputLines(string(out), "SVC=")}
 
 	left, err := filepath.Glob(filepath.Join(tmp, "egw-deploy-*"))
 	if err != nil {
@@ -184,20 +210,7 @@ func assertNothingDeployed(t *testing.T, r deployRun) {
 	if r.err == nil {
 		t.Errorf("deploy succeeded")
 	}
-	if len(r.calls) != 0 {
-		t.Errorf("services touched: %q", r.calls)
-	}
-	// Not assertContent: on a failure it would print the whole exe.
-	if b, err := os.ReadFile(filepath.Join(r.install, "egw.exe")); err != nil || string(b) != "old exe" {
-		t.Errorf("installed egw.exe replaced (%d bytes, %v)", len(b), err)
-	}
-	for _, ws := range []string{goodWS, testWS} {
-		assertContent(t, filepath.Join(r.install, ws, "config.yaml"), "old config")
-		assertContent(t, filepath.Join(r.install, ws, "operations.yaml"), "old ops")
-	}
-	if t.Failed() {
-		t.Log(r.out)
-	}
+	assertUntouched(t, r)
 }
 
 // The outage of 2026-12-21: the new egw.exe has no teleport connector, the ops of one workspace name it.
@@ -255,11 +268,11 @@ func TestUpdateDeploysCheckedConfig(t *testing.T) {
 	}
 }
 
-// acceptingExe stands in for an egw.exe that accepts every config, and builds faster than the real one.
-func acceptingExe(t *testing.T) string {
+// fakeExe stands in for an egw.exe whose config check exits with code, and builds faster than the real one.
+func fakeExe(t *testing.T, code int) string {
 	t.Helper()
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "main.go"), "package main\n\nfunc main() {}\n")
+	write(t, filepath.Join(dir, "main.go"), fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() { os.Exit(%d) }\n", code))
 	exe := filepath.Join(dir, "built.exe")
 	if out, err := exec.Command("go", "build", "-o", exe, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
@@ -272,7 +285,7 @@ func acceptingExe(t *testing.T) string {
 func TestUpdateReportsFailedStart(t *testing.T) {
 	skipSlow(t)
 	t.Parallel()
-	exe := acceptingExe(t)
+	exe := fakeExe(t, 0)
 	for _, c := range []struct {
 		name     string
 		services map[string]string
@@ -317,7 +330,7 @@ func TestUpdateReportsFailedStart(t *testing.T) {
 func TestUpdateSkipsServiceNotInstalled(t *testing.T) {
 	skipSlow(t)
 	t.Parallel()
-	r := runUpdateServices(t, acceptingExe(t), "", map[string]string{goodWS: "absent"})
+	r := runUpdateServices(t, fakeExe(t, 0), "", map[string]string{goodWS: "absent"})
 	if r.err != nil {
 		t.Fatalf("%v\n%s", r.err, r.out)
 	}

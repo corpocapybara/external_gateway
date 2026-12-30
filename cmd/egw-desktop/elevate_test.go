@@ -302,6 +302,15 @@ func TestDeployRechecksAfterFailure(t *testing.T) {
 	}
 }
 
+// update.ps1 refuses a config hunk nobody claimed; the button deploys all of them, as its text says (EG0123).
+func TestDeployClaimsEveryHunk(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "deploy", "update.ps1"), "param([switch]$AllHunks)\n\"all=$AllHunks rest=$($args.Count)\"")
+	if res := doHelper(&app{buildDir: root}, "deploy", "", "", false); !res.OK || strings.TrimSpace(res.Output) != "all=True rest=0" {
+		t.Errorf("got %+v, want the script called with -AllHunks alone", res)
+	}
+}
+
 // A check asked for while one runs is not dropped: the running one may have read the older state.
 func TestCheckAllRunsAgain(t *testing.T) {
 	root := t.TempDir()
