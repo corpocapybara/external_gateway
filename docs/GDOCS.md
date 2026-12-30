@@ -145,14 +145,18 @@ To end it:
    (https://console.cloud.google.com/auth/audience), field **Publishing status** (older
    consoles: **APIs & Services** > **OAuth consent screen**).
 2. If it says **Testing**, click **Publish app** and confirm. The status becomes **In production**.
-3. Sign in once more (open the next consent link, or wait for the next one). The token you
-   hold was issued while the project was in Testing and still expires on its 7-day date; only a
-   token from a sign-in after publishing lasts.
+3. Sign in once more. The token you hold was issued while the project was in Testing and still
+   expires on its 7-day date; only a token from a sign-in after publishing lasts. Publishing
+   alone brings no new consent link: the gateway opens one only when the refresh token is missing
+   or refused, so the link comes at the old token's lapse (within 7 days). To sign in at once,
+   delete the refresh secret (`.\egw-admin.exe -action delete -workspace <ws> -name gdocs-refresh`);
+   a consent link then comes at the next refresh, once the current access token (about 1 hour)
+   expires or is refused.
 
-Google may show "Google hasn't verified this app" at that sign-in, because the app asks for
-Docs, Drive and Sheets scopes and is not verified. For your own account click **Advanced** >
-**Go to <app name> (unsafe)**. No verification is needed for personal use; an unverified app is
-capped at 100 users over the project's lifetime.
+Google shows an unverified-app warning at that sign-in, because the app asks for sensitive Docs,
+Drive and Sheets scopes and is not verified. You can pass it for your own account (in the warning,
+**Advanced**, then the link to continue to your app). An unverified app is capped at 100 new users
+over the project's lifetime.
 
 ### Option 1: Manual OAuth flow with refresh token
 
