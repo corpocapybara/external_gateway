@@ -135,14 +135,15 @@ project is published; a project left in **Testing** needs a new sign-in every 7 
 A Google project whose OAuth consent screen has user type **External** and publishing status
 **Testing** gets refresh tokens that expire 7 days after the sign-in (Google:
 [Refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)).
-The gateway then has no usable refresh token and asks for a new sign-in (`rule:"oauth_consent"`,
-the To-do item above), every week, whichever sign-in path you used. This applies to every setup
-on this page, Option 1 included.
+The gateway then has no usable refresh token, so every week it asks for a new sign-in
+(`rule:"oauth_consent"` and the desktop app's sign-in notification above). The same lapse hits a
+refresh token from Option 1 below, which you then have to fetch and store again by hand.
 
 To end it:
 
-1. Check the status: Google Cloud console > **Google Auth Platform** > **Audience** >
-   **Publishing status** (older consoles: **APIs & Services** > **OAuth consent screen**).
+1. Check the status: Google Cloud console > **Google Auth Platform** > **Audience**
+   (https://console.cloud.google.com/auth/audience), field **Publishing status** (older
+   consoles: **APIs & Services** > **OAuth consent screen**).
 2. If it says **Testing**, click **Publish app** and confirm. The status becomes **In production**.
 3. Sign in once more (open the next consent link, or wait for the next one). The token you
    hold was issued while the project was in Testing and still expires on its 7-day date; only a
@@ -150,7 +151,8 @@ To end it:
 
 Google may show "Google hasn't verified this app" at that sign-in, because the app asks for
 Docs, Drive and Sheets scopes and is not verified. For your own account click **Advanced** >
-**Go to <app name> (unsafe)**; no verification is needed for personal use.
+**Go to <app name> (unsafe)**. No verification is needed for personal use; an unverified app is
+capped at 100 users over the project's lifetime.
 
 ### Option 1: Manual OAuth flow with refresh token
 
