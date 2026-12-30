@@ -52,7 +52,7 @@ has, and acceptance asks for a stop). To deploy while a foreign hunk is pending 
 
 **D2 - what a hunk is.** `Get-EgwPendingHunks` in `deploylib.ps1` writes both texts normalised to temp files: BOM,
 trailing blanks per line and blank lines at the end removed, every line break (CRLF, a lone CR) a line feed, one final
-line feed. A file that is not UTF-8 is read byte by byte, so a changed byte in it is a change. So these are no difference. It
+line feed. A file that is not UTF-8 is read byte by byte under a line saying so, so it equals no UTF-8 file. So these are no difference. It
 runs `git -c core.autocrlf=false -c core.safecrlf=false diff --no-index --text -U0` (no line-end warning) on them with every option a user's git config
 could change pinned (`--no-ext-diff --no-textconv --no-color --diff-algorithm=myers --indent-heuristic
 --inter-hunk-context=0 --src-prefix=a/ --dst-prefix=b/`), and `--output` to a file that is read as UTF-8, so the

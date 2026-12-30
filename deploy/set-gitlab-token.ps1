@@ -72,7 +72,7 @@ if ($config -notmatch '(?m)^admin_token_sha256:\s*"?[0-9a-f]{64}') {
     [IO.File]::AppendAllText($KeysFile, $entry, (New-Object Text.UTF8Encoding($false)))
     Write-Host "Admin token saved to $KeysFile as $AdminLabel" -ForegroundColor Green
     $own = Select-EgwOwnHunk -Line $line -Pending (& $pending)
-    Write-Host "If this deploy fails, finish it with: deploy\update.ps1 -File $configName -Hunks $own"
+    Write-Host "If this deploy fails, finish it with: deploy\update.ps1 -InstallDir '$InstallDir' -File $configName -Hunks $own"
     & (Join-Path $PSScriptRoot 'update.ps1') -InstallDir $InstallDir -File $configName -Hunks $own
     Start-Sleep -Seconds 3
 } else {

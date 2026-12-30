@@ -63,6 +63,9 @@ func TestPendingHunks(t *testing.T) {
 		{"NUL byte", base, base + "e: \x00\n", 1},
 		{"a lone CR ends a line", "# off b: 2\n", "# off\rb: 2\n", 1},
 		{"other byte that is not UTF-8", "a: \xb9\n", "a: \x9c\n", 1},
+		{"other byte that is not UTF-8, after a BOM", "\uFEFFa: \xb9\n", "\uFEFFa: \x9c\n", 1},
+		{"byte that is not UTF-8 against its replacement character", "a: 1\nb: \xb9\n", "a: 1\nb: \uFFFD\n", 2},
+		{"byte that is not UTF-8 against its Latin-1 character", "a: \xb9\n", "a: \u00b9\n", 1},
 		{"no installed file", "-", base, 1},
 		{"two equal hunks", base, "a: 1\nx: 1\nb: 2\nx: 1\nc: 3\nd: 4\n", 2},
 	} {

@@ -60,12 +60,14 @@ function Copy-EgwDeployStage {
 
 # The text of a config file as the hunk check compares it: no BOM, trailing blanks or blank lines at the
 # end, one final line feed, and every line break a line feed (a lone CR is one to YAML too). A missing file
-# is an empty text. A file that is not UTF-8 is read byte by byte, so none of its bytes can change unseen.
+# is an empty text. A file that is not UTF-8 is read byte by byte under a line saying so, so it equals no UTF-8 file.
 function Get-EgwNormalizedText {
     param([Parameter(Mandatory)] [string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return '' }
-    try { $txt = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true)) }
-    catch [Text.DecoderFallbackException] { $txt = [IO.File]::ReadAllText($Path, [Text.Encoding]::GetEncoding(28591)) }
+    # Not ReadAllText: after a BOM it replaces bad bytes instead of throwing.
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    try { $txt = [Text.UTF8Encoding]::new($false, $true).GetString($bytes) -replace '^\uFEFF', '' }
+    catch [Text.DecoderFallbackException] { $txt = "# (not UTF-8)`n" + [Text.Encoding]::GetEncoding(28591).GetString($bytes) }
     $txt = $txt -replace "`r`n?", "`n"
     $txt = ($txt -replace '(?m)[\t ]+$', '').TrimEnd("`n")
     if ($txt) { "$txt`n" } else { '' }
