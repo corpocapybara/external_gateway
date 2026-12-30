@@ -105,7 +105,7 @@ type deployRun struct {
 	out     string
 	err     error
 	install string
-	oldExe  string   // content of the installed egw.exe before the run
+	oldExe  string   // content of the installed egw.exe before the run; "" there was none
 	calls   []string // recorded service calls, in order
 }
 
@@ -157,14 +157,16 @@ func runUpdateWith(t *testing.T, s updateSetup) deployRun {
 	stub := filepath.Join(root, "go.cmd") // called as: go -C <repo> build -o egw.exe ./cmd/egw/
 	write(t, stub, "@copy /y \""+s.exe+"\" \"%~2\\egw.exe\" >nul\r\n")
 	oldExe := "old exe"
-	if s.installedExe != "" && s.installedExe != "none" {
+	if s.installedExe == "none" {
+		oldExe = ""
+	} else if s.installedExe != "" {
 		b, err := os.ReadFile(s.installedExe)
 		if err != nil {
 			t.Fatal(err)
 		}
 		oldExe = string(b)
 	}
-	if s.installedExe != "none" {
+	if oldExe != "" {
 		write(t, filepath.Join(install, "egw.exe"), oldExe)
 	}
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
@@ -271,8 +273,13 @@ func TestUpdateDeploysCheckedConfig(t *testing.T) {
 // fakeExe stands in for an egw.exe whose config check exits with code, and builds faster than the real one.
 func fakeExe(t *testing.T, code int) string {
 	t.Helper()
+	return buildExe(t, fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() { os.Exit(%d) }\n", code))
+}
+
+func buildExe(t *testing.T, source string) string {
+	t.Helper()
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "main.go"), fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() { os.Exit(%d) }\n", code))
+	write(t, filepath.Join(dir, "main.go"), source)
 	exe := filepath.Join(dir, "built.exe")
 	if out, err := exec.Command("go", "build", "-o", exe, filepath.Join(dir, "main.go")).CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)

@@ -204,6 +204,8 @@ Default port is 8443. Default `--svc-name` is `external_gateway`.
 .\deploy\update.ps1
 ```
 
+A config or operations hunk that is not live yet stops the deploy unless you claim it: list them with `-ListHunks`, then pass `-Hunks <id>,<id>` or `-AllHunks` (`.ai/DEVELOPMENT.md` "Deploying").
+
 ## Test it works
 
 ```powershell

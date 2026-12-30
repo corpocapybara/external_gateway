@@ -178,7 +178,7 @@ When inserting a new `case "diag":` between `secrets` and `reload` in the admin 
 
 ### Deploy script overwrites deployed config — set `token_sha256` in source
 
-`update.ps1` copies `config.<x>.yaml` over the deployed `config.yaml`. If `token_sha256` was only set in the deployed copy (not the source), each deploy wipes it and the service fails to start with `"agent has no token_sha256"`. Fix: keep `token_sha256` set in the source `config.<x>.yaml` file.
+`update.ps1` copies `config.<x>.yaml` over the deployed `config.yaml`. If `token_sha256` was only set in the deployed copy (not the source), a deploy that claims that hunk (`-AllHunks`, EG0123) wipes it and the service fails to start with `"agent has no token_sha256"`. Fix: keep `token_sha256` set in the source `config.<x>.yaml` file.
 
 ### `{site.org}` path template not auto-resolved
 

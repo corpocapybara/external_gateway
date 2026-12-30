@@ -15,7 +15,7 @@ import (
 // psQuote returns s as a single-quoted PowerShell string.
 func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
-// pendingIDs compares two texts with Get-EgwPendingHunks and returns the ids and the last output line's error.
+// pendingIDs compares two texts with Get-EgwPendingHunks and returns the hunks' ids and the output.
 // installed "-" means no installed file. setup runs first; more is appended to the call.
 func pendingIDs(t *testing.T, installed, staged, setup, more string) (ids []string, out string, err error) {
 	t.Helper()
@@ -61,6 +61,8 @@ func TestPendingHunks(t *testing.T) {
 		{"removed line", base, "a: 1\nc: 3\nd: 4\n", 1},
 		{"changed indentation", base, "a: 1\n  b: 2\nc: 3\nd: 4\n", 1},
 		{"NUL byte", base, base + "e: \x00\n", 1},
+		{"a lone CR ends a line", "# off b: 2\n", "# off\rb: 2\n", 1},
+		{"other byte that is not UTF-8", "a: \xb9\n", "a: \x9c\n", 1},
 		{"no installed file", "-", base, 1},
 		{"two equal hunks", base, "a: 1\nx: 1\nb: 2\nx: 1\nc: 3\nd: 4\n", 2},
 	} {
@@ -92,6 +94,20 @@ func TestPendingHunks(t *testing.T) {
 		plain := mustIDs(t, base, staged, "", 2)
 		if got := mustIDs(t, base, staged, "$env:GIT_CONFIG_GLOBAL = "+psQuote(cfg), 2); !slices.Equal(got, plain) {
 			t.Errorf("ids %q under a user config, want %q", got, plain)
+		}
+		if got := mustIDs(t, base, staged, "$env:GIT_DIFF_OPTS = '--unified=9'", 2); !slices.Equal(got, plain) {
+			t.Errorf("ids %q under GIT_DIFF_OPTS, want %q", got, plain)
+		}
+	})
+
+	// A workspace typed in other letter case names the same file, so it gives the same id.
+	t.Run("letter case of the name", func(t *testing.T) {
+		t.Parallel()
+		staged := filepath.Join(t.TempDir(), "new")
+		write(t, staged, base)
+		out, err := runPS(t, `foreach ($n in 'acme/config.yaml', 'Acme/Config.YAML') { 'ID=' + (Get-EgwPendingHunks -Name $n -Installed no-such-file -Staged `+psQuote(staged)+`).Id }`)
+		if got := outputLines(out, "ID="); err != nil || len(got) != 2 || got[0] == "" || got[0] != got[1] {
+			t.Errorf("ids %q and error %v, want the same id twice\n%s", got, err, out)
 		}
 	})
 
@@ -195,7 +211,7 @@ func assertUntouched(t *testing.T, r deployRun) {
 	if len(r.calls) != 0 {
 		t.Errorf("services touched: %q", r.calls)
 	}
-	if b, err := os.ReadFile(filepath.Join(r.install, "egw.exe")); err != nil || string(b) != r.oldExe {
+	if b, err := os.ReadFile(filepath.Join(r.install, "egw.exe")); string(b) != r.oldExe || (err != nil) != (r.oldExe == "") {
 		t.Errorf("installed egw.exe replaced (%d bytes, %v)", len(b), err)
 	}
 	for _, ws := range []string{goodWS, testWS} {
@@ -298,12 +314,26 @@ func TestUpdateRefusesUnclaimedHunk(t *testing.T) {
 func TestUpdateOneFile(t *testing.T) {
 	skipSlow(t)
 	t.Parallel()
-	accepts, refuses, ids := fakeExe(t, 0), fakeExe(t, 1), listHunks(t)
-	for _, name := range []string{"operations.yaml", "config.yaml"} {
-		t.Run(name, func(t *testing.T) {
+	refuses, ids := fakeExe(t, 1), listHunks(t)
+	// Called as: egw.exe --check-config --config <file> --ops <file>. It accepts only a pair of one new and
+	// one installed file, the pair the gateway will start on.
+	accepts := buildExe(t, `package main
+
+import "os"
+
+func main() {
+	config, _ := os.ReadFile(os.Args[3])
+	ops, _ := os.ReadFile(os.Args[5])
+	if (string(config) == "old config") == (string(ops) == "old ops") {
+		os.Exit(1)
+	}
+}
+`)
+	for _, typed := range []string{"operations.yaml", "config.yaml", "Config.YAML"} {
+		t.Run(typed, func(t *testing.T) {
 			t.Parallel()
-			file := testWS + "/" + name
-			r := runUpdateWith(t, updateSetup{installedExe: accepts, args: "-File " + file + " -Hunks " + ids[file]})
+			name := strings.ToLower(typed)
+			r := runUpdateWith(t, updateSetup{installedExe: accepts, args: "-File " + testWS + "/" + typed + " -Hunks " + ids[testWS+"/"+name]})
 			if r.err != nil {
 				t.Fatalf("%v\n%s", r.err, r.out)
 			}
@@ -330,16 +360,16 @@ func TestUpdateOneFile(t *testing.T) {
 		{"refused by the installed exe", refuses, "-File " + ops + " -AllHunks", "config check failed for " + testWS + "; nothing deployed"},
 		{"unknown workspace", accepts, "-File nope/operations.yaml -AllHunks", "-File names the workspace 'nope'"},
 		{"unknown file name", accepts, "-File " + testWS + "/roles.yaml -AllHunks", "want <workspace>/config.yaml or <workspace>/operations.yaml"},
-		{"no installed exe", "none", "-File " + ops + " -AllHunks", "egw.exe"},
+		{"no installed exe", "none", "-File " + ops + " -AllHunks", "-File deploys onto the installed egw.exe, and"},
+		{"empty -File", accepts, "-File '' -AllHunks", "-File is ''"},
+		{"misspelled parameter", accepts, "-Files " + ops + " -AllHunks", "Files"},
+		{"stray argument", accepts, "-AllHunks " + ops, "positional parameter"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := runUpdateWith(t, updateSetup{installedExe: c.exe, args: c.args})
 			if r.err == nil || !containsUnwrapped(r.out, c.want) {
 				t.Errorf("error %v, want %q", r.err, c.want)
-			}
-			if c.exe == "none" {
-				write(t, filepath.Join(r.install, "egw.exe"), r.oldExe) // there is none to compare
 			}
 			assertUntouched(t, r)
 		})
@@ -359,20 +389,28 @@ foreach ($k in @{ assert = '^Assert-EgwHunks '; write = '^\[IO\.File\]::(Write|A
 'ASSERT=' + $at.assert.Extent.Text
 'DEPLOY=' + $at.deploy.Extent.Text
 $own = $at.own; while ($own -and $own -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { $own = $own.Parent }
-'OWN=' + $own.Left.Extent.Text
+'OWN=' + $own.Extent.Text
+$token.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true) | ForEach-Object {
+    $v = $_.Left.Extent.Text; if ($v -eq '$line' -or $v -eq '$pending' -or ($v -eq '$config' -and $_.Right.Extent.Text -match 'TrimEnd')) { 'SET' + $v + '=' + $_.Right.Extent.Text } }
 $slack = Read-Script '..\tools\slack-provision\Provision-Slack.ps1'
+'SLACKPARAM=' + @($slack.ParamBlock.Parameters | Where-Object { $_.Name.Extent.Text -eq '$Hunks' }).Count
 'SLACK=' + (Find-Calls $slack "update\.ps1'\) ").Extent.Text
 $slack.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -eq '$Hunks' }, $true) | ForEach-Object { 'RESTART=' + $_.Clauses[0].Item2.Extent.Text }`)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	for prefix, want := range map[string]string{
-		"ORDER=":   "assert,write,own,deploy",
-		"ASSERT=":  `Assert-EgwHunks -Pending (Get-EgwPendingHunks -Name $configName -Installed $installed -Staged $ConfigFile)`,
-		"OWN=":     "$own",
-		"DEPLOY=":  `& (Join-Path $PSScriptRoot 'update.ps1') -InstallDir $InstallDir -File $configName -Hunks $own`,
-		"SLACK=":   `& (Join-Path $Repo 'deploy\update.ps1') -GoExe $GoExe -Hunks $Hunks`,
-		"RESTART=": `{ $argList += @('-Hunks', ($Hunks -join ',')) }`,
+		"ORDER=":  "assert,write,own,deploy",
+		"ASSERT=": `Assert-EgwHunks -Pending (& $pending)`,
+		"OWN=":    `$own = Select-EgwOwnHunk -Line $line -Pending (& $pending)`,
+		// The line claimed is the line written.
+		"SET$line=":    "\"admin_token_sha256: `\"$sha`\"\"",
+		"SET$config=":  "$config.TrimEnd() + \"`r`n`r`n$line`r`n\"",
+		"SET$pending=": `{ Get-EgwPendingHunks -Name $configName -Installed $installed -Staged $ConfigFile }`,
+		"SLACKPARAM=":  "1",
+		"DEPLOY=":      `& (Join-Path $PSScriptRoot 'update.ps1') -InstallDir $InstallDir -File $configName -Hunks $own`,
+		"SLACK=":       `& (Join-Path $Repo 'deploy\update.ps1') -GoExe $GoExe -Hunks $Hunks`,
+		"RESTART=":     `{ $argList += @('-Hunks', ($Hunks -join ',')) }`,
 	} {
 		if got := outputLines(out, prefix); len(got) != 1 || strings.TrimSpace(got[0]) != want {
 			t.Errorf("%s got %q, want %q", prefix, got, want)

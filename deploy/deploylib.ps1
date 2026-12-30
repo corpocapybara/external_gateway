@@ -58,12 +58,15 @@ function Copy-EgwDeployStage {
     }
 }
 
-# The text of a config file as the hunk check compares it: no BOM, CR, trailing blanks or blank lines at
-# the end, one final line feed. A missing file is an empty text.
+# The text of a config file as the hunk check compares it: no BOM, trailing blanks or blank lines at the
+# end, one final line feed, and every line break a line feed (a lone CR is one to YAML too). A missing file
+# is an empty text. A file that is not UTF-8 is read byte by byte, so none of its bytes can change unseen.
 function Get-EgwNormalizedText {
     param([Parameter(Mandatory)] [string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return '' }
-    $txt = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) -replace "`r", ''
+    try { $txt = [IO.File]::ReadAllText($Path, [Text.UTF8Encoding]::new($false, $true)) }
+    catch [Text.DecoderFallbackException] { $txt = [IO.File]::ReadAllText($Path, [Text.Encoding]::GetEncoding(28591)) }
+    $txt = $txt -replace "`r`n?", "`n"
     $txt = ($txt -replace '(?m)[\t ]+$', '').TrimEnd("`n")
     if ($txt) { "$txt`n" } else { '' }
 }
@@ -87,11 +90,14 @@ function Get-EgwPendingHunks {
         $utf8 = [Text.UTF8Encoding]::new($false)
         [IO.File]::WriteAllText("$tmp\installed", (Get-EgwNormalizedText $Installed), $utf8)
         [IO.File]::WriteAllText("$tmp\staged", (Get-EgwNormalizedText $Staged), $utf8)
-        # Every option a user's git config could change is pinned, so an id is the same in every shell.
+        # Every option a user's git config or environment could change is pinned, so an id is the same in every shell.
+        $gitOpts = $env:GIT_DIFF_OPTS
+        $env:GIT_DIFF_OPTS = $null
         & $Git -c core.autocrlf=false -c core.safecrlf=false diff --no-index --text -U0 --no-ext-diff --no-textconv `
             --no-color --diff-algorithm=myers --indent-heuristic --inter-hunk-context=0 --src-prefix=a/ --dst-prefix=b/ `
             "--output=$tmp\diff" "$tmp\installed" "$tmp\staged" | Out-Null
         $code = $LASTEXITCODE
+        $env:GIT_DIFF_OPTS = $gitOpts
         $global:LASTEXITCODE = 0 # git's 1 for "different" is no failure of the calling script
         if ($code -eq 0) { return }
         $hunks = @()
@@ -111,7 +117,7 @@ function Get-EgwPendingHunks {
     $sha = [Security.Cryptography.SHA256]::Create()
     foreach ($h in $hunks) {
         $text = $h.Lines -join "`n"
-        $hash = $sha.ComputeHash($utf8.GetBytes("$Name`n$($h.Place)`n$text"))
+        $hash = $sha.ComputeHash($utf8.GetBytes("$($Name.ToLowerInvariant())`n$($h.Place)`n$text"))
         # A letter first: PowerShell would read an unquoted 00123456 as a number.
         $id = 'h' + (($hash[0..3] | ForEach-Object { $_.ToString('x2') }) -join '')
         [pscustomobject]@{ File = $Name; Id = $id; Lines = $h.Lines.ToArray(); Text = $text }

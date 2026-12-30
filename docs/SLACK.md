@@ -197,7 +197,8 @@ enters the gateway binary's dependency graph.
    the cookie (`v10`/`v11`: 3-byte tag + 12-byte nonce + ciphertext + 16-byte GCM tag;
    strips a 32-byte domain-hash prefix if present).
 4. Stores both secrets via `egw-admin` (stdin) → falls back to `POST /admin/secrets`.
-5. `-Deploy` rebuilds `egw.exe` + runs `deploy\update.ps1`; `-Verify` calls
+5. `-Deploy` rebuilds `egw.exe` + runs `deploy\update.ps1`, which stops on a config hunk
+   not live yet, such as a new Slack site, unless `-Hunks <id>` names it; `-Verify` calls
    `slack.auth_test` + `slack.channels`.
 
 ## Extraction internals (why it's non-trivial)
