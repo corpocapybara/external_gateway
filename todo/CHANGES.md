@@ -30,3 +30,4 @@
 - 2026-12-27 EG0129 email sender policy checks each From address on its own: one denied or not allowed address refuses the mail
 - 2026-12-27 EG0130 A mail server's response over a size or nesting limit now fails the email op with an error that names the limit, instead of ending the gateway
 - 2026-12-27 EG0137 leakcheck install now also installs a pre-push hook that refuses a push holding private names, local user paths, session ids or tokens
+- 2026-12-30 EG0134 docs/GDOCS.md: a Google project in Testing needs a new sign-in every 7 days; how to check the status, publish the app and sign in once more
