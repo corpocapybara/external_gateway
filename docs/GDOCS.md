@@ -146,12 +146,14 @@ To end it:
    consoles: **APIs & Services** > **OAuth consent screen**).
 2. If it says **Testing**, click **Publish app** and confirm. The status becomes **In production**.
 3. Sign in once more. The token you hold was issued while the project was in Testing and still
-   expires on its 7-day date; only a token from a sign-in after publishing lasts. Publishing
-   alone brings no new consent link: the gateway opens one only when the refresh token is missing
-   or refused, so the link comes at the old token's lapse (within 7 days). To sign in at once,
-   delete the refresh secret (`.\egw-admin.exe -action delete -workspace <ws> -name gdocs-refresh`);
-   a consent link then comes at the next refresh, once the current access token (about 1 hour)
-   expires or is refused.
+   expires on its 7-day date; only a token from a sign-in after publishing lasts.
+   - With `client_json_ref` (the recommended setup): publishing alone brings no new consent link.
+     The gateway opens one only when the refresh token is missing or refused, so the link comes at
+     the old token's lapse (within 7 days). To sign in at once, delete the refresh secret
+     (`.\egw-admin.exe -action delete -workspace <ws> -name gdocs-refresh`); a consent link then
+     comes at the next refresh, once the current access token (about 1 hour) expires or is refused.
+   - With Option 1 (no `client_json_ref`): no consent link ever comes. Do not delete the secret;
+     get a new refresh token by Option 1 and store it over `gdocs-refresh`.
 
 Google shows an unverified-app warning at that sign-in, because the app asks for sensitive Docs,
 Drive and Sheets scopes and is not verified. You can pass it for your own account (in the warning,
