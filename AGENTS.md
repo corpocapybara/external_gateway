@@ -27,8 +27,12 @@ Workspace convention: `config.<x>.yaml` is the single source of truth — everyt
 go build -o egw.exe       ./cmd/egw/
 go build -o egw-admin.exe  ./cmd/egw-admin/
 go build -o egwctl.exe     ./cmd/egwctl/
-.\deploy\update.ps1     # Admin shell; rebuilds egw.exe itself
+.\deploy\update.ps1 -ListHunks     # any shell: the config hunks not live yet, with ids
+.\deploy\update.ps1 -Hunks <id>,<id>   # Admin shell; rebuilds egw.exe itself
+.\deploy\update.ps1 -File acme/operations.yaml -Hunks <id>   # that file only, installed egw.exe
 ```
+
+Claim only the hunks of the change you deploy: any other pending hunk stops the deploy (it belongs to someone else's work; never pass `-AllHunks`, the owner's option, or ask the owner to click Re-deploy or Publish, to get past it). Never copy a config file into the install dir by hand. Details: `.ai/DEVELOPMENT.md` "Deploying".
 
 Desktop app (`cmd/egw-desktop`): how an agent builds, starts, drives and stops it for the run-app check is in `.ai/DEVELOPMENT.md` "Running the desktop app (run-app check)".
 

@@ -2,11 +2,13 @@
 # Run from an elevated Windows PowerShell:
 #   powershell -ExecutionPolicy Bypass -File .\deploy\set-gitlab-token.ps1 -Workspace <ws> -Port <port>
 # If config.<ws>.yaml has no admin_token_sha256 (the admin API is fail-closed), an admin token is
-# generated, its hash added to the config, the token saved to agent-keys.txt, and the gateway redeployed.
+# generated, its hash added to the config, the token saved to agent-keys.txt, and that config deployed. A
+# config hunk that is already pending would go live with it, so it stops the script before it writes (EG0123).
 param(
     [Parameter(Mandatory)][string]$Workspace,
     [Parameter(Mandatory)][int]$Port,
-    [string]$SecretName = 'gitlab'
+    [string]$SecretName = 'gitlab',
+    [string]$InstallDir = 'C:\Program Files\external_gateway'
 )
 $ErrorActionPreference = 'Stop'
 $BuildDir = Split-Path -Parent $PSScriptRoot
@@ -54,15 +56,24 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 $config = [IO.File]::ReadAllText($ConfigFile)
 if ($config -notmatch '(?m)^admin_token_sha256:\s*"?[0-9a-f]{64}') {
+    . (Join-Path $PSScriptRoot 'deploylib.ps1')
+    $configName = "$Workspace/config.yaml"
+    $installed = Join-Path $InstallDir $configName
+    $pending = { Get-EgwPendingHunks -Name $configName -Installed $installed -Staged $ConfigFile }
+    try { Assert-EgwHunks -Pending (& $pending) }
+    catch { throw "$_. Deploy or remove what $configName has pending first (deploy\update.ps1 -ListHunks), then run this again." }
     Write-Host "No admin_token_sha256 in $ConfigFile - generating an admin token" -ForegroundColor Yellow
     $adminToken = New-RandomToken
     $sha = Get-Sha256Hex $adminToken
-    $config = $config.TrimEnd() + "`r`n`r`nadmin_token_sha256: `"$sha`"`r`n"
+    $line = "admin_token_sha256: `"$sha`""
+    $config = $config.TrimEnd() + "`r`n`r`n$line`r`n"
     [IO.File]::WriteAllText($ConfigFile, $config, (New-Object Text.UTF8Encoding($false)))
     $entry = "`r`n--- Key : $AdminLabel ---`r`n  Token:    $adminToken`r`n  SHA256:   $sha`r`n  Endpoint: $Base/admin`r`n  Header:   Authorization: Bearer $adminToken`r`n"
     [IO.File]::AppendAllText($KeysFile, $entry, (New-Object Text.UTF8Encoding($false)))
     Write-Host "Admin token saved to $KeysFile as $AdminLabel" -ForegroundColor Green
-    & (Join-Path $PSScriptRoot 'update.ps1')
+    $own = Select-EgwOwnHunk -Line $line -Pending (& $pending)
+    Write-Host "If this deploy fails, finish it with: deploy\update.ps1 -InstallDir '$InstallDir' -File $configName -Hunks $own"
+    & (Join-Path $PSScriptRoot 'update.ps1') -InstallDir $InstallDir -File $configName -Hunks $own
     Start-Sleep -Seconds 3
 } else {
     $adminToken = Get-KeyFromFile $AdminLabel

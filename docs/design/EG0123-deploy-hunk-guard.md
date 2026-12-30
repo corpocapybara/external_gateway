@@ -50,14 +50,15 @@ the live config files (they are gitignored on purpose); deploying only the claim
 has, and acceptance asks for a stop). To deploy while a foreign hunk is pending in the same file, run the script with
 `-File` from a checkout whose copy of the file is the installed one plus the own hunk.
 
-**D2 - what a hunk is.** `Get-EgwPendingHunks` in `deploylib.ps1` writes both texts normalised to temp files: BOM, CR,
-trailing blanks per line and blank lines at the end removed, one final line feed. So these are no difference. It
+**D2 - what a hunk is.** `Get-EgwPendingHunks` in `deploylib.ps1` writes both texts normalised to temp files: BOM,
+trailing blanks per line and blank lines at the end removed, every line break (CRLF, a lone CR) a line feed, one final
+line feed. A file that is not UTF-8 is read byte by byte under a line saying so, so it equals no UTF-8 file. So these are no difference. It
 runs `git -c core.autocrlf=false -c core.safecrlf=false diff --no-index --text -U0` (no line-end warning) on them with every option a user's git config
 could change pinned (`--no-ext-diff --no-textconv --no-color --diff-algorithm=myers --indent-heuristic
 --inter-hunk-context=0 --src-prefix=a/ --dst-prefix=b/`), and `--output` to a file that is read as UTF-8, so the
 console code page changes neither text nor id. A missing installed file is compared as an empty one: one hunk. Exit code
 0 means equal and 1 different; any other code, no git, or 1 without a parsed hunk refuses the deploy. The id is `h` and
-the first 8 hex digits of the SHA-256 over `<x>/<file>`, the hunk's place in the installed file and its `-`/`+` lines:
+the first 8 hex digits of the SHA-256 over `<x>/<file>` in lower case, the hunk's place in the installed file and its `-`/`+` lines:
 two equal hunks in one file get two ids, and a hunk elsewhere in the source file does not change an id. The printed text
 is the config text of a hunk; secrets are `secret://` references there, and token hashes are not tokens.
 
@@ -70,12 +71,13 @@ dir, so an agent lists the hunks before the owner gets a UAC prompt.
 
 **D4 - one file.** `-File <x>/config.yaml` or `-File <x>/operations.yaml` skips the build and the exe copy, stages the
 installed `egw.exe`, that workspace's named source file and the installed copy of the other file, checks that pair, then
-stops, copies and starts only `egw-<x>`. An unknown workspace or file name, and a missing installed `egw.exe` or other
+stops, copies and starts only `egw-<x>`. An unknown workspace or file name, an empty `-File`, and a missing installed `egw.exe` or other
 file, are errors. The other file's pending hunks are not looked at: they are not deployed.
 
 **D5 - callers.** `doHelper` "deploy" adds `-AllHunks`: the button's confirmation says it deploys every workspace config,
 and the hunks land in `last-deploy.log`. `set-gitlab-token.ps1` appends one `admin_token_sha256` line; before it writes
-anything it runs `Assert-EgwHunks` with no claim, so a hunk already pending stops it with nothing changed. After the write
+anything it runs `Assert-EgwHunks` on that config file with no claim, so a hunk already pending there stops it with
+nothing changed. It deploys with `-File <x>/config.yaml`, so other files' hunks neither go live nor stop it. After the write
 `Select-EgwOwnHunk` returns the id of the one hunk whose only non-blank changed line is that line, and throws when there
 is none (another line at the end of the file fused with it); that id goes to `-Hunks`. With the hash already in the
 config the script deploys nothing, so it checks nothing. `Provision-Slack.ps1` changes no

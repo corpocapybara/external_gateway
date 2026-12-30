@@ -81,7 +81,8 @@ func doHelper(a *app, action, ws, svcAction string, restart bool) helperResult {
 	switch action {
 	case "deploy":
 		script := filepath.Join(a.buildDir, "deploy", "update.ps1")
-		cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script)
+		// The user confirmed a deploy of every workspace's config, so every pending hunk is claimed (EG0123).
+		cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-AllHunks")
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
