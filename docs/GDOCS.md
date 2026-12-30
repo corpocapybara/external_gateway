@@ -21,7 +21,9 @@ Required OAuth scopes:
 ### Recommended: sign-in from the client JSON (gateway-managed, EG0097)
 
 The gateway does the whole OAuth flow itself from your Google client-secret JSON; you
-consent once in a browser and it keeps the tokens fresh from then on.
+consent once in a browser and it keeps the tokens fresh from then on, as long as the Google
+project is published; a project left in **Testing** needs a new sign-in every 7 days (see
+[Publishing status](#publishing-status-testing-means-a-new-sign-in-every-7-days)).
 
 1. In Google Cloud Console create an **OAuth client ID** of type **Desktop app** (only
    `installed` clients are supported; a `web` client JSON is refused) and download its JSON.
@@ -128,6 +130,36 @@ consent once in a browser and it keeps the tokens fresh from then on.
   to the priority notifications: Settings > System > Notifications > Set priority notifications >
   Add apps > External Gateway.
 
+### Publishing status: Testing means a new sign-in every 7 days
+
+A Google project whose OAuth consent screen has user type **External** and publishing status
+**Testing** gets refresh tokens that expire 7 days after the sign-in (Google:
+[Refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)).
+The gateway then has no usable refresh token, so every week it asks for a new sign-in
+(`rule:"oauth_consent"` and the desktop app's sign-in notification above). The same lapse hits a
+refresh token from Option 1 below, which you then have to fetch and store again by hand.
+
+To end it:
+
+1. Check the status: Google Cloud console > **Google Auth Platform** > **Audience**
+   (https://console.cloud.google.com/auth/audience), field **Publishing status** (older
+   consoles: **APIs & Services** > **OAuth consent screen**).
+2. If it says **Testing**, click **Publish app** and confirm. The status becomes **In production**.
+3. Sign in once more. The token you hold was issued while the project was in Testing and still
+   expires on its 7-day date; only a token from a sign-in after publishing lasts.
+   - With `client_json_ref` (the recommended setup): publishing alone brings no new consent link.
+     The gateway opens one only when the refresh token is missing or refused, so the link comes at
+     the old token's lapse (within 7 days). To sign in at once, delete the refresh secret
+     (`.\egw-admin.exe -action delete -workspace <ws> -name gdocs-refresh`); a consent link then
+     comes at the next refresh, once the current access token (about 1 hour) expires or is refused.
+   - With Option 1 (no `client_json_ref`): no consent link ever comes. Do not delete the secret;
+     get a new refresh token by Option 1 and store it over `gdocs-refresh`.
+
+Google shows an unverified-app warning at that sign-in, because the app asks for sensitive Docs,
+Drive and Sheets scopes and is not verified. You can pass it for your own account (in the warning,
+**Advanced**, then the link to continue to your app). An unverified app is capped at 100 new users
+over the project's lifetime.
+
 ### Option 1: Manual OAuth flow with refresh token
 
 Use the Google OAuth 2.0 Playground with your own client credentials to get both an
@@ -143,6 +175,9 @@ access token and a refresh token.
    - **App name:** anything (e.g. "external-gateway")
    - **Scopes:** add `../auth/documents` and `../auth/drive.metadata.readonly`
    - **Test users:** add your Google account
+   - **Publishing status:** publish the app once setup works (**Publish app**); in **Testing** the
+     refresh token expires after 7 days (see
+     [Publishing status](#publishing-status-testing-means-a-new-sign-in-every-7-days))
 5. Back in **Credentials**, create an **OAuth client ID**:
    - **Application type:** Desktop app
    - Note the **Client ID** and **Client secret** shown in the dialog
@@ -211,7 +246,7 @@ failed` instead of calling Google without a bearer.
 | Secret ref | Value |
 |------------|-------|
 | `secret://<ws>/gdocs` | Google OAuth 2.0 access token (initially, then managed by gateway) |
-| `secret://<ws>/gdocs-refresh` | Google OAuth 2.0 refresh token (long-lived) |
+| `secret://<ws>/gdocs-refresh` | Google OAuth 2.0 refresh token (long-lived once the project is published; 7 days in Testing) |
 | `secret://<ws>/gdocs-client-secret` | Google Cloud OAuth client secret |
 
 ```powershell
@@ -283,6 +318,10 @@ Invoke-RestMethod -Uri "$base/gdocs.create" -Method Post `
 ## Caveats
 
 - **Token expires** — standard Google OAuth tokens last 1 hour. Configure `oauth` on the site environment for automatic refresh (see [Auto-refresh](#auto-refresh)); without it you must re-provision before expiry.
+- **Weekly sign-in in Testing** — while the Google project's publishing status is **Testing**, the
+  refresh token itself expires 7 days after the sign-in, so auto-refresh stops and a new sign-in is
+  needed every week. Publish the app and sign in once more (see
+  [Publishing status](#publishing-status-testing-means-a-new-sign-in-every-7-days)).
 - **Drive vs Docs API** — the Docs API has no list or search; `gdocs.list` and `gdocs.search`
   call Drive `files.list`, which lives on `www.googleapis.com`, so they run on the separate
   `gdrive` site (same `secret_ref` and `oauth` block as `gdocs`, so one token pair and one
