@@ -51,8 +51,8 @@ has, and acceptance asks for a stop). To deploy while a foreign hunk is pending 
 `-File` from a checkout whose copy of the file is the installed one plus the own hunk.
 
 **D2 - what a hunk is.** `Get-EgwPendingHunks` in `deploylib.ps1` writes both texts normalised to temp files: BOM, CR,
-trailing blanks per line and blank lines at the end removed, one final line feed. So these are no difference, and git has
-no line-end warning to print. It runs `git diff --no-index --text -U0` on them with every option a user's git config
+trailing blanks per line and blank lines at the end removed, one final line feed. So these are no difference. It
+runs `git -c core.autocrlf=false -c core.safecrlf=false diff --no-index --text -U0` (no line-end warning) on them with every option a user's git config
 could change pinned (`--no-ext-diff --no-textconv --no-color --diff-algorithm=myers --indent-heuristic
 --inter-hunk-context=0 --src-prefix=a/ --dst-prefix=b/`), and `--output` to a file that is read as UTF-8, so the
 console code page changes neither text nor id. A missing installed file is compared as an empty one: one hunk. Exit code
@@ -77,8 +77,9 @@ file, are errors. The other file's pending hunks are not looked at: they are not
 and the hunks land in `last-deploy.log`. `set-gitlab-token.ps1` appends one `admin_token_sha256` line; before it writes
 anything it runs `Assert-EgwHunks` with no claim, so a hunk already pending stops it with nothing changed. After the write
 `Select-EgwOwnHunk` returns the id of the one hunk whose only non-blank changed line is that line, and throws when there
-is none (another line at the end of the file fused with it); that id goes to `-Hunks`. `Provision-Slack.ps1` changes no
-config; it gets `-Hunks` and passes it to `update.ps1` and to its own restart in pwsh.
+is none (another line at the end of the file fused with it); that id goes to `-Hunks`. With the hash already in the
+config the script deploys nothing, so it checks nothing. `Provision-Slack.ps1` changes no
+config; it gets `-Hunks` and passes it to `update.ps1` and, comma-joined and only when given, to its own restart in pwsh.
 
 ## Test plan
 
