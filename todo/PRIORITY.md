@@ -10,7 +10,7 @@ none
 
 ## P1
 
-- EG0134 · reviewed · ops-config · S — docs/GDOCS.md: a Google project in Testing needs a new sign-in every 7 days; say how to end it
+- EG0134 · in-review · ops-config · S — docs/GDOCS.md: a Google project in Testing needs a new sign-in every 7 days; say how to end it
 
 ## P2
 
