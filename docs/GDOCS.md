@@ -21,7 +21,9 @@ Required OAuth scopes:
 ### Recommended: sign-in from the client JSON (gateway-managed, EG0097)
 
 The gateway does the whole OAuth flow itself from your Google client-secret JSON; you
-consent once in a browser and it keeps the tokens fresh from then on.
+consent once in a browser and it keeps the tokens fresh from then on, as long as the Google
+project is published; a project left in **Testing** needs a new sign-in every 7 days (see
+[Publishing status](#publishing-status-testing-means-a-new-sign-in-every-7-days)).
 
 1. In Google Cloud Console create an **OAuth client ID** of type **Desktop app** (only
    `installed` clients are supported; a `web` client JSON is refused) and download its JSON.
@@ -128,6 +130,28 @@ consent once in a browser and it keeps the tokens fresh from then on.
   to the priority notifications: Settings > System > Notifications > Set priority notifications >
   Add apps > External Gateway.
 
+### Publishing status: Testing means a new sign-in every 7 days
+
+A Google project whose OAuth consent screen has user type **External** and publishing status
+**Testing** gets refresh tokens that expire 7 days after the sign-in (Google:
+[Refresh token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)).
+The gateway then has no usable refresh token and asks for a new sign-in (`rule:"oauth_consent"`,
+the To-do item above), every week, whichever sign-in path you used. This applies to every setup
+on this page, Option 1 included.
+
+To end it:
+
+1. Check the status: Google Cloud console > **Google Auth Platform** > **Audience** >
+   **Publishing status** (older consoles: **APIs & Services** > **OAuth consent screen**).
+2. If it says **Testing**, click **Publish app** and confirm. The status becomes **In production**.
+3. Sign in once more (open the next consent link, or wait for the next one). The token you
+   hold was issued while the project was in Testing and still expires on its 7-day date; only a
+   token from a sign-in after publishing lasts.
+
+Google may show "Google hasn't verified this app" at that sign-in, because the app asks for
+Docs, Drive and Sheets scopes and is not verified. For your own account click **Advanced** >
+**Go to <app name> (unsafe)**; no verification is needed for personal use.
+
 ### Option 1: Manual OAuth flow with refresh token
 
 Use the Google OAuth 2.0 Playground with your own client credentials to get both an
@@ -143,6 +167,9 @@ access token and a refresh token.
    - **App name:** anything (e.g. "external-gateway")
    - **Scopes:** add `../auth/documents` and `../auth/drive.metadata.readonly`
    - **Test users:** add your Google account
+   - **Publishing status:** publish the app once setup works (**Publish app**); in **Testing** the
+     refresh token expires after 7 days (see
+     [Publishing status](#publishing-status-testing-means-a-new-sign-in-every-7-days))
 5. Back in **Credentials**, create an **OAuth client ID**:
    - **Application type:** Desktop app
    - Note the **Client ID** and **Client secret** shown in the dialog
@@ -211,7 +238,7 @@ failed` instead of calling Google without a bearer.
 | Secret ref | Value |
 |------------|-------|
 | `secret://<ws>/gdocs` | Google OAuth 2.0 access token (initially, then managed by gateway) |
-| `secret://<ws>/gdocs-refresh` | Google OAuth 2.0 refresh token (long-lived) |
+| `secret://<ws>/gdocs-refresh` | Google OAuth 2.0 refresh token (long-lived once the project is published; 7 days in Testing) |
 | `secret://<ws>/gdocs-client-secret` | Google Cloud OAuth client secret |
 
 ```powershell
@@ -283,6 +310,10 @@ Invoke-RestMethod -Uri "$base/gdocs.create" -Method Post `
 ## Caveats
 
 - **Token expires** — standard Google OAuth tokens last 1 hour. Configure `oauth` on the site environment for automatic refresh (see [Auto-refresh](#auto-refresh)); without it you must re-provision before expiry.
+- **Weekly sign-in in Testing** — while the Google project's publishing status is **Testing**, the
+  refresh token itself expires 7 days after the sign-in, so auto-refresh stops and a new sign-in is
+  needed every week. Publish the app and sign in once more (see
+  [Publishing status](#publishing-status-testing-means-a-new-sign-in-every-7-days)).
 - **Drive vs Docs API** — the Docs API has no list or search; `gdocs.list` and `gdocs.search`
   call Drive `files.list`, which lives on `www.googleapis.com`, so they run on the separate
   `gdrive` site (same `secret_ref` and `oauth` block as `gdocs`, so one token pair and one
