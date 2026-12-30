@@ -15,7 +15,6 @@ none
 ## P2
 
 - EG0104 · draft · unset · S — Apply ToDo tool changes to this repo's docs
-- EG0123 · tested · deploy · M — The deploy of operations.acme.yaml refuses hunks that do not belong to the deployed todo
 - EG0133 · draft · server · S — Expired Google sign-in link shows a page that says so instead of a connection error
 - EG0135 · draft · server · M — Workspace page always shows the Google access state, with a button that starts a sign-in
 - EG0136 · draft · server · M — API with which an external app opens the Google sign-in in the owner's browser at once · blocked by EG0135
