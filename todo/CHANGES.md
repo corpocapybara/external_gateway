@@ -32,3 +32,4 @@
 - 2026-12-27 EG0137 leakcheck install now also installs a pre-push hook that refuses a push holding private names, local user paths, session ids or tokens
 - 2026-12-30 EG0134 docs/GDOCS.md: a Google project in Testing needs a new sign-in every 7 days; how to check the status, publish the app and sign in once more
 - 2026-12-30 EG0123 deploy/update.ps1 refuses config hunks not live yet unless claimed: -ListHunks prints them, -Hunks <id> or -AllHunks claims, -File <x>/operations.yaml deploys one file
+- 2027-01-01 EG0140 New op jira.attach uploads a file to a Jira Cloud issue in one call (key, filename, content_base64)
