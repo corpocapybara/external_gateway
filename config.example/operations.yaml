@@ -205,6 +205,44 @@ operations:
         - fields.attachment[].mimeType
         - fields.attachment[].created
 
+  # WRITE (EG0140) — uploads one file to an issue in one call (Jira Cloud). content_base64 = the
+  # file's bytes, base64 encoded (Jira Cloud's default limit is 10 MB). Returns the new attachments'
+  # metadata; read the content back with jira.attachment_content.
+  jira.attach:
+    connector: http-rest
+    site: jira
+    method: POST
+    path: /rest/api/3/issue/{key}/attachments
+    headers:
+      X-Atlassian-Token: no-check
+    multipart:
+      field: file
+      filename_param: filename
+      content_param: content_base64
+    params:
+      key:
+        type: string
+        required: true
+      filename:
+        type: string
+        required: true
+        pattern: '^[^/\\:*?"<>|\x00-\x1f]{1,200}$'
+      content_base64:
+        type: string
+        required: true
+        maxlen: 14000000
+    constraints:
+      - type: jira_key_scope
+        projects: $workspace.jira_projects
+        issue_keys: [key]
+    response:
+      allow_fields:
+        - id
+        - filename
+        - size
+        - mimeType
+        - created
+
   # Reads one issue; `id` is the numeric issue id other APIs want (e.g. a bulk move's parent).
   jira.issue:
     connector: http-rest

@@ -1,8 +1,12 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -225,5 +229,108 @@ func TestExampleJiraOps(t *testing.T) {
 		if got := take(); len(got) != 0 {
 			t.Errorf("%s: denied call reached upstream: %v", c.name, got)
 		}
+	}
+}
+
+// TestJiraAttachUpload drives the example jira.attach op (EG0140) through the
+// HTTP handler: one multipart POST with the Atlassian no-check header, the
+// answer shaped to the attachment metadata, and refusals that never go upstream.
+func TestJiraAttachUpload(t *testing.T) {
+	if err := audit.Init(t.TempDir(), 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := policy.NewRegistry("../../config.example/operations.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type upReq struct {
+		method, path, token, field, filename string
+		content                              []byte
+	}
+	var mu sync.Mutex
+	var reqs []upReq
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := upReq{method: r.Method, path: r.URL.Path, token: r.Header.Get("X-Atlassian-Token")}
+		if _, mp, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err == nil {
+			if part, err := multipart.NewReader(r.Body, mp["boundary"]).NextPart(); err == nil {
+				got.field, got.filename = part.FormName(), part.FileName()
+				got.content, _ = io.ReadAll(part)
+			}
+		}
+		mu.Lock()
+		reqs = append(reqs, got)
+		mu.Unlock()
+		w.Write([]byte(`[{"self":"http://x/att/601","id":"601","filename":"log.txt","author":{"displayName":"N"},"created":"2027-01-01T10:00:00.000+0100","size":9,"mimeType":"text/plain","content":"http://x/c/601"}]`))
+	}))
+	t.Cleanup(up.Close)
+	take := func() []upReq {
+		mu.Lock()
+		defer mu.Unlock()
+		r := reqs
+		reqs = nil
+		return r
+	}
+
+	cfg := &config.Config{
+		Workspaces: map[string]config.Workspace{"acme": {
+			Policy: config.WorkspacePolicy{JiraProjects: []string{"ACME"}},
+			Sites:  map[string]config.Site{"jira": {Environments: map[string]config.Environment{"prod": {BaseURL: up.URL}}}},
+		}},
+		Roles:  map[string]config.Role{"dev": {Operations: []string{"jira.attach"}}},
+		Agents: []config.Agent{{ID: "bot", TokenSHA: tokenSHA("bot-tok"), Grants: []config.Grant{{Workspace: "acme", Role: "dev"}}}},
+	}
+	srv := New(cfg, reg, "", zerolog.Nop())
+	call := func(body map[string]string) (int, map[string]interface{}) {
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(http.MethodPost, "/v1/workspaces/acme/op/jira.attach", strings.NewReader(string(b)))
+		r.Header.Set("Authorization", "Bearer bot-tok")
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		var out map[string]interface{}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("response not JSON: %v (%s)", err, w.Body.String())
+		}
+		return w.Code, out
+	}
+
+	content := []byte("line 1\n\x00x")
+	code, out := call(map[string]string{"key": "ACME-1", "filename": "log.txt", "content_base64": base64.StdEncoding.EncodeToString(content)})
+	if code != 200 {
+		t.Fatalf("upload: HTTP %d: %v", code, out)
+	}
+	got := take()
+	if len(got) != 1 {
+		t.Fatalf("upstream saw %d requests, want 1: %+v", len(got), got)
+	}
+	g := got[0]
+	if g.method != "POST" || g.path != "/rest/api/3/issue/ACME-1/attachments" || g.token != "no-check" ||
+		g.field != "file" || g.filename != "log.txt" || string(g.content) != string(content) {
+		t.Errorf("upstream request = %+v", g)
+	}
+	body, _ := out["upstream_body"].(string)
+	var atts []map[string]interface{}
+	if err := json.Unmarshal([]byte(body), &atts); err != nil || len(atts) != 1 {
+		t.Fatalf("upstream_body = %q (%v)", body, err)
+	}
+	a := atts[0]
+	if a["id"] != "601" || a["filename"] != "log.txt" || a["size"] != float64(9) || a["mimeType"] != "text/plain" ||
+		a["created"] == nil || a["self"] != nil || a["content"] != nil || a["author"] != nil {
+		t.Errorf("attachment shaping = %v", a)
+	}
+
+	code, out = call(map[string]string{"key": "ABC-1", "filename": "log.txt", "content_base64": base64.StdEncoding.EncodeToString(content)})
+	if code != 403 || out["rule"] != "constraint" {
+		t.Errorf("out-of-scope key: HTTP %d %v, want 403 constraint", code, out)
+	}
+	if got := take(); len(got) != 0 {
+		t.Errorf("out-of-scope key reached upstream: %+v", got)
+	}
+
+	code, out = call(map[string]string{"key": "ACME-1", "filename": "log.txt", "content_base64": "not base64!"})
+	if out["status"] != "error" || !strings.Contains(fmt.Sprint(out), "not valid base64") {
+		t.Errorf("invalid base64: HTTP %d %v, want status error naming not valid base64", code, out)
+	}
+	if got := take(); len(got) != 0 {
+		t.Errorf("invalid base64 reached upstream: %+v", got)
 	}
 }
