@@ -70,9 +70,6 @@ func (s *Server) executeClaudeSessions(ws *config.Workspace, op *policy.Operatio
 	if err != nil {
 		return 0, nil, err
 	}
-	if env.TranscriptsRoot == "" {
-		return 0, nil, fmt.Errorf("site %s has no transcripts_root", op.Site)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), claudeSessionsTimeout)
 	defer cancel()
 	reply, err := claudesessions.Usage(ctx, claudesessions.Query{Root: env.TranscriptsRoot, Include: env.Include,

@@ -149,12 +149,18 @@ func Usage(ctx context.Context, q Query) (*Reply, error) {
 func list(ctx context.Context, q Query) ([]transcript, error) {
 	entries, err := readDir(q.Root)
 	if err != nil {
-		return nil, errors.New("claude-sessions: cannot read transcripts_root")
+		return nil, fmt.Errorf("claude-sessions: cannot read transcripts_root: %w", bare(err))
 	}
 	var out []transcript
 	for _, e := range entries {
-		if !e.IsDir() || !Match(e.Name(), q.Include, q.Exclude) {
+		if !Match(e.Name(), q.Include, q.Exclude) {
 			continue
+		}
+		if !e.IsDir() { // a junction or symlink to a folder is followed, as os.path.isdir
+			st, err := statFile(filepath.Join(q.Root, e.Name()))
+			if err != nil || !st.IsDir() {
+				continue
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("claude-sessions: %w", err)
@@ -166,7 +172,7 @@ func list(ctx context.Context, q Query) ([]transcript, error) {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			return nil, fmt.Errorf("claude-sessions: cannot read folder %s", project)
+			return nil, fmt.Errorf("claude-sessions: cannot read folder %s: %w", project, bare(err))
 		}
 		for _, it := range items {
 			name := it.Name()
@@ -188,7 +194,7 @@ func list(ctx context.Context, q Query) ([]transcript, error) {
 			sub := filepath.Join(dir, it.Name(), "subagents")
 			subs, err := walkJSONL(sub)
 			if err != nil {
-				return nil, fmt.Errorf("claude-sessions: cannot read a subagents folder of %s", project)
+				return nil, fmt.Errorf("claude-sessions: cannot read a subagents folder of %s: %w", project, bare(err))
 			}
 			for _, rel := range subs {
 				p := filepath.Join(sub, filepath.FromSlash(rel))
@@ -245,7 +251,7 @@ func keep(p string, start time.Time) (time.Time, bool, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return time.Time{}, false, nil
 		}
-		return time.Time{}, false, errors.New("cannot stat a transcript")
+		return time.Time{}, false, fmt.Errorf("cannot stat a transcript: %w", bare(err))
 	}
 	if st.ModTime().Before(start) {
 		return time.Time{}, false, nil
@@ -298,7 +304,7 @@ func (c *counter) scan(ctx context.Context, f transcript) (*Row, error) {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("claude-sessions: cannot open a transcript in folder %s", f.project)
+		return nil, fmt.Errorf("claude-sessions: cannot open a transcript in folder %s: %w", f.project, bare(err))
 	}
 	defer rc.Close()
 	row := &Row{Session: f.session, Agent: f.agent, Project: f.project, Models: map[string]*ModelUsage{},
@@ -314,7 +320,7 @@ func (c *counter) scan(ctx context.Context, f transcript) (*Row, error) {
 			if rerr == io.EOF {
 				break
 			}
-			return nil, fmt.Errorf("claude-sessions: cannot read a transcript in folder %s", f.project)
+			return nil, fmt.Errorf("claude-sessions: cannot read a transcript in folder %s: %w", f.project, bare(rerr))
 		}
 		n++
 		if n%checkEvery == 0 {
@@ -336,7 +342,7 @@ func (c *counter) line(row *Row, line []byte) {
 		_ = json.Unmarshal(r.Message.Content, &items)
 	}
 	// tool names are learnt from every tool use, in window or not, so an
-	// in-window error of an earlier use keeps its name (as walk())
+	// in-window error of an earlier use keeps its name (walk() gives "?" there)
 	if r.Type == "assistant" {
 		for _, it := range items {
 			if it.Type == "tool_use" && it.ID != "" {
@@ -407,4 +413,13 @@ func (c *counter) line(row *Row, line []byte) {
 		}
 		row.counted = true
 	}
+}
+
+// bare drops the path of a *fs.PathError, so an error reply names no file.
+func bare(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
 }

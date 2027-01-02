@@ -13,6 +13,7 @@ func TestClaudeSessionsConfig(t *testing.T) {
 		{"valid", "{transcripts_root: 'C:/data/projects', include: ['C--dev-acme*'], exclude: ['C--dev-acme-dev-tools*']}", ""},
 		{"valid without exclude", "{transcripts_root: '/data/projects', include: ['x']}", ""},
 		{"nothing set", "{}", "transcripts_root must be an absolute path"},
+		{"no environments", "-", "needs an environment"},
 		{"empty root", "{transcripts_root: '', include: ['x']}", "transcripts_root must be an absolute path"},
 		{"relative root", "{transcripts_root: 'projects', include: ['x']}", "transcripts_root must be an absolute path"},
 		{"empty include", "{transcripts_root: 'C:/p', include: []}", "include needs"},
@@ -30,6 +31,9 @@ workspaces:
       claude:
         environments:
           local: ` + c.env + "\n"
+		if c.env == "-" {
+			yaml = "agents: [{id: a, token_sha256: x}]\nworkspaces:\n  w:\n    sites:\n      claude: {}\n"
+		}
 		path := filepath.Join(t.TempDir(), "config.yaml")
 		if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 			t.Fatal(err)

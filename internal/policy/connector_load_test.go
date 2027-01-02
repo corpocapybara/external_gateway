@@ -67,7 +67,8 @@ func TestLoadKnownConnectors(t *testing.T) {
 			op = "  a.b:\n    connector: " + c + "\n    site: s\n    method: STATUS\n"
 		}
 		if c == "claude-sessions" { // site claude, method USAGE only
-			op = "  claude.b:\n    connector: " + c + "\n    site: claude\n    method: USAGE\n"
+			op = "  claude.b:\n    connector: " + c + "\n    site: claude\n    method: USAGE\n" +
+				"    params:\n      start: {type: string, required: true, format: rfc3339}\n      end: {type: string, required: true, format: rfc3339}\n"
 		}
 		p := writeOps(t, op)
 		if _, err := NewRegistry(p); err != nil {

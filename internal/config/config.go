@@ -362,6 +362,9 @@ func (c *Config) Validate() error {
 	}
 	for wsName, ws := range c.Workspaces {
 		for siteName, site := range ws.Sites {
+			if siteName == ClaudeSessionsSite && len(site.Environments) == 0 {
+				return fmt.Errorf("workspace %s site %s: needs an environment with transcripts_root and include", wsName, siteName)
+			}
 			if _, ok := site.Environments[site.DefaultEnv]; site.DefaultEnv != "" && !ok {
 				return fmt.Errorf("workspace %s site %s: default_env %q is not one of its environments", wsName, siteName, site.DefaultEnv)
 			}

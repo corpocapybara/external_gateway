@@ -119,3 +119,39 @@ func TestSessionUsageOp(t *testing.T) {
 		}
 	}
 }
+
+// deadlineRecorder records the write deadline executeOp sets.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error { d.deadline = t; return nil }
+
+func TestSessionUsageOpWriteDeadlineAndError(t *testing.T) {
+	h, root := claudeHarness(t)
+	body := `{"start":"2027-01-01T00:00:00Z","end":"2027-01-02T00:00:00Z"}`
+	r := httptest.NewRequest(http.MethodPost, "/v1/workspaces/w/op/claude.session_usage", strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+credAgentTok)
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	before := time.Now()
+	h.s.ServeHTTP(w, r)
+	if w.Code != 200 {
+		t.Fatalf("call: %d %s", w.Code, w.Body.String())
+	}
+	if d := w.deadline.Sub(before); d < claudeSessionsWriteLimit || d > claudeSessionsWriteLimit+10*time.Second {
+		t.Errorf("write deadline %v after the call, want %v", d, claudeSessionsWriteLimit)
+	}
+
+	// an unreadable root is an error reply that names no path
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	code, out := claudeCall(t, h, "", "2027-01-01T00:00:00Z", "2027-01-02T00:00:00Z")
+	if code != 200 || !strings.Contains(out, `"status":"error"`) || !strings.Contains(out, "cannot read transcripts_root") {
+		t.Fatalf("missing root: %d %s", code, out)
+	}
+	if strings.Contains(out, filepath.ToSlash(root)) || strings.Contains(out, strings.ReplaceAll(root, `\`, `\\`)) || strings.Contains(out, filepath.Base(root)) {
+		t.Errorf("error reply names the path: %s", out)
+	}
+}

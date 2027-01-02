@@ -132,7 +132,8 @@ func TestUsageCountsTokensAndTools(t *testing.T) {
 		t.Errorf("error-only row = %+v", r2)
 	}
 	b, _ := json.Marshal(rep)
-	if strings.Contains(string(b), sentinel) || strings.Contains(string(b), root) || strings.Contains(string(b), "s1.jsonl") {
+	if strings.Contains(string(b), sentinel) || strings.Contains(string(b), filepath.ToSlash(root)) ||
+		strings.Contains(string(b), strings.ReplaceAll(root, `\`, `\\`)) || strings.Contains(string(b), "s1.jsonl") {
 		t.Errorf("reply leaks text or paths: %s", b)
 	}
 	// nothing in window: rows is [] not null
@@ -193,6 +194,12 @@ func TestUsageIncludeExclude(t *testing.T) {
 	mk("C--dev-acme/a/subagents/agent-1.jsonl")
 	mk("C--dev-acme/old/subagents/workflows/wf_1/agent-2.jsonl") // main transcript absent or old: kept
 	mk("C--dev-acme-dev-tools/c/subagents/agent-3.jsonl")
+	// a session folder with no subagents folder (only tool-results) lists no error
+	if err := os.MkdirAll(filepath.Join(root, "C--dev-acme", "nosub", "tool-results"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// modified in the window but no in-window record: no row
+	write(t, root, "C--dev-acme/quiet.jsonl", strings.Replace(asst("2026-12-30T01:00:00Z", "", "opus", 1, 1, 0, 0, 0, 0), `"id":""`, `"id":"mq"`, 1))
 	// a file modified before start is not read
 	p := write(t, root, "C--dev-acme/stale.jsonl", strings.Replace(line, `"id":""`, `"id":"mz"`, 1))
 	old := wStart.Add(-time.Hour)
@@ -282,5 +289,44 @@ func TestUsageFailures(t *testing.T) {
 	cancel()
 	if _, err := Usage(ctx, q); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled context: err = %v", err)
+	}
+}
+
+func TestUsageOrder(t *testing.T) {
+	root := t.TempDir()
+	// names oppose time order: rows sort by first record, not by name
+	write(t, root, "C--dev-acme/aa.jsonl", asst("2027-01-01T05:00:00Z", "m1", "opus", 1, 1, 0, 0, 0, 0))
+	write(t, root, "C--dev-acme/zz.jsonl", asst("2027-01-01T01:00:00Z", "m2", "opus", 1, 1, 0, 0, 0, 0))
+	rep := run(t, root, []string{"C--dev-acme"}, nil)
+	if len(rep.Rows) != 2 || rep.Rows[0].Session != "zz" || rep.Rows[1].Session != "aa" {
+		t.Fatalf("row order = %+v", rep.Rows)
+	}
+	// equal birth times: the copied record goes to the path that sorts first
+	root2 := t.TempDir()
+	shared := asst("2027-01-01T01:00:00Z", "m1", "opus", 1, 1, 0, 0, 0, 0)
+	write(t, root2, "C--dev-acme/bb.jsonl", shared)
+	write(t, root2, "C--dev-acme/aa.jsonl", shared)
+	orig := birthTime
+	t.Cleanup(func() { birthTime = orig })
+	birthTime = func(string, os.FileInfo) time.Time { return wStart }
+	rep = run(t, root2, []string{"C--dev-acme"}, nil)
+	if len(rep.Rows) != 1 || rep.Rows[0].Session != "aa" {
+		t.Fatalf("tie-break rows = %+v", rep.Rows)
+	}
+}
+
+func TestUsageStatVanished(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "C--dev-acme/a.jsonl", asst("2027-01-01T01:00:00Z", "m1", "opus", 1, 1, 0, 0, 0, 0))
+	orig := statFile
+	t.Cleanup(func() { statFile = orig })
+	statFile = func(string) (os.FileInfo, error) { return nil, &fs.PathError{Op: "stat", Path: root, Err: fs.ErrNotExist} }
+	if rep := run(t, root, []string{"C--dev-acme"}, nil); len(rep.Rows) != 0 {
+		t.Errorf("vanished at stat: rows = %+v", rep.Rows)
+	}
+	statFile = func(string) (os.FileInfo, error) { return nil, &fs.PathError{Op: "stat", Path: root, Err: fs.ErrPermission} }
+	_, err := Usage(context.Background(), Query{Root: root, Include: []string{"C--dev-acme"}, Start: wStart, End: wEnd})
+	if err == nil || !errors.Is(err, fs.ErrPermission) || strings.Contains(err.Error(), root) {
+		t.Errorf("stat denied: err = %v (want permission, no path)", err)
 	}
 }

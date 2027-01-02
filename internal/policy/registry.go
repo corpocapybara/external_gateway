@@ -434,6 +434,9 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 		if op.Connector == "teleport" && op.Method != "STATUS" && op.Method != "LOGIN" {
 			return fmt.Errorf("operation %s: unknown teleport method %q", id, op.Method)
 		}
+		if err := checkParamFormats(id, op); err != nil {
+			return err
+		}
 		if err := checkClaudeSessions(id, op); err != nil {
 			return err
 		}
@@ -904,11 +907,9 @@ func (r *OperationRegistry) CheckTunnel(tunnelName string) error {
 	return nil
 }
 
-// checkClaudeSessions refuses at load a claude-sessions op whose site is not
-// "claude" (config validates every environment of that site, EG0142 D9) or
-// whose method is not USAGE, and a param format other than rfc3339 on a string
-// param, for every op.
-func checkClaudeSessions(id string, op *Operation) error {
+// checkParamFormats refuses a param format other than rfc3339, and format on
+// a non-string param (EG0142).
+func checkParamFormats(id string, op *Operation) error {
 	for name, def := range op.Params {
 		if def.Format == "" {
 			continue
@@ -920,14 +921,28 @@ func checkClaudeSessions(id string, op *Operation) error {
 			return fmt.Errorf("operation %s: param %s: format needs type string", id, name)
 		}
 	}
+	return nil
+}
+
+// checkClaudeSessions refuses at load a claude-sessions op whose site is not
+// config.ClaudeSessionsSite (config validates every environment of it), whose
+// method is not USAGE, or whose start and end are not required strings with
+// format rfc3339, so a bad date is a validation refusal (EG0142 D3, D9).
+func checkClaudeSessions(id string, op *Operation) error {
 	if op.Connector != "claude-sessions" {
 		return nil
 	}
-	if op.Site != "claude" {
-		return fmt.Errorf("operation %s: a claude-sessions op needs site claude, not %q", id, op.Site)
+	if op.Site != config.ClaudeSessionsSite {
+		return fmt.Errorf("operation %s: a claude-sessions op needs site %s, not %q", id, config.ClaudeSessionsSite, op.Site)
 	}
 	if op.Method != "USAGE" {
 		return fmt.Errorf("operation %s: unknown claude-sessions method %q", id, op.Method)
+	}
+	for _, name := range []string{"start", "end"} {
+		def, ok := op.Params[name]
+		if !ok || !def.Required || def.Type != "string" || def.Format != "rfc3339" {
+			return fmt.Errorf("operation %s: a claude-sessions op needs param %s: {type: string, required: true, format: rfc3339}", id, name)
+		}
 	}
 	return nil
 }
