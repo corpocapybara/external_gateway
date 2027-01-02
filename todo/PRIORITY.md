@@ -18,6 +18,7 @@ none
 - EG0135 · draft · server · M — Workspace page always shows the Google access state, with a button that starts a sign-in
 - EG0136 · draft · server · M — API with which an external app opens the Google sign-in in the owner's browser at once · blocked by EG0135
 - EG0139 · draft · unset · M — Publishable standalone export of external_gateway
+- EG0141 · draft · connectors · M — Serve acme session data (token and call figures) to the session reviews through egw
 
 ## P3
 
