@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -129,6 +130,11 @@ type Environment struct {
 	// TeleportApp makes the gateway reach this http-rest env through a tsh app
 	// tunnel it runs; it replaces base_url (EG0109).
 	TeleportApp *TeleportApp `yaml:"teleport_app"`
+	// claude-sessions (site "claude", EG0142): the owner's Claude projects folder
+	// and folder-name globs selecting the transcripts served.
+	TranscriptsRoot string   `yaml:"transcripts_root"`
+	Include         []string `yaml:"include"`
+	Exclude         []string `yaml:"exclude"`
 }
 
 // TeleportApp names a teleport site of the same workspace, one of its
@@ -360,6 +366,11 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("workspace %s site %s: default_env %q is not one of its environments", wsName, siteName, site.DefaultEnv)
 			}
 			for envName, env := range site.Environments {
+				if siteName == ClaudeSessionsSite {
+					if err := checkClaudeSessionsEnv(env); err != nil {
+						return fmt.Errorf("workspace %s site %s env %s: %w", wsName, siteName, envName, err)
+					}
+				}
 				if env.TeleportApp != nil {
 					if err := checkTeleportApp(ws, env); err != nil {
 						return fmt.Errorf("workspace %s site %s env %s: %w", wsName, siteName, envName, err)
@@ -471,6 +482,27 @@ func (c *Config) ValidateTunnels() error {
 						return fmt.Errorf("workspace %s environment references undefined tunnel: %s", ws.Site, env.RequiresTunnel)
 					}
 				}
+			}
+		}
+	}
+	return nil
+}
+
+// ClaudeSessionsSite is the one site name claude-sessions ops use (their ids
+// are claude.*); every environment of it is checked at load (EG0142 D9).
+const ClaudeSessionsSite = "claude"
+
+func checkClaudeSessionsEnv(env Environment) error {
+	if env.TranscriptsRoot == "" || !filepath.IsAbs(env.TranscriptsRoot) {
+		return fmt.Errorf("transcripts_root must be an absolute path")
+	}
+	if !hasNonEmpty(env.Include) {
+		return fmt.Errorf("include needs at least one folder-name glob")
+	}
+	for _, list := range [][]string{env.Include, env.Exclude} {
+		for _, g := range list {
+			if _, err := path.Match(g, ""); err != nil {
+				return fmt.Errorf("bad folder-name glob %q", g)
 			}
 		}
 	}

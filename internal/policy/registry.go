@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/external_gateway/internal/config"
 	"gopkg.in/yaml.v3"
@@ -86,6 +87,9 @@ type ParamDef struct {
 	Min      int    `yaml:"min"` // int params: lower bound, applied only when non-zero
 	MaxLen   int    `yaml:"maxlen"`
 	Pattern  string `yaml:"pattern"`
+	// Format (string params): "rfc3339" makes ValidateParams parse the value as an
+	// RFC 3339 timestamp, so an impossible date is a validation refusal (EG0142).
+	Format string `yaml:"format"`
 	Keys     []string `yaml:"keys"`
 	// MaxItems caps a param of type array (0 = no cap).
 	MaxItems int `yaml:"max_items"`
@@ -430,6 +434,9 @@ func (r *OperationRegistry) loadFromFile(path string) error {
 		if op.Connector == "teleport" && op.Method != "STATUS" && op.Method != "LOGIN" {
 			return fmt.Errorf("operation %s: unknown teleport method %q", id, op.Method)
 		}
+		if err := checkClaudeSessions(id, op); err != nil {
+			return err
+		}
 		if err := checkJiraAttachmentContent(id, op); err != nil {
 			return err
 		}
@@ -652,6 +659,11 @@ func (r *OperationRegistry) ValidateParams(op *Operation, params map[string]inte
 				}
 				if !re.MatchString(s) {
 					return fmt.Errorf("parameter %s must match %s", name, def.Pattern)
+				}
+			}
+			if def.Format == "rfc3339" {
+				if _, err := time.Parse(time.RFC3339, s); err != nil {
+					return fmt.Errorf("parameter %s must be an RFC 3339 timestamp (e.g. 2027-01-02T00:00:00Z)", name)
 				}
 			}
 		case "object":
@@ -888,6 +900,34 @@ func (r *OperationRegistry) CheckTunnel(tunnelName string) error {
 	}
 	if !connected {
 		return fmt.Errorf("tunnel %s is down: %s", tunnelName, details)
+	}
+	return nil
+}
+
+// checkClaudeSessions refuses at load a claude-sessions op whose site is not
+// "claude" (config validates every environment of that site, EG0142 D9) or
+// whose method is not USAGE, and a param format other than rfc3339 on a string
+// param, for every op.
+func checkClaudeSessions(id string, op *Operation) error {
+	for name, def := range op.Params {
+		if def.Format == "" {
+			continue
+		}
+		if def.Format != "rfc3339" {
+			return fmt.Errorf("operation %s: param %s has unknown format %q (only rfc3339)", id, name, def.Format)
+		}
+		if def.Type != "string" {
+			return fmt.Errorf("operation %s: param %s: format needs type string", id, name)
+		}
+	}
+	if op.Connector != "claude-sessions" {
+		return nil
+	}
+	if op.Site != "claude" {
+		return fmt.Errorf("operation %s: a claude-sessions op needs site claude, not %q", id, op.Site)
+	}
+	if op.Method != "USAGE" {
+		return fmt.Errorf("operation %s: unknown claude-sessions method %q", id, op.Method)
 	}
 	return nil
 }

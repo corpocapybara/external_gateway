@@ -541,6 +541,10 @@ func (s *Server) handleDryRun(w http.ResponseWriter, r *http.Request, tokenSHA, 
 		s.writeDeny(w, r, agentID, workspace, opID, "constraint", err.Error())
 		return
 	}
+	if err := checkClaudeWindow(op, params); err != nil {
+		s.writeDeny(w, r, agentID, workspace, opID, "constraint", err.Error())
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -681,6 +685,9 @@ func (s *Server) executeOp(w http.ResponseWriter, r *http.Request, tokenSHA, wor
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit))
 	}
 	if limit := teleportWriteLimit(ws, op, params); limit > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit))
+	}
+	if limit := claudeSessionsWriteDeadline(op); limit > 0 {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit))
 	}
 	upstreamStatus, responseBody, err = s.dispatchConnector(ws, op, params, workspace)
