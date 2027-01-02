@@ -7,7 +7,7 @@
 - D4 The reply is one row per transcript: ids, project folder, first/last in-window time, per-model call and token sums, tool-use counts by name and a tool-error count. No prompt, tool input, result, title or path text leaves egw (D4, D7).
 - D5 Counting follows the reviews' walk(): an assistant message counts once by message id, a tool use once by its id, across all scanned transcripts (a fork's copies count in the earliest-created transcript) (D5).
 - D6 Lines of any length are read; an unparsable line is skipped (D6).
-- D8 Workspace and grant: owner question pending (D8).
+- D8 The op lives in the fenced workspace's gateway (owner 2027-01-02); a new role `session-review` holds only this op, granted to a new agent `agent-session-review` whose token the reviews use (D8).
 - The review-side change (claude-shared session-review) is the other split part, not this todo (Not changed).
 
 ## Acceptance
@@ -62,8 +62,11 @@ vanishes between listing and reading is skipped. The op has a 60 s context timeo
 Message text, tool inputs, tool results, titles, prompts and file paths. Tool names and model ids are returned.
 
 ### D8 Workspace and grant
-Pending owner answer: the fenced workspace (recommended) or the personal tooling workspace; either way a new role holding only this op
-and a new agent for the reviews.
+Owner 2027-01-02: the fenced workspace's gateway hosts the op (the data is that workspace's). A new role
+`session-review` lists only `claude.session_usage`; a new agent `agent-session-review` (token in `agent-keys.txt`,
+SHA in the workspace config) is granted that role alone. The site `claude-sessions` has one environment `local`
+(default) with `transcripts_root`, `include` and `exclude`; the live values sit in the gitignored config, the example
+config shows placeholders.
 
 ## Test plan
 - `TestUsageCountsTokensAndTools`: per-model sums, tool counts, tool errors, window bounds.
