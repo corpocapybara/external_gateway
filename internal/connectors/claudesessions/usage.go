@@ -254,9 +254,9 @@ func keep(p string, start time.Time) (time.Time, bool, error) {
 }
 
 type counter struct {
-	q                              Query
-	msgs, uses, errs, compacts     map[string]bool
-	toolName                       map[string]string
+	q                          Query
+	msgs, uses, errs, compacts map[string]bool
+	toolName                   map[string]string
 }
 
 // record holds only the fields counted; text fields are never decoded.
