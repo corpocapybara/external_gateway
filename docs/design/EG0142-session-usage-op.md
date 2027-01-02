@@ -75,8 +75,9 @@ all scanned transcripts, scanned in `birthTime`, then path order, so a fork's co
 written.
 
 ### D6 Robustness and errors
-`bufio.Reader.ReadBytes('\n')`, no length cap; a line that is not JSON or lacks the fields is skipped. A file whose
-open fails with not-exist (gone between listing and reading) is skipped; any other error (unreadable root, folder or
+`bufio.Reader.ReadBytes('\n')`, no length cap; a line that is not JSON or lacks the fields is skipped. A missing
+`<stem>/subagents/` folder (the usual case) and a file whose stat or open fails with not-exist (gone between
+listing and reading) are skipped; any other error (unreadable root, folder or
 file) fails the call with an error naming the folder name only, never a partial reply. The glue passes a 60 s context,
 checked between files and every 1,000 lines; expiry is an error. `claudeSessionsWriteLimit` (90 s) extends the write
 deadline in `executeOp`, as the outlook-calendar and jira-move branches do, beyond the server's 30 s WriteTimeout.
@@ -101,7 +102,7 @@ value other than `rfc3339`. Together every claude-sessions environment is checke
 - `TestUsageCountsTokensAndTools` (claudesessions): repeated message id counted once; records before, at and after both edges incl. fractional (`.500Z`) and offset (`+02:00`) times; per-model sums incl. 5m/1h split; tool uses, tool errors by name, a compaction; a row with only an in-window error kept; `rows` is `[]` when empty; sentinel strings in text, tool input, tool result and a title record absent from the marshalled reply; fixture mtimes set with `os.Chtimes`.
 - `TestUsageForkDedupe` (claudesessions): `birthTime` overridden by the test so the later-named file is older; copied call, tool use, tool error and compaction count once, in it.
 - `TestUsageIncludeExclude` (claudesessions): folders `C--dev-acme`, `C--dev-ACME-api`, `C--dev-acme-dev-tools`, `C--dev-Acme-Dev-Tools-x`, `C--dev-other`; subagent and `subagents/workflows/wf_1/` files under included folders present, under excluded ones absent; a subagent whose main transcript is older than `start` kept.
-- `TestUsageFailures` (claudesessions): a 2 MiB line read, a bad line skipped, `openFile` overridden to return not-exist (skipped) and permission denied (error), a missing root (error), a cancelled context (error).
+- `TestUsageFailures` (claudesessions): a 2 MiB line read, a bad line skipped, `openFile` overridden to return not-exist (skipped) and permission denied (error), a missing root (error), an unreadable subfolder (error, through the listing seam), a cancelled context (error).
 - `TestSessionUsageOp` (server, temp YAML harness as `newCredHarness`): granted call returns exact shaped row values; missing and `not-a-date` start and end and `2027-02-30T00:00:00Z` give 403 `validation`; `end == start`, reversed and 192h+1s give 403 `constraint`, in dry run too; exactly 192h and an offset-form pair give 200.
 - `TestClaudeSessionsConfig` (config): empty root, relative root, empty include, bad include glob, bad exclude glob refused; a valid env accepted. Ops load: wrong site, unknown method, `format` on an int param, unknown format refused.
 - Existing: `TestConnectorDispatchMatchesPolicy`, `TestConnectorDispatchShapeFlags`, `go test ./internal/policy/ ./internal/config/` packages' current tests.
