@@ -17,6 +17,7 @@ var knownConnectors = []string{
 	"uonet",
 	"outlook-calendar",
 	"teleport",
+	"claude-sessions",
 }
 
 // KnownConnectors returns a copy of the accepted connector names.

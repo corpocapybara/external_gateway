@@ -46,6 +46,7 @@ var connectorDispatches = map[string]connectorDispatch{
 	"uonet":            {pickEnv: true, shape: true, run: (*Server).executeUonetConnector},
 	"outlook-calendar": {pickEnv: true, shape: true, run: (*Server).executeOutlookCalendar},
 	"teleport":         {shape: true, run: (*Server).executeTeleport},
+	"claude-sessions":  {pickEnv: true, shape: true, run: (*Server).executeClaudeSessions},
 }
 
 // dispatchConnector runs op through its connector. A name with no entry is an

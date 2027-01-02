@@ -61,7 +61,7 @@ runs on the dry-run path beside `buildOpBody` and at the start of `executeClaude
 under `<stem>/subagents/` without `.jsonl`, slash-separated, "" for a main transcript), `project` (folder name),
 `first`, `last` (first and last counted record times, RFC3339 UTC), `models`: model -> `calls`, `input`, `output`,
 `cache_read`, `cache_creation`, `cache_creation_5m`, `cache_creation_1h`; `tools`: name -> uses; `tool_errors`: name ->
-errors (the name from the tool use seen earlier, `?` when unseen, as `walk()`); `compactions`. A row with nothing
+errors (the name from the tool use, learnt in or out of the window; `?` when never seen; `walk()` gives `?` for an out-of-window use); `compactions`. A row with nothing
 counted is left out; a row with only errors or compactions is kept. Files: `<folder>/*.jsonl` and every `*.jsonl`
 under `<folder>/<stem>/subagents/` (workflow subfolders too), each kept when its own modification time is not before
 `start`, whatever its main transcript's time. `allow_fields`: `start`, `end`, `rows`.

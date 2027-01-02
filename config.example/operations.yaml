@@ -1679,6 +1679,32 @@ operations:
         - reachable
         - error
 
+  # Claude Code session figures (read-only; docs/SESSION_USAGE.md, EG0142). Per-transcript token sums by
+  # model, tool-use and tool-error counts and compactions of the transcripts the site `claude` selects;
+  # no text leaves the gateway. The site of a claude-sessions op is always named `claude`.
+  claude.session_usage:
+    connector: claude-sessions
+    site: claude
+    method: USAGE
+    params:
+      start:
+        type: string
+        required: true
+        maxlen: 40
+        pattern: '^[0-9T:.+Z-]+$'
+        format: rfc3339
+      end:
+        type: string
+        required: true
+        maxlen: 40
+        pattern: '^[0-9T:.+Z-]+$'
+        format: rfc3339
+    response:
+      allow_fields:
+        - start
+        - end
+        - rows
+
   # UONET+ e-diary Operations (read-only; docs/UONET.md). The action is `path`, a fixed table in the
   # connector; `method` is for /help display only. `student` is an IdUczen from uonet.students.
   uonet.students:

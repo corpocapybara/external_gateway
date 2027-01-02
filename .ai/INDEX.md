@@ -24,4 +24,5 @@ Lazy-load by reading the file relevant to your task.
 | `../docs/UONET.md` | UONET+ e-diary (edu.gdansk.pl) — site config, password secret, nine read ops, read-flag side effect, e2e |
 | `../docs/TELEPORT.md` | Teleport tsh logins — status per cluster, login window (password + OTP) as the desktop user, config, reply shape |
 | `../docs/WORKLOG.md` | Jira worklogs (Tempo) — period reports vs Polish working-hours norm, writes, activity map |
+| `../docs/SESSION_USAGE.md` | Claude Code session figures — `claude.session_usage`, site `claude` config, reply shape, counting, grant |
 | `LOCAL.md` | **(gitignored)** Workspace-specific deployment details, real URLs, tokens |
