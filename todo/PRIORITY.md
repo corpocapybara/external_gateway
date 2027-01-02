@@ -19,7 +19,7 @@ none
 - EG0136 · draft · server · M — API with which an external app opens the Google sign-in in the owner's browser at once · blocked by EG0135
 - EG0139 · draft · unset · M — Publishable standalone export of external_gateway
 - EG0141 · draft · connectors · M — Serve acme session data (token and call figures) to the session reviews through egw
-- EG0142 · in-progress · connectors · M — egw op serving per-session token and tool-call figures of acme Claude Code sessions · part of EG0141
+- EG0142 · in-review · connectors · M — egw op serving per-session token and tool-call figures of acme Claude Code sessions · part of EG0141
 
 ## P3
 
