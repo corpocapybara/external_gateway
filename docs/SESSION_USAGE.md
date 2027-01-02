@@ -47,4 +47,8 @@ id (a message repeated over several records counts once), a tool use and a tool 
 compaction once per record uuid, across all files scanned oldest-created first, so a fork's copied records count in
 the transcript they were first written to. Rows with nothing counted are left out; `rows` is `[]` when empty.
 
+A tool name or model id that is not a plain name (letters, digits and `_.:@/-`, at most 128 characters) is reported
+as `?`, so free text in a name never leaves egw. A matched folder link is followed; one that cannot be read fails the
+call.
+
 Not served: per-call figures (context size, gaps, wake cause), prompt counts, permission prompts, any text.

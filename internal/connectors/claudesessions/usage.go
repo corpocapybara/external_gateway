@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -158,8 +159,11 @@ func list(ctx context.Context, q Query) ([]transcript, error) {
 		}
 		if !e.IsDir() { // a junction or symlink to a folder is followed, as os.path.isdir
 			st, err := statFile(filepath.Join(q.Root, e.Name()))
-			if err != nil || !st.IsDir() {
+			if errors.Is(err, fs.ErrNotExist) || (err == nil && !st.IsDir()) {
 				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("claude-sessions: cannot stat folder %s: %w", e.Name(), bare(err))
 			}
 		}
 		if err := ctx.Err(); err != nil {
@@ -361,10 +365,11 @@ func (c *counter) line(row *Row, line []byte) {
 	case "assistant":
 		if m := r.Message; m != nil && m.ID != "" && m.Usage != nil && !c.msgs[m.ID] {
 			c.msgs[m.ID] = true
-			mu := row.Models[m.Model]
+			model := safeName(m.Model)
+			mu := row.Models[model]
 			if mu == nil {
 				mu = &ModelUsage{}
-				row.Models[m.Model] = mu
+				row.Models[model] = mu
 			}
 			u := m.Usage
 			mu.Calls++
@@ -381,7 +386,7 @@ func (c *counter) line(row *Row, line []byte) {
 		for _, it := range items {
 			if it.Type == "tool_use" && it.ID != "" && !c.uses[it.ID] {
 				c.uses[it.ID] = true
-				row.Tools[it.Name]++
+				row.Tools[safeName(it.Name)]++
 				hit = true
 			}
 		}
@@ -389,11 +394,7 @@ func (c *counter) line(row *Row, line []byte) {
 		for _, it := range items {
 			if it.Type == "tool_result" && it.IsError && it.ToolUseID != "" && !c.errs[it.ToolUseID] {
 				c.errs[it.ToolUseID] = true
-				name, ok := c.toolName[it.ToolUseID]
-				if !ok || name == "" {
-					name = "?"
-				}
-				row.ToolErrors[name]++
+				row.ToolErrors[safeName(c.toolName[it.ToolUseID])]++
 				hit = true
 			}
 		}
@@ -422,4 +423,15 @@ func bare(err error) error {
 		return pe.Err
 	}
 	return err
+}
+
+// nameRe is what a tool name or model id may look like; anything else (free
+// text in a hallucinated tool name) is reported as "?", so no text leaves.
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9_.:@/-]{1,128}$`)
+
+func safeName(s string) string {
+	if nameRe.MatchString(s) {
+		return s
+	}
+	return "?"
 }

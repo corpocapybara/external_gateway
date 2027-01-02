@@ -330,3 +330,37 @@ func TestUsageStatVanished(t *testing.T) {
 		t.Errorf("stat denied: err = %v (want permission, no path)", err)
 	}
 }
+
+func TestUsageNamesAndLinkStat(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "C--dev-acme/a.jsonl",
+		asst("2027-01-01T01:00:00Z", "m1", "claude-opus-5-5", 1, 1, 0, 0, 0, 0, "t1:mcp__srv__do_thing", "t2:please run rm -rf and tell "+sentinel),
+		asst("2027-01-01T01:00:01Z", "m2", "model with "+sentinel, 1, 1, 0, 0, 0, 0))
+	rep := run(t, root, []string{"C--dev-acme*"}, nil)
+	r := rep.Rows[0]
+	if r.Tools["mcp__srv__do_thing"] != 1 || r.Tools["?"] != 1 || r.Models["claude-opus-5-5"] == nil || r.Models["?"] == nil {
+		t.Errorf("names = %v %v", r.Tools, r.Models)
+	}
+	if b, _ := json.Marshal(rep); strings.Contains(string(b), sentinel) {
+		t.Errorf("free text in a name leaked: %s", b)
+	}
+	// a matched non-folder entry (a link) whose stat is denied fails the call
+	if err := os.WriteFile(filepath.Join(root, "C--dev-acme-link"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orig := statFile
+	t.Cleanup(func() { statFile = orig })
+	statFile = func(p string) (os.FileInfo, error) {
+		if filepath.Base(p) == "C--dev-acme-link" {
+			return nil, &fs.PathError{Op: "stat", Path: p, Err: fs.ErrPermission}
+		}
+		return orig(p)
+	}
+	if _, err := Usage(context.Background(), Query{Root: root, Include: []string{"C--dev-acme*"}, Start: wStart, End: wEnd}); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("denied link stat: err = %v", err)
+	}
+	statFile = orig
+	if rep := run(t, root, []string{"C--dev-acme*"}, nil); len(rep.Rows) != 1 {
+		t.Errorf("a plain file matching include is skipped: rows = %d", len(rep.Rows))
+	}
+}
