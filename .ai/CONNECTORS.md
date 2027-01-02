@@ -42,6 +42,7 @@ In `server.go`, the operation-execution path routes to the appropriate connector
 "uonet"         → executeUonetConnector       → uonet package (Vulcan UONET+ e-diary, read-only)
 "outlook-calendar" → executeOutlookCalendar   (Microsoft Graph calendars: list, idempotent create, delete by key, EG0094)
 "teleport"      → executeTeleport             (tsh status and the login window as the desktop user, EG0107)
+"claude-sessions" → executeClaudeSessions    (token and tool-call figures of Claude Code transcripts, EG0142)
 ```
 
 `"form-session"` also goes to `executeHttpConnector` (EG0042): it logs in with
@@ -208,6 +209,22 @@ cluster); package `internal/connectors/teleport`. `method` `STATUS` or `LOGIN`, 
   that fails); `executeOp` extends the write deadline (`teleportWriteLimit`).
 - **Tests**: `internal/connectors/teleport` (stub `Runner`), `internal/server/teleport_test.go`, `internal/teleportlogin` (page, Answerer).
   The Windows runner, pty, job and Edge code are covered only by the live e2e.
+
+## Claude sessions connector (`claude-sessions`)
+
+Per-transcript token and tool-call figures of the owner's Claude Code transcripts, EG0142 (design
+`docs/design/EG0142-session-usage-op.md`, user docs `docs/SESSION_USAGE.md`). Executor `executeClaudeSessions`
+(`internal/server/claude_sessions.go`), dispatch `pickEnv: true, shape: true`; package
+`internal/connectors/claudesessions`. The site is always named `claude` and the method `USAGE` (ops loading refuses
+others); `Config.Validate` checks every `claude` environment (`transcripts_root` absolute, `include` non-empty, globs).
+
+- **Reads** `<root>/<folder>/*.jsonl` and every `*.jsonl` under `<folder>/<stem>/subagents/` of the folders matching
+  `include` and no `exclude` (case-insensitive), modified at or after `start`; returns figures only, never text or paths.
+- **Counting** as session-review's `walk()`: usage once per message id, tool use and error once per tool-use id,
+  compaction once per uuid, across all files in birth-time order (fork copies count once).
+- **Limits**: window `start`..`end` at most 192h (403 `constraint`, dry run too); 60 s scan, write deadline 90 s; an
+  unreadable root, folder or file fails the call.
+- **Tests**: `internal/connectors/claudesessions`, `internal/server/claude_sessions_test.go`, config and policy load tests.
 
 ## Adding a new connector
 

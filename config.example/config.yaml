@@ -174,6 +174,13 @@ workspaces:
       #     prod:
       #       host: teleport-prod.example.com
       #       tsh_path: C:/tools/tsh.exe
+      # claude:                    # claude-sessions connector (docs/SESSION_USAGE.md); the site name is fixed
+      #   default_env: local
+      #   environments:
+      #     local:
+      #       transcripts_root: C:/Users/<user>/.claude/projects   # absolute: the service's own home differs
+      #       include: ['C--dev-<ws>*']                             # folder-name globs, case-insensitive
+      #       exclude: ['C--dev-<ws>-dev-tools*']
       # grafana:                   # Grafana behind Teleport app access (docs/TELEPORT.md "App tunnels"); prod only
       #   environments:
       #     prod:

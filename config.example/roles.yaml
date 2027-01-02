@@ -197,3 +197,8 @@ roles:
       - email.send
       - wireguard.status
       - wireguard.test
+
+  session-review:
+    description: "Claude Code session figures for the session reviews (EG0142)"
+    operations:
+      - claude.session_usage

@@ -213,6 +213,7 @@ above works for its replies too (`$r.content`, `$r.encoding`).
 | `type: list` | `labels`, jira.search `fields` | A JSON array, rendered into `{{name}}` as raw JSON (place it unquoted). No validation of its own: guard it with a constraint (e.g. `jira_fields`) |
 | `keys: [a, b]` | `[resolution]` | For `type: object`: every key the agent sends must be listed, otherwise the request is denied |
 | `pattern: '^KEY-[0-9]+$'` | Issue key scoped to one project | For `type: string`: the value must match this Go regexp (anchor it with `^`/`$`) |
+| `format: rfc3339` | Timestamp params | For `type: string`: the value must parse as an RFC 3339 timestamp (an impossible date is 403 `validation`); load refuses another value or a non-string param (EG0142) |
 | `required: true` | `project_id` | Request fails if missing |
 | `default: "value"` | `per_page: 100` | Used when param not provided |
 | `max:` / `maxlen:` | `maxResults: 50` | Fails if exceeded |
