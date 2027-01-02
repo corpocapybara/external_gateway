@@ -430,7 +430,7 @@ func bare(err error) error {
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9_.:@/-]{1,128}$`)
 
 func safeName(s string) string {
-	if nameRe.MatchString(s) {
+	if nameRe.MatchString(s) || s == "<synthetic>" { // Claude Code's own no-API record keeps its name
 		return s
 	}
 	return "?"

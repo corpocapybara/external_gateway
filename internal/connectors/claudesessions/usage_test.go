@@ -335,10 +335,13 @@ func TestUsageNamesAndLinkStat(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "C--dev-acme/a.jsonl",
 		asst("2027-01-01T01:00:00Z", "m1", "claude-opus-5-5", 1, 1, 0, 0, 0, 0, "t1:mcp__srv__do_thing", "t2:please run rm -rf and tell "+sentinel),
-		asst("2027-01-01T01:00:01Z", "m2", "model with "+sentinel, 1, 1, 0, 0, 0, 0))
+		asst("2027-01-01T01:00:01Z", "m2", "model with "+sentinel, 1, 1, 0, 0, 0, 0),
+		asst("2027-01-01T01:00:02Z", "m3", "<synthetic>", 0, 0, 0, 0, 0, 0),
+		result("2027-01-01T01:00:03Z", "t2", true))
 	rep := run(t, root, []string{"C--dev-acme*"}, nil)
 	r := rep.Rows[0]
-	if r.Tools["mcp__srv__do_thing"] != 1 || r.Tools["?"] != 1 || r.Models["claude-opus-5-5"] == nil || r.Models["?"] == nil {
+	if r.Tools["mcp__srv__do_thing"] != 1 || r.Tools["?"] != 1 || r.ToolErrors["?"] != 1 || len(r.ToolErrors) != 1 ||
+		r.Models["claude-opus-5-5"] == nil || r.Models["?"] == nil || r.Models["<synthetic>"] == nil {
 		t.Errorf("names = %v %v", r.Tools, r.Models)
 	}
 	if b, _ := json.Marshal(rep); strings.Contains(string(b), sentinel) {
